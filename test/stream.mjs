@@ -1,0 +1,71 @@
+import {apply} from "../lib/index.js";
+import {encryptedServer,newKey,PART_SIZE} from "../lib/remote.js";
+import {createCipheriv,createHmac,randomBytes} from "node:crypto";
+import {createServer} from "node:http";
+import {mkdtemp,mkdir,writeFile,rm} from "node:fs/promises";
+import {homedir,tmpdir} from "node:os";
+import {join} from "node:path";
+import {setTimeout as wait} from "node:timers/promises";
+import assert from "node:assert/strict";
+
+// 独立的手机引擎目录，模拟地址发现。所有原图和请求都留在本机。
+const root=await mkdtemp(join(tmpdir(),"gallery-stream-"));
+const home=process.platform==="win32"?"USERPROFILE":"HOME", prev=process.env[home];
+process.env[home]=root;
+assert.equal(homedir(),root);
+const key=newKey(), nonce=randomBytes(12), url="https://fixture.trycloudflare.com";
+const secret=createHmac("sha256",Buffer.from(key,"hex")).update("dsh-gallery/v1/address").digest();
+const cipher=createCipheriv("aes-256-gcm",secret,nonce);
+const address=Buffer.concat([cipher.update(JSON.stringify({url,time:Date.now()})),cipher.final()]);
+const message=Buffer.concat([nonce,cipher.getAuthTag(),address]).toString("base64url");
+const raw=[randomBytes(4*PART_SIZE+701),randomBytes(33*PART_SIZE),randomBytes(3*PART_SIZE)];
+const items=raw.map(data=>({id:newKey(),bytes:data.length}));
+let broken=false,requests=0;
+const reads=[];
+const source=encryptedServer(key,async(method,path)=>{
+  if(path==="/feed")return {status:200,type:"application/json",body:Buffer.from(JSON.stringify({items,tiles:{}}))};
+  const [,kind,id,index]=path.split("/");
+  assert.equal(kind,"part");
+  const i=items.findIndex(item=>item.id===id);
+  if(i===2 && index==="1" && !broken){
+    broken=true;
+    await wait(100);
+    return {status:409};
+  }
+  reads.push([i,+index]);
+  return {status:200,type:"image/png",body:raw[i].subarray(index*PART_SIZE,(+index+1)*PART_SIZE)};
+});
+const listen=s=>new Promise(r=>s.listen(0,"127.0.0.1",()=>r("http://127.0.0.1:"+s.address().port)));
+const nativeFetch=globalThis.fetch;
+const local=await listen(source);
+globalThis.fetch=(path,options)=>{
+  if(path.startsWith("https://ntfy.sh/"))return new Response(JSON.stringify({message}));
+  assert.equal(path,url+"/v1");
+  requests++;
+  return nativeFetch(local+"/v1",options);
+};
+let close,web;
+try{
+  await mkdir(join(root,".dsh"));
+  await writeFile(join(root,".dsh","lan-gallery-device.json"),JSON.stringify({key}));
+  apply({effect(fn){close=fn()},inject(deps,fn){fn({effect:f=>f(),webServer:{register(route){web=createServer(route.handler)}}})}},{role:"bridge"});
+  const base=await listen(web)+"/api/lan-gallery";
+  const get=path=>nativeFetch(base+path,{headers:{"x-gallery-stream":"1"}});
+  assert.equal((await (await get("/feed")).json()).items.length,3);
+  for(const i of [0,1,2,2]){
+    const {id}=items[i];
+    const start=requests;
+    const progress=Buffer.from(await (await get("/part/"+id+"/0")).arrayBuffer());
+    assert.equal(progress.at(-1),100);
+    const actual=Buffer.from(await (await get("/i/"+id)).arrayBuffer());
+    assert(raw[i].equals(actual));
+    assert.equal(requests-start,i===0?1:i===1?2:progress.length===1?0:2);
+    assert.equal(reads.filter(([file,n])=>file===i&&n===0).length,1);
+  }
+  console.log("PASS 加密流、跨批次、断线自动续传、原图逐字节校验和再次打开零请求");
+}finally{
+  globalThis.fetch=nativeFetch;
+  process.env[home]=prev;
+  close?.();web?.close();source.close();
+  await rm(root,{recursive:true});
+}
