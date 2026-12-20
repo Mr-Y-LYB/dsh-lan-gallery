@@ -21,8 +21,8 @@
         "en": "LAN Gallery"
       },
       "description": {
-        "zh": "在手机 DSH 的侧栏里看电脑出的图。电脑端当图库源（绑 0.0.0.0 提供只读接口），手机端当同源桥接面板（走 /api/lan-gallery/*，不受跨域与 CSP 限制）。",
-        "en": "Browse images generated on your PC from the DSH sidebar on your phone."
+        "zh": "在 DSH Go 本机引擎中浏览电脑生成的图片。配对一次，支持加密跨网、断线重连、横竖屏看图和查看生成参数。",
+        "en": "Pair DSH Go with your computer for encrypted remote gallery access, zoom and generation details."
       },
       "author": "Mr-Y-LYB",
       "homepage": "https://github.com/Mr-Y-LYB/dsh-lan-gallery",
@@ -42,12 +42,12 @@
       },
       "versions": [
         {
-          "version": "0.3.6",
-          "publishTimestamp": 1795179309,
+          "version": "0.4.0",
+          "publishTimestamp": 1797753068,
           "source": {
             "type": "git",
             "url": "https://github.com/Mr-Y-LYB/dsh-lan-gallery",
-            "commit": "9ff3629401de7f59071b786542523e16c1c825c3"
+            "commit": "142e25f0547d7b85a78644af71cafd11f29c16c1"
           },
           "engines": {
             "dsh": ">=0.2.0"
