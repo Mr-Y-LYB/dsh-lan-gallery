@@ -7,7 +7,7 @@
  *   node test/render.mjs
  */
 
-import { pathToFileURL } from "node:url";
+
 import * as FakeReact from "./fake-react.mjs";
 
 process.on("unhandledRejection", (error) => {
@@ -46,10 +46,7 @@ globalThis.fetch = () => Promise.reject(new Error("offline (expected)"));
 globalThis.btoa = (value) => Buffer.from(value, "binary").toString("base64");
 
 // ---- 加载 client bundle
-const CLIENT = pathToFileURL(
-  process.env.CLIENT_PATH ||
-    "C:/Users/22977/Documents/deepseek-harness/default-workspace/projects/dsh-lan-gallery/lib/client.js",
-).href;
+const CLIENT = new URL("../lib/client.js", import.meta.url).href;
 await import(CLIENT);
 
 const captured = globalThis.__captured;

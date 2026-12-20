@@ -1,7 +1,7 @@
 {
   "name": "dsh-lan-gallery",
-  "version": "0.3.6",
-  "description": "在手机上的 DeepSeek Harness 侧栏里看电脑出图：一个插件，电脑端当图库源，手机端当同源桥接面板。",
+  "version": "0.4.0",
+  "description": "在 DSH Go 里浏览电脑生成的图片，支持配对、跨网重连、缩放和生成参数。",
   "type": "module",
   "main": "lib/index.js",
   "exports": {
@@ -25,7 +25,8 @@
     "gallery",
     "image",
     "lan",
-    "mobile"
+    "mobile",
+    "dsh-bundle"
   ],
   "dsh": {
     "bundle": {
@@ -52,7 +53,12 @@
     }
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=20",
+    "dsh": ">=0.2.0"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Mr-Y-LYB/dsh-lan-gallery.git"
+  }
 }

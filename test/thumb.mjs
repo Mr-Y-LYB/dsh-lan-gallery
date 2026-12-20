@@ -17,13 +17,13 @@ process.on("unhandledRejection", (error) => {
 
 // 找一张真实大图当样本
 const SAMPLE_DIR = join(process.env.USERPROFILE || "", ".dsh", "qwen-studio", "images");
-let sample = null;
+let sample = process.env.GALLERY_SAMPLE || null;
 try {
   const { readdirSync } = await import("node:fs");
   for (const name of readdirSync(SAMPLE_DIR)) {
     if (!/^[0-9a-f]{32}$/.test(name)) continue;
     const p = join(SAMPLE_DIR, name, "image.png");
-    if (existsSync(p) && statSync(p).size > 500_000) {
+    if (!sample && existsSync(p) && statSync(p).size > 500_000) {
       sample = p;
       break;
     }
@@ -46,7 +46,7 @@ writeFileSync(join(GALLERY, ID, "job.json"), JSON.stringify({ prompt: "t", width
 
 const PORT = 8978;
 const TOKEN = "thumb-test";
-const PY = "E:/AI/ComfyUI/ComfyUI_windows_portable/python_embeded/python.exe";
+const PY = process.env.GALLERY_PYTHON || "python";
 
 const ctx = {
   effect(fn) {

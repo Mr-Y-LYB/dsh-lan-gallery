@@ -24,7 +24,7 @@ def main() -> int:
     with Image.open(src) as img:
         img = img.convert("RGB")
         img.thumbnail((size, size), Image.LANCZOS)
-        img.save(tmp, "JPEG", quality=82, optimize=True, progressive=True)
+        img.save(tmp, "JPEG", quality=72 if size <= 256 else 86, optimize=True, progressive=True)
     os.replace(tmp, dst)
     print(os.path.getsize(dst))
     return 0

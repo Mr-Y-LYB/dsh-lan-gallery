@@ -36,7 +36,7 @@ check("已移除原生 confirm", !src.includes("window.confirm"));
 
 // 4) 提示词面板展开高度不是 55%（会挡住整张图）
 check("提示词展开高度 45%", src.includes(".lg-meta.open{height:45%}"));
-check("图片区域同步 45%", src.includes(".lg-stage.open{bottom:45%}"));
+check("图片使用剩余空间，横屏时侧置参数", /\.lg-stage\{[^}]*flex:1/.test(src) && src.includes(".lg-view.details .lg-meta"));
 
 console.log("");
 for (const r of results) {
