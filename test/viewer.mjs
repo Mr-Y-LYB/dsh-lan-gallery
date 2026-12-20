@@ -35,9 +35,12 @@ check("有 doDelete 处理器", src.includes("const doDelete"));
 check("已移除原生 confirm", !src.includes("window.confirm"));
 
 // 4) 提示词面板展开高度不是 55%（会挡住整张图）
-check("提示词展开高度 45%", src.includes(".lg-meta.open{height:45%}"));
+check("按内容撑开，最多占 42%", src.includes(".lg-meta.open{height:auto;max-height:42%}"));
 check("图片使用剩余空间，横屏时侧置参数", /\.lg-stage\{[^}]*flex:1/.test(src) && src.includes(".lg-view.details .lg-meta"));
 
+check("大图开启时隐藏网格",src.includes(".lg-root.in-view>.lg-body") && src.includes("visibility:hidden"));
+check("大图底色独立于玻璃主题",src.includes(".lg-stage{background:#101114"));
+check("自动读取原图，不显示画质切换",src.includes('original.src=API+"/i/"+active') && !src.includes("省流"));
 console.log("");
 for (const r of results) {
   console.log(`  ${r.ok ? "PASS" : "FAIL"}  ${r.name}${r.info ? "  —  " + r.info : ""}`);
