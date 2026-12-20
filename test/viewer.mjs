@@ -40,7 +40,7 @@ check("图片使用剩余空间，横屏时侧置参数", /\.lg-stage\{[^}]*flex
 
 check("大图开启时隐藏网格",src.includes(".lg-root.in-view>.lg-body") && src.includes("visibility:hidden"));
 check("大图底色独立于玻璃主题",src.includes(".lg-stage{background:#101114"));
-check("自动读取原图，不显示画质切换",src.includes('original.src=API+"/i/"+active') && !src.includes("省流"));
+check("自动读取原图，不显示画质切换",src.includes('original.src=API+"/i/"+id') && !src.includes("省流"));
 console.log("");
 for (const r of results) {
   console.log(`  ${r.ok ? "PASS" : "FAIL"}  ${r.name}${r.info ? "  —  " + r.info : ""}`);
