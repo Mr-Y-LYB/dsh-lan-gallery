@@ -21,7 +21,7 @@
         "en": "LAN Gallery"
       },
       "description": {
-        "zh": "在 DSH Go 本机引擎中浏览电脑生成的图片。配对一次，支持加密跨网、断线重连、横竖屏看图和查看生成参数。",
+        "zh": "在 DSH Go 打开电脑图库，快速显示缓存，点开自动加载完整原图，支持加密跨网、缩放与生成参数。",
         "en": "Pair DSH Go with your computer for encrypted remote gallery access, zoom and generation details."
       },
       "author": "Mr-Y-LYB",
@@ -42,12 +42,12 @@
       },
       "versions": [
         {
-          "version": "0.4.0",
-          "publishTimestamp": 1797753068,
+          "version": "0.4.1",
+          "publishTimestamp": 1797755791,
           "source": {
             "type": "git",
             "url": "https://github.com/Mr-Y-LYB/dsh-lan-gallery",
-            "commit": "142e25f0547d7b85a78644af71cafd11f29c16c1"
+            "commit": "3ea7d3b4fec5e1ec2db5abf193a26f0f989e623e"
           },
           "engines": {
             "dsh": ">=0.2.0"
