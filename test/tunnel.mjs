@@ -34,7 +34,7 @@ const stop=tunnel(newKey(),assert.fail,()=>{});
 try{
   await tick();
   processes[0].stderr.emit("data","status 429");
-  await advance(1000);
+  assert([...timers.values()].includes(300000));
   assert.equal(processes[1].name,"ssh");
   processes[1].stdout.emit("data","https://first.free.pinggy.net");
   await tick();
@@ -46,15 +46,17 @@ try{
   processes[2].stdout.emit("data","https://second.run.pinggy-free.link");
   await tick();
   assert.equal(announced,2);
-  await advance(60000);
-  assert(!processes[2].killed);
-  await advance(12000);
-  assert(processes[2].killed);
-  await advance(5000);
+  await advance(300000);
   assert.equal(processes[3].name,"cloudflared");
   processes[3].stderr.emit("data","https://fixture.trycloudflare.com Registered tunnel connection");
   await tick();
   assert.equal(announced,3);
+  await advance(60000);
+  assert(!processes[2].killed);
+  await advance(12000);
+  assert(processes[2].killed);
+  assert(!processes[3].killed);
+  assert.equal(announced,4);
   assert(![...timers.values()].includes(3600000));
   console.log("PASS 免费转发到期自动换址、连续两次检测失败切换、Cloudflare 不受定时换址影响");
 }finally{

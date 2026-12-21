@@ -15,10 +15,10 @@ process.env[home]=root;
 assert.equal(homedir(),root);
 const key=newKey();
 const secret=createHmac("sha256",Buffer.from(key,"hex")).update("dsh-gallery/v1/address").digest();
-let url="https://fixture.trycloudflare.com";
+let url="https://fixture.trycloudflare.com",backup;
 function announcement(){
   const nonce=randomBytes(12),cipher=createCipheriv("aes-256-gcm",secret,nonce);
-  const address=Buffer.concat([cipher.update(JSON.stringify({url,time:Date.now()})),cipher.final()]);
+  const address=Buffer.concat([cipher.update(JSON.stringify({url,backup,time:Date.now()})),cipher.final()]);
   const message=Buffer.concat([nonce,cipher.getAuthTag(),address]).toString("base64url");
   return new Response(JSON.stringify({message}));
 }
@@ -48,7 +48,7 @@ globalThis.fetch=(path,options)=>{
     if(failList)throw Error("地址服务不可用");
     return announcement();
   }
-  if(path!==url+"/v1")throw new DOMException("旧地址已失效","TimeoutError");
+  if(path!==url+"/v1" && path!==backup+"/v1")throw new DOMException("旧地址已失效","TimeoutError");
   requests++;
   if(failList)throw new DOMException("刷新超时","TimeoutError");
   if(failStream){failStream--;return new Response(null,{status:502})}
@@ -99,6 +99,35 @@ try{
   assert.equal(requests-stamp,3);
   assert(raw[0].equals(Buffer.from(await (await get("/i/"+items[0].id)).arrayBuffer())));
   console.log("PASS 4.59 MB 原图连续两次网关错误自动恢复，内容逐字节一致");
+  url="https://new.trycloudflare.com";
+  backup="https://spare.free.pinggy.net";
+  raw.unshift(randomBytes(4711480));
+  items.unshift({id:newKey(),bytes:raw[0].length});
+  await get("/list");
+  const seen=discoveries;
+  const routed=[];
+  const relay=globalThis.fetch;
+  globalThis.fetch=(path,options)=>{
+    routed.push(path);
+    if(path===url+"/v1")throw new DOMException("首线路无响应","TimeoutError");
+    return relay(path,options);
+  };
+  const loaded=await get("/part/"+items[0].id+"/0");
+  assert.equal(Buffer.from(await loaded.arrayBuffer()).at(-1),100);
+  assert.deepEqual(routed,[url+"/v1",backup+"/v1",backup+"/v1"]);
+  assert.deepEqual(reads.filter(([i])=>i===0).slice(-18).map(([,n])=>n),Array.from({length:18},(_,n)=>n));
+  assert.equal(discoveries,seen);
+  assert(raw[0].equals(Buffer.from(await (await get("/i/"+items[0].id)).arrayBuffer())));
+  console.log("PASS 主线路超时，直接切到已验证备用地址，原图逐字节一致");
+  globalThis.fetch=relay;
+  raw.unshift(randomBytes(101*PART_SIZE));
+  items.unshift({id:newKey(),bytes:raw[0].length});
+  await get("/list");
+  const large=Buffer.from(await (await get("/part/"+items[0].id+"/0")).arrayBuffer());
+  assert(!large.includes(0),"不足 1% 的进度不能与中断标志混淆");
+  assert.equal(large.at(-1),100);
+  assert(raw[0].equals(Buffer.from(await (await get("/i/"+items[0].id)).arrayBuffer())));
+  console.log("PASS 超过 25 MiB 的原图进度有效且内容一致");
 }finally{
   globalThis.fetch=nativeFetch;
   process.env[home]=prev;

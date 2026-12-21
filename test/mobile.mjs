@@ -78,6 +78,31 @@ try{
   assert.equal(JSON.parse(await get("/recent")).saved.length,7);
   console.log("PASS 原图加密落盘、重启后离线读取全部七张且无网络请求");
   console.log("PASS 当前图与前后各两张完整保留，连续翻页只补新图");
+  bridge.close();
+  // 慢链路可传 256 KiB，但大批次在第二片中断。已收片不得重传。
+  const large=randomBytes(4711480),calls=[],originalNow=Date.now;
+  let now=originalNow();
+  try{
+    Date.now=()=>now;
+    bridge=mobileGallery(key,async(method,path,signal,stream)=>{
+      if(path==="/list")return {status:200,body:Buffer.from(JSON.stringify({items:[{id,bytes:large.length}]}))};
+      const start=Number(path.split("/")[3]);
+      calls.push([start,stream?.count||1]);
+      now+=6000;
+      const part={status:200,type:"image/png",body:large.subarray(start*PART_SIZE,(start+1)*PART_SIZE)};
+      assert(stream,"弱网补单片也使用流式空闲超时");
+      stream.accept(part);
+      if(stream.count>1)throw new DOMException("slow relay","TimeoutError");
+    },join(root,"slow"),assert.fail);
+    await get("/list");
+    const progress=[];
+    await bridge.fetchImage("GET","/part/"+id+"/0",undefined,n=>progress.push(n),id);
+    assert.deepEqual(calls.map(([i])=>i),Array.from({length:18},(_,i)=>i));
+    assert(calls.slice(1).every(([,count])=>count===1));
+    assert.equal(progress.at(-1),100);
+    assert((await get("/i/"+id)).equals(large));
+    console.log("PASS 慢线路中断后缩小批次，第 66 张同等大小的 18 片全部还原且没有重传");
+  }finally{Date.now=originalNow}
 }finally{
   bridge.close();
   await rm(root,{recursive:true});
