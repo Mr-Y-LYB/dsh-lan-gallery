@@ -44,6 +44,30 @@ try{
   assert(thumb.equals(await get("/t/"+id+".jpg")));
   assert.equal(reads,5);
   console.log("PASS 首屏缓存、加密落盘、分块乱序与断点续传、逐字节还原");
+  bridge.close();
+  const rows=Array.from({length:9},()=>({id:newKey(),bytes:12}));
+  const files=rows.map(()=>randomBytes(12));
+  const fetched=[];
+  bridge=mobileGallery(key,async(method,path)=>{
+    if(path==="/list")return {status:200,body:Buffer.from(JSON.stringify({items:rows}))};
+    const i=rows.findIndex(row=>row.id===path.split("/")[2]);
+    assert.equal(path,"/part/"+rows[i].id+"/0");
+    fetched.push(i);
+    return {status:200,type:"image/png",body:files[i]};
+  },join(root,"window"),assert.fail);
+  await get("/list");
+  for(const center of [0,1,2]){
+    for(const offset of [0,1,-1,2,-2]){
+      const i=(center+offset+rows.length)%rows.length;
+      await bridge.fetchImage("GET","/part/"+rows[i].id+"/0",undefined,()=>{},rows[center].id);
+    }
+    for(let offset=-2;offset<=2;offset++){
+      const i=(center+offset+rows.length)%rows.length;
+      assert((await get("/i/"+rows[i].id)).equals(files[i]));
+    }
+  }
+  assert.deepEqual(fetched,[0,1,8,2,7,3,4]);
+  console.log("PASS 当前图与前后各两张完整保留，连续翻页只补新图");
 }finally{
   bridge.close();
   await rm(root,{recursive:true});
