@@ -1,6 +1,6 @@
 import {newKey, mobileGallery, allowed, PART_SIZE} from "../lib/remote.js";
 import {randomBytes} from "node:crypto";
-import {mkdtemp,readFile,rm} from "node:fs/promises";
+import {mkdtemp,readFile,readdir,rm} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import assert from "node:assert/strict";
@@ -40,7 +40,12 @@ try{
   const saved=await readFile(file);
   assert(!saved.includes(id) && !saved.includes(thumb.toString("base64")));
   bridge=mobileGallery(key,request,file,assert.fail);
-  assert.deepEqual(JSON.parse(await get("/recent")),list);
+  assert.deepEqual(JSON.parse(await get("/recent")),{...list,saved:[id]});
+  const folder=file+".originals";
+  const stored=await readFile(join(folder,(await readdir(folder))[0],id+".bin"));
+  assert(!stored.includes(raw.subarray(0,64)));
+  assert((await get("/i/"+id)).equals(raw));
+  assert(JSON.parse(await get("/part/"+id+"/0")).complete);
   assert(thumb.equals(await get("/t/"+id+".jpg")));
   assert.equal(reads,5);
   console.log("PASS 首屏缓存、加密落盘、分块乱序与断点续传、逐字节还原");
@@ -67,6 +72,11 @@ try{
     }
   }
   assert.deepEqual(fetched,[0,1,8,2,7,3,4]);
+  bridge.close();
+  bridge=mobileGallery(key,assert.fail,join(root,"window"),assert.fail);
+  for(const i of fetched)assert((await get("/i/"+rows[i].id)).equals(files[i]));
+  assert.equal(JSON.parse(await get("/recent")).saved.length,7);
+  console.log("PASS 原图加密落盘、重启后离线读取全部七张且无网络请求");
   console.log("PASS 当前图与前后各两张完整保留，连续翻页只补新图");
 }finally{
   bridge.close();

@@ -13,17 +13,21 @@ const root=await mkdtemp(join(tmpdir(),"gallery-stream-"));
 const home=process.platform==="win32"?"USERPROFILE":"HOME", prev=process.env[home];
 process.env[home]=root;
 assert.equal(homedir(),root);
-const key=newKey(), nonce=randomBytes(12), url="https://fixture.trycloudflare.com";
+const key=newKey();
 const secret=createHmac("sha256",Buffer.from(key,"hex")).update("dsh-gallery/v1/address").digest();
-const cipher=createCipheriv("aes-256-gcm",secret,nonce);
-const address=Buffer.concat([cipher.update(JSON.stringify({url,time:Date.now()})),cipher.final()]);
-const message=Buffer.concat([nonce,cipher.getAuthTag(),address]).toString("base64url");
+let url="https://fixture.trycloudflare.com";
+function announcement(){
+  const nonce=randomBytes(12),cipher=createCipheriv("aes-256-gcm",secret,nonce);
+  const address=Buffer.concat([cipher.update(JSON.stringify({url,time:Date.now()})),cipher.final()]);
+  const message=Buffer.concat([nonce,cipher.getAuthTag(),address]).toString("base64url");
+  return new Response(JSON.stringify({message}));
+}
 const raw=[randomBytes(4*PART_SIZE+701),randomBytes(33*PART_SIZE),randomBytes(3*PART_SIZE)];
 const items=raw.map(data=>({id:newKey(),bytes:data.length}));
 let broken=false,requests=0;
 const reads=[];
 const source=encryptedServer(key,async(method,path)=>{
-  if(path==="/feed")return {status:200,type:"application/json",body:Buffer.from(JSON.stringify({items,tiles:{}}))};
+  if(path==="/feed"||path==="/list")return {status:200,type:"application/json",body:Buffer.from(JSON.stringify({items,tiles:{}}))};
   const [,kind,id,index]=path.split("/");
   assert.equal(kind,"part");
   const i=items.findIndex(item=>item.id===id);
@@ -39,8 +43,8 @@ const listen=s=>new Promise(r=>s.listen(0,"127.0.0.1",()=>r("http://127.0.0.1:"+
 const nativeFetch=globalThis.fetch;
 const local=await listen(source);
 globalThis.fetch=(path,options)=>{
-  if(path.startsWith("https://ntfy.sh/"))return new Response(JSON.stringify({message}));
-  assert.equal(path,url+"/v1");
+  if(path.startsWith("https://ntfy.sh/"))return announcement();
+  if(path!==url+"/v1")throw new DOMException("旧地址已失效","TimeoutError");
   requests++;
   return nativeFetch(local+"/v1",options);
 };
@@ -63,6 +67,13 @@ try{
     assert.equal(reads.filter(([file,n])=>file===i&&n===0).length,1);
   }
   console.log("PASS 加密流、跨批次、断线自动续传、原图逐字节校验和再次打开零请求");
+  url="https://second.free.pinggy.net";
+  items.unshift({id:newKey(),bytes:1024});
+  assert.equal((await get("/list")).status,502);
+  assert.equal((await (await get("/recent")).json()).saved.length,3);
+  await wait(6100);
+  assert.equal((await (await get("/list")).json()).items[0].id,items[0].id);
+  console.log("PASS 旧地址超时后自动发现新地址并同步新图");
 }finally{
   globalThis.fetch=nativeFetch;
   process.env[home]=prev;
