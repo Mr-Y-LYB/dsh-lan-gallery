@@ -1,6 +1,6 @@
 {
   "name": "dsh-lan-gallery",
-  "version": "0.4.8",
+  "version": "0.4.9",
   "description": "在 DSH Go 里浏览电脑生成的图片，支持配对、跨网重连、缩放和生成参数。",
   "type": "module",
   "main": "lib/index.js",

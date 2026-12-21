@@ -24,7 +24,7 @@ function announcement(){
 }
 const raw=[randomBytes(4*PART_SIZE+701),randomBytes(33*PART_SIZE),randomBytes(3*PART_SIZE)];
 const items=raw.map(data=>({id:newKey(),bytes:data.length}));
-let broken=false,requests=0,discoveries=0,failList=false,failStream=false;
+let broken=false,requests=0,discoveries=0,failList=false,failStream=0;
 const reads=[];
 const source=encryptedServer(key,async(method,path)=>{
   if(path==="/feed"||path==="/list")return {status:200,type:"application/json",body:Buffer.from(JSON.stringify({items,tiles:{}}))};
@@ -37,7 +37,7 @@ const source=encryptedServer(key,async(method,path)=>{
     return {status:409};
   }
   reads.push([i,+index]);
-  return {status:200,type:"image/png",body:raw[i].subarray(index*PART_SIZE,(+index+1)*PART_SIZE)};
+  return {status:200,type:"image/png",size:raw[i].length,body:raw[i].subarray(index*PART_SIZE,(+index+1)*PART_SIZE)};
 });
 const listen=s=>new Promise(r=>s.listen(0,"127.0.0.1",()=>r("http://127.0.0.1:"+s.address().port)));
 const nativeFetch=globalThis.fetch;
@@ -51,7 +51,7 @@ globalThis.fetch=(path,options)=>{
   if(path!==url+"/v1")throw new DOMException("旧地址已失效","TimeoutError");
   requests++;
   if(failList)throw new DOMException("刷新超时","TimeoutError");
-  if(failStream){failStream=false;return new Response(null,{status:502})}
+  if(failStream){failStream--;return new Response(null,{status:502})}
   return nativeFetch(local+"/v1",options);
 };
 let close,web;
@@ -74,7 +74,7 @@ try{
     assert(raw[i].equals(actual));
     assert.equal(requests-start,i===0?1:i===1?2:progress.length===1?0:2);
     assert.equal(reads.filter(([file,n])=>file===i&&n===0).length,1);
-    assert.equal(discoveries,2,"单次刷新超时及传输中断后，已验证地址仍可读图");
+    assert.equal(discoveries,i===2?3:2,"单次刷新超时不废弃原地址，传输中断后检查新地址");
   }
   console.log("PASS 加密流、跨批次、断线自动续传、原图逐字节校验和再次打开零请求");
   url="https://second.free.pinggy.net";
@@ -82,13 +82,23 @@ try{
   items.unshift({id:newKey(),bytes:raw[0].length});
   assert.equal((await (await get("/list")).json()).items[0].id,items[0].id);
   assert.equal((await (await get("/recent")).json()).saved.length,3);
-  failStream=true;
+  failStream=1;
   const before=requests;
   const part="/part/"+items[0].id+"/0";
   assert.equal(Buffer.from(await (await get(part)).arrayBuffer()).at(-1),100);
-  assert.equal(requests-before,1+Math.ceil(raw[0].length/PART_SIZE));
+  assert.equal(requests-before,3,"首片补齐后恢复批量传输");
   assert(raw[0].equals(Buffer.from(await (await get("/i/"+items[0].id)).arrayBuffer())));
   console.log("PASS 地址切换、同步新图、首包 502 自动切换独立分片并还原原图");
+  raw.unshift(randomBytes(4585128));
+  items.unshift({id:newKey(),bytes:raw[0].length});
+  await get("/list");
+  failStream=2;
+  const stamp=requests;
+  const done=await get("/part/"+items[0].id+"/0");
+  assert.equal(Buffer.from(await done.arrayBuffer()).at(-1),100);
+  assert.equal(requests-stamp,3);
+  assert(raw[0].equals(Buffer.from(await (await get("/i/"+items[0].id)).arrayBuffer())));
+  console.log("PASS 4.59 MB 原图连续两次网关错误自动恢复，内容逐字节一致");
 }finally{
   globalThis.fetch=nativeFetch;
   process.env[home]=prev;
