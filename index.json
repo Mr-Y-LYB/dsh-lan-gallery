@@ -21,7 +21,7 @@
         "en": "LAN Gallery"
       },
       "description": {
-        "zh": "在 DSH Go 打开电脑图库，自动加载完整原图并预取前后各两张，支持加密跨网、缩放与生成参数。",
+        "zh": "在 DSH Go 打开电脑图库，自动加载完整原图并预取前后各两张，支持跨网重连、加密离线原图、下载和生成参数。",
         "en": "Pair DSH Go with your computer for encrypted remote gallery access, zoom and generation details."
       },
       "author": "Mr-Y-LYB",
@@ -42,12 +42,12 @@
       },
       "versions": [
         {
-          "version": "0.4.4",
-          "publishTimestamp": 1797813920,
+          "version": "0.4.5",
+          "publishTimestamp": 1797816033,
           "source": {
             "type": "git",
             "url": "https://github.com/Mr-Y-LYB/dsh-lan-gallery",
-            "commit": "f7ac1768693091026982052dc4f2bfe7251ab5af"
+            "commit": "cb7b46a41ab77a31fc9f8334e52a1a105d62136f"
           },
           "engines": {
             "dsh": ">=0.2.0"
