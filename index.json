@@ -42,12 +42,12 @@
       },
       "versions": [
         {
-          "version": "0.4.10",
-          "publishTimestamp": 1797864327,
+          "version": "0.4.11",
+          "publishTimestamp": 1797949459,
           "source": {
             "type": "git",
             "url": "https://github.com/Mr-Y-LYB/dsh-lan-gallery",
-            "commit": "d8ca632d0b06bd134477af75862b80bb95512674"
+            "commit": "a9eded0c075d4beba71cf45760915a02103fb334"
           },
           "engines": {
             "dsh": ">=0.2.0"
