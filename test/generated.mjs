@@ -1,6 +1,6 @@
 import {apply} from "../lib/index.js";
 import {createServer} from "node:http";
-import {mkdtemp,writeFile,mkdir,stat,rm} from "node:fs/promises";
+import {mkdtemp,writeFile,mkdir,stat,rm,symlink} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import assert from "node:assert/strict";
@@ -9,6 +9,11 @@ const flat=join(dir,"generated"),db=join(dir,"studio","images"),job=join(db,"4".
 await mkdir(flat);await mkdir(job,{recursive:true});
 const path=join(flat,"test.png");
 await writeFile(path,Buffer.alloc(65536,42));
+const nested=join(flat,"分组","二级");
+await mkdir(nested,{recursive:true});
+await writeFile(join(nested,"test.png"),Buffer.alloc(302000,55));
+await writeFile(join(dir,"private.png"),Buffer.alloc(200,11));
+await symlink(dir,join(flat,"outside"),"junction");
 await writeFile(join(job,"job.json"),JSON.stringify({external_path:path,seed:0,prompt:"test"}));
 let close,server;
 const ctx={effect(fn){close=fn()},inject(deps,fn){fn({effect:f=>f(),webServer:{register(route){server=createServer(route.handler)}}})}};
@@ -19,12 +24,16 @@ const get=async(path,method="GET")=>fetch(url+path,{method});
 try {
   await new Promise(r=>setTimeout(r,910));
   const {items}=await (await get("/list")).json();
-  assert.equal(items.length,1);
-  const id=items[0].id;
+  assert.equal(items.length,2);
+  const id=items.find(x=>x.bytes===65536).id;
+  const other=items.find(x=>x.bytes===302000).id;
+  assert(Buffer.from(await (await get("/part/"+other+"/1")).arrayBuffer()).equals(Buffer.alloc(302000-262144,55)));
   assert.equal((await (await get("/j/"+id)).json()).seed,0);
   assert.equal((await (await get("/i/"+id)).arrayBuffer()).byteLength,65536);
   assert.equal((await get("/d/"+id,"DELETE")).status,200);
   assert.equal((await stat(join(dir,"gallery-trash",id,"test.png"))).size,65536);
-  assert.equal((await (await get("/list")).json()).items.length,0);
+  assert.deepEqual((await (await get("/list")).json()).items.map(x=>x.id),[other]);
+  assert.equal((await get("/d/"+other,"DELETE")).status,200);
+  assert.equal((await stat(join(dir,"gallery-trash",other,"test.png"))).size,302000);
   console.log("PASS generated, params, recycle");
 } finally {server.close();close();await rm(dir,{recursive:true})}

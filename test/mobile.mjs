@@ -92,7 +92,7 @@ try{
       const part={status:200,type:"image/png",body:large.subarray(start*PART_SIZE,(start+1)*PART_SIZE)};
       assert(stream,"弱网补单片也使用流式空闲超时");
       stream.accept(part);
-      if(stream.count>1)throw new DOMException("slow relay","TimeoutError");
+      if(stream.count>1 || (start>0 && start<10 && start%2===0))throw new DOMException("slow relay","TimeoutError");
     },join(root,"slow"),assert.fail);
     await get("/list");
     const progress=[];
