@@ -58,7 +58,7 @@ let close,web;
 try{
   await mkdir(join(root,".dsh"));
   await writeFile(join(root,".dsh","lan-gallery-device.json"),JSON.stringify({key}));
-  apply({effect(fn){close=fn()},inject(deps,fn){fn({effect:f=>f(),webServer:{register(route){web=createServer(route.handler)}}})}},{role:"bridge"});
+  apply({effect(fn){close=fn()},inject(deps,fn){if(!deps.includes("webServer"))return;fn({effect:f=>f(),webServer:{register(route){web=createServer(route.handler)}}})}},{role:"bridge"});
   const base=await listen(web)+"/api/lan-gallery";
   const get=path=>nativeFetch(base+path,{headers:{"x-gallery-stream":"1"}});
   assert.equal((await (await get("/feed")).json()).items.length,3);

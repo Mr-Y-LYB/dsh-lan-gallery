@@ -52,6 +52,7 @@ const bridgeCtx = {
     return typeof disposer === "function" ? disposer : () => {};
   },
   inject(_deps, callback) {
+    if (!_deps.includes("webServer")) return;
     callback({
       effect: (fn) => fn(),
       webServer: fakeWebServer,
@@ -133,6 +134,7 @@ await check("上游不可达时给出 502", async () => {
       return () => {};
     },
     inject(_deps, callback) {
+      if (!_deps.includes("webServer")) return;
       callback({
         effect: (fn) => fn(),
         webServer: { register: (value) => { brokenRoute = value; return () => {}; } },
