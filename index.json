@@ -21,8 +21,8 @@
         "en": "LAN Gallery"
       },
       "description": {
-        "zh": "在 DSH Go 打开电脑图库，自动加载完整原图并预取前后各两张，支持跨网重连、加密离线原图、下载和生成参数。",
-        "en": "Pair DSH Go with your computer for encrypted remote gallery access, zoom and generation details."
+        "zh": "在 DSH Go 原生界面浏览电脑图库、保存原图，在生图面板或会话里直接调用电脑上的 ComfyUI。保留网页版图库和原有配对。",
+        "en": "Native DSH Go gallery, full-size downloads and remote ComfyUI generation from a panel or conversation. Existing pairing and web gallery retained."
       },
       "author": "Mr-Y-LYB",
       "homepage": "https://github.com/Mr-Y-LYB/dsh-lan-gallery",
@@ -35,22 +35,25 @@
           "lan",
           "image",
           "mobile",
-          "sidebar"
+          "sidebar",
+          "comfyui",
+          "dsh-go",
+          "生图"
         ],
         "labels": [],
         "sortKeys": {}
       },
       "versions": [
         {
-          "version": "0.4.11",
-          "publishTimestamp": 1797949459,
+          "version": "0.5.0",
+          "publishTimestamp": 1798503542,
           "source": {
             "type": "git",
             "url": "https://github.com/Mr-Y-LYB/dsh-lan-gallery",
-            "commit": "a9eded0c075d4beba71cf45760915a02103fb334"
+            "commit": "8bc6ed9d588053711daf71673144cc4fe577df2d"
           },
           "engines": {
-            "dsh": ">=0.2.0"
+            "dsh": ">=0.2.0-0 <0.3.0-0 || >=0.3.0-alpha.1 <0.4.0-0 || >=0.4.0-alpha.1 <0.5.0-0"
           }
         }
       ]
