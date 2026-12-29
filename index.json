@@ -21,8 +21,8 @@
         "en": "LAN Gallery"
       },
       "description": {
-        "zh": "在 DSH Go 原生界面浏览电脑图库、保存原图，在生图面板或会话里直接调用电脑上的 ComfyUI。保留网页版图库和原有配对。",
-        "en": "Native DSH Go gallery, full-size downloads and remote ComfyUI generation from a panel or conversation. Existing pairing and web gallery retained."
+        "zh": "恢复原来的网格和全屏看图，支持滑动翻页、双指缩放、自动加载原图及离线缓存。保留原生 ComfyUI 生图和会话工具。",
+        "en": "Restores the full-resolution gallery with grid, swiping, zoom and offline originals. Keeps the native ComfyUI panel and conversation tool."
       },
       "author": "Mr-Y-LYB",
       "homepage": "https://github.com/Mr-Y-LYB/dsh-lan-gallery",
@@ -45,12 +45,12 @@
       },
       "versions": [
         {
-          "version": "0.5.0",
-          "publishTimestamp": 1798503542,
+          "version": "0.5.1",
+          "publishTimestamp": 1798518941,
           "source": {
             "type": "git",
             "url": "https://github.com/Mr-Y-LYB/dsh-lan-gallery",
-            "commit": "8bc6ed9d588053711daf71673144cc4fe577df2d"
+            "commit": "f3d3050eab552caa538cac41d867e85de8638fe5"
           },
           "engines": {
             "dsh": ">=0.2.0-0 <0.3.0-0 || >=0.3.0-alpha.1 <0.4.0-0 || >=0.4.0-alpha.1 <0.5.0-0"
