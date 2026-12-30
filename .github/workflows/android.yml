@@ -1,7 +1,7 @@
 name: Dshgallery Android
 on:
   push:
-    branches: [main, ci/dshgallery-android]
+    branches: [main, ci/dshgallery-android, 'android/v*']
     paths: ['android/**', '.github/workflows/android.yml', 'lib/remote.js']
   pull_request:
     paths: ['android/**', '.github/workflows/android.yml', 'lib/remote.js']

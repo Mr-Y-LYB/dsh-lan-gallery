@@ -12,7 +12,7 @@
 
 ## 之后的更新
 
-修改 android/AndroidManifest.xml 的 versionCode 和 versionName，更新 assets/app.js 中的离线日志，新增 android/releases/版本号.md，长度不超过 450 个 UTF-16 单位。同步界面测试的版本数据。main 提交及 PR 只执行测试和未签名构建，PR 无法进入签名任务。正式签名只在仓库所有者从 main 手动触发时进行。签名任务不检出项目代码。仅发布任务可写入 Releases。
+修改 android/AndroidManifest.xml 的 versionCode 和三段式 versionName，日志和发布说明首行统一用对应的 v 开头公开版本号（例如 v0.5.2），更新 assets/app.js 中的离线日志，新增 android/releases/版本号.md，长度不超过 450 个 UTF-16 单位。同步界面测试的版本数据。main 提交及 PR 只执行测试和未签名构建，PR 无法进入签名任务。正式签名只在仓库所有者从 main 手动触发时进行。签名任务不检出项目代码。仅发布任务可写入 Releases。
 
 环境 android-release 需有两个 Secrets（DSHGALLERY_KEYSTORE_BASE64 为 PKCS12 文件的 Base64，DSHGALLERY_STORE_PASSWORD 为口令）和一个变量 DSHGALLERY_CERT_SHA256（小写十六进制、去冒号）。密钥别名 dshgallery。严禁将原始密钥、口令、Base64 内容或访问令牌写到 Git、聊天、日志或构建产物中。
 

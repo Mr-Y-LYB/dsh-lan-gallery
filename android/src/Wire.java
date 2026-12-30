@@ -235,7 +235,11 @@ final class Wire {
             .put("id", id)
             .put("input", input);
     if (count > 0) req.put("count", count);
-    byte[] data = crypt("request", req.toString().getBytes(UTF_8), true);
+    byte[] plainRequest = req.toString().getBytes(UTF_8);
+    // AES-GCM envelope carries a 12-byte nonce and a 16-byte tag.
+    if (path.equals("/draw") && plainRequest.length + 28 > 12288)
+      throw new RemoteError("请求超过 12 KiB 加密传输上限，内容已保留，请缩短后再提交");
+    byte[] data = crypt("request", plainRequest, true);
     try {
       int timeout =
           count > 0 || path.equals("/list") || path.equals("/meta")

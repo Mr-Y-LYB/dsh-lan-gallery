@@ -294,7 +294,7 @@ public final class MainActivity extends Activity {
       if (destroyed || !trusted) return;
       Request call = new Request();
       if (value == null || path == null || value.length() > 16000 || path.length() > 300) {
-        respond(call, id, "输入无效或过长", null);
+        respond(call, id, "/draw".equals(path) ? "请求超过 12 KiB 加密传输上限，内容已保留，请缩短后再提交" : "输入无效或过长", null);
         return;
       }
       if (calls.putIfAbsent(id, call) != null) return;
@@ -535,8 +535,7 @@ public final class MainActivity extends Activity {
       if (op.equals("submit")) {
         String p = input.getString("prompt");
         if (p.trim().isEmpty()
-            || p.codePointCount(0, p.length()) > 900
-            || !input.getString("workflow").matches("turbo|portrait|a|b|detail|action"))
+            || !input.getString("workflow").matches("turbo|portrait|a|b|detail|action|wf_[0-9a-f]{32}"))
           throw new IOException();
         if (input.has("seed")
             && (input.getDouble("seed") != input.getInt("seed") || input.getInt("seed") < 0))

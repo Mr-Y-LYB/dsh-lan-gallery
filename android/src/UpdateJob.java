@@ -97,7 +97,7 @@ public final class UpdateJob extends JobService {
             catch(Exception failure) {
               if (!call.stopped) report(this,"未能下载或验证更新，请到版本与更新查看发布页",null);
             }
-          } else if (id==PERIODIC) report(this,"发现 Android 新版本 "+code+"，点击查看",null);
+          } else if (id==PERIODIC) report(this,"发现新版 Dshgallery，点击查看",null);
         }
       } catch(Exception offline) { /* The next periodic run or foreground entry retries. */ }
       finally {

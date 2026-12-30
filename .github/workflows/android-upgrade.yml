@@ -2,7 +2,7 @@ name: Dshgallery upgrade verification
 on:
   workflow_dispatch:
   push:
-    branches: [ci/dshgallery-android]
+    branches: [ci/dshgallery-android, 'android/v*']
     paths:
       - .github/workflows/android-upgrade.yml
       - android/test/upgrade.py

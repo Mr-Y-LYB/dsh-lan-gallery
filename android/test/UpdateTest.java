@@ -43,8 +43,9 @@ public final class UpdateTest {
     assert Updates.select(list,50106).getString("state").equals("empty");
     list.put(entry("android-50106"));
     assert Updates.select(list,50106).getString("state").equals("current");
-    list.put(entry("android-50108")).put(entry("android-50107"));
+    list.put(entry("android-50108").put("name","Dshgallery v0.5.2")).put(entry("android-50107"));
     JSONObject result=check(new Fake(200,list.toString().getBytes(StandardCharsets.UTF_8)));
+    assert result.getString("version").equals("v0.5.2");
     assert result.getString("state").equals("new") && result.getLong("code")==50108;
     for (Fake f : new Fake[]{new Fake(429,new byte[0]),new Fake(302,new byte[0]),
         new Fake(200,new byte[Updates.LIMIT+1]), new Fake(200,new byte[0])}) {

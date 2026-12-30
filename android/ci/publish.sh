@@ -7,6 +7,8 @@ tag="android-$CODE"
 apk="DSH-Gallery-$CODE.apk"
 notes="android/releases/$CODE.md"
 test -s "$notes"
+version=$(head -n 1 "$notes")
+[[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
 echo "$EXPECTED_DIGEST  signed/$apk" | sha256sum --check
 printf '%s  %s\n' "$EXPECTED_DIGEST" "$apk" > "signed/$apk.sha256"
 repo="repos/$GITHUB_REPOSITORY"
@@ -24,6 +26,6 @@ for line in sys.stdin:
         sys.exit("Android version already exists or is older than the last release")
 ' "$CODE"
 gh release create "$tag" "signed/$apk" "signed/$apk.sha256" \
-  --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Dshgallery $CODE" \
+  --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Dshgallery $version" \
   --notes-file "$notes" --latest=false
 gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json url,assets,isDraft,isPrerelease

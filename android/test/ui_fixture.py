@@ -29,10 +29,10 @@ window.Phone={systemDark(){return matchMedia("(prefers-color-scheme:dark)").matc
     }
     if(path==="/updates"){
       if(window.updateMode==="error")error="无法读取 GitHub 发布信息";
-      r={state:window.updateMode||"empty",code:50111,notes:"模拟发布 · 调整图片浏览体验。"};
+      r={state:window.updateMode||"empty",code:50300,version:"v0.5.3",notes:"模拟发布 · 调整图片浏览体验。"};
     }
     if(path==="/project" && window.noBrowser)error="未找到可打开 GitHub 的浏览器";
-    if(path==="/device")r={version:"0.5.1.10",build:50110,paired,batch:true,canSave:true,source:false};
+    if(path==="/device")r={version:"0.5.2",build:50200,paired,batch:true,canSave:true,source:false};
     if(path==="/pair"){
       if(data.code==="a".repeat(32))sessionStorage.paired=1;
       else error="配对码无效";
@@ -41,8 +41,15 @@ window.Phone={systemDark(){return matchMedia("(prefers-color-scheme:dark)").matc
     if(["/recent","/list","/feed"].includes(path))r=recent;
     if(sessionStorage.offline&&["/list","/feed"].includes(path))error="模拟离线";
     if(path.startsWith("/part/")){progress(id,12);progress(id,100)}
-    if(path.startsWith("/j/"))r={prompt:"橙色山丘",negative_prompt:"低清晰度",steps:24,cfg:5.5,scheduler:"normal",sampler_name:"Euler",lora_names:["示例模型"],seed:0,width:640,height:480};
+    if(path.startsWith("/j/"))r={prompt:"橙色山丘",negative_prompt:"低清晰度",steps:24,cfg:5.5,scheduler:"normal",sampler_name:"Euler",lora_names:["示例模型","风景 / 蓝色山丘","Glass-reflections-Soft-Long-Model-Name-0002.safetensors"],seed:0,width:640,height:480};
     if(path.startsWith("/save/")||path==="/original")r={message:"已保存至 "+(localStorage.tree||"Download/DSH Gallery")};
+    if(path==="/draw"&&data.op==="ping"){
+      const names=["自然光","人像","A 模板","B 模板","细节控制","动作控制"];
+      r={state:"online",workflows:names.map((label,i)=>({label,id:"wf_"+ids[i]}))};
+      if(window.discovery==="legacy")delete r.workflows;
+      if(window.discovery==="empty")r.workflows=[];
+      if(window.discovery==="error")error="无法连接 ComfyUI";
+    }
     if(path==="/draw"&&data.op==="status")r={state:"done",width:640,height:480,seed:0,preview:"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lJ0AAAAASUVORK5CYII="};
     reply(id,error,r);
   },15)

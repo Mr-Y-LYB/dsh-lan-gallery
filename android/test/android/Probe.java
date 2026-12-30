@@ -265,6 +265,16 @@ public final class Probe extends Instrumentation {
       note("Opening real launcher");
       open();
       if (stage != null) {
+        android.graphics.drawable.Drawable icon = getTargetContext().getPackageManager()
+            .getApplicationIcon(getTargetContext().getPackageName());
+        check(icon instanceof android.graphics.drawable.AdaptiveIconDrawable, "adaptive icon");
+        for (int size : new int[]{48,72,108}) {
+          android.graphics.Bitmap bitmap = android.graphics.Bitmap.createBitmap(size,size,android.graphics.Bitmap.Config.ARGB_8888);
+          icon.setBounds(0,0,size,size);
+          icon.draw(new android.graphics.Canvas(bitmap));
+          check((bitmap.getPixel(size/2,size/2)>>>24)>230,"icon center");
+          bitmap.recycle();
+        }
         File f = new File(getTargetContext().getNoBackupFilesDir(), "synthetic-upgrade");
         check("cn.dsh.gallery.mobile".equals(getTargetContext().getPackageName()), "stable package");
         expect("document.querySelector('.lg-name').textContent==='Dshgallery' && " +

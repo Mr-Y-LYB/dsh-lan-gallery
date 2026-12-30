@@ -160,8 +160,12 @@ public class Regression {
               .put("task", id)
               .put("op", "submit")
               .put("workflow", "a")
-              .put("prompt", "一只茶杯")
+              .put("prompt", "星空🌿".repeat(800)+"完整结尾")
               .put("seed", 0);
+      try {
+        wire.request(call,"/draw",new JSONObject(input.toString()).put("prompt","画".repeat(5000)));
+        throw new AssertionError("oversized prompt sent");
+      } catch (Wire.RemoteError expected) {assert expected.getMessage().contains("12 KiB");}
       assert wire.request(call, "/draw", input).json().getString("state").equals("accepted");
       assert wire.request(call, "/draw", input.put("op", "status"))
           .json()

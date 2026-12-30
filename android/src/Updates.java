@@ -45,7 +45,7 @@ final class Updates {
 
   static JSONObject select(JSONArray list, long current) throws Exception {
     long highest = 0;
-    String notes = "", file = "";
+    String notes = "", file = "", version = "";
     for (int i = 0; i < list.length(); i++) {
       JSONObject release = list.getJSONObject(i);
       String tag = release.optString("tag_name");
@@ -59,6 +59,8 @@ final class Updates {
         if ("uploaded".equals(asset.optString("state")) && asset.optLong("size") > 0
             && asset.optString("name").matches("DSH-Gallery-[A-Za-z0-9._-]+\\.apk")) {
           highest = code;
+          String title=release.optString("name","");
+          version=title.matches("Dshgallery v[0-9]{1,6}\\.[0-9]{1,6}\\.[0-9]{1,6}") ? title.substring(11) : "";
           file = asset.getString("name");
           String body = release.isNull("body") ? "" : release.getString("body");
           notes = body.substring(0, Math.min(body.length(), 450)).trim();
@@ -67,7 +69,7 @@ final class Updates {
       }
     }
     return new JSONObject().put("state", highest == 0 ? "empty" : highest > current ? "new" : "current")
-        .put("file", file).put("code", highest).put("notes", highest > current ? notes : "");
+        .put("version",version).put("file", file).put("code", highest).put("notes", highest > current ? notes : "");
   }
 
   static boolean accepts(String currentId, long currentCode, Object[] signers, String incomingId,

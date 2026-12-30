@@ -79,6 +79,16 @@ function Welcome({ settings, warning }) {
     h("p", { className: "help" }, "在电脑的「电脑图库」中点锁形按钮，启用跨网后获取配对码。"),
   );
 }
+const rootUI=document.documentElement;
+rootUI.dataset.tone=/^[012]$/.test(localStorage.palette)?localStorage.palette:"0";
+const clearPress=()=>document.querySelectorAll(".lg-push").forEach(el=>{
+  clearTimeout(el.lgTimer);el.classList.remove("lg-push");
+});
+document.addEventListener("pointerdown",()=>{rootUI.dataset.input="touch";clearPress()},true);
+document.addEventListener("keydown",()=>{rootUI.dataset.input="keyboard";clearPress()},true);
+window.addEventListener("blur",clearPress);
+for(const event of ["pagehide","foreground","pointercancel","visibilitychange"])
+  window.addEventListener(event,clearPress,true);
 const themes = ["跟随系统", "浅色", "深色"];
 const glyphs = {
   folder:"M2 8V6q0-2 2-2h5l2 3h9q2 0 2 2v9q0 2-2 2H4q-2 0-2-2ZM2 10h20",
@@ -97,7 +107,14 @@ const glyphs = {
 function themeIcon(name) {
   return symbol([glyphs.auto, glyphs.sun, glyphs.moon][themes.indexOf(name)]);
 }
+const palettes=["丁香紫","海湾蓝","松石绿"];
 function Appearance({ theme, choose, close, closing }) {
+  const [tone,setTone]=useState(document.documentElement.dataset.tone);
+  function changeTone(id){
+    localStorage.palette=id;
+    document.documentElement.dataset.tone=id;
+    setTone(id);
+  }
   function move(e) {
     const step = {ArrowUp:-1, ArrowLeft:-1, ArrowDown:1, ArrowRight:1}[e.key];
     if (!step || closing) return;
@@ -125,12 +142,17 @@ function Appearance({ theme, choose, close, closing }) {
             h("small", {id:"modeHint"+i}, ["随手机设置自动切换","始终使用浅色背景","始终使用深色背景"][i])),
           h("span", {className:"selection", "aria-hidden":true}, theme===name && symbol(glyphs.check))
         ))
-      )
+      ),
+      h("h3",{className:"palette-title"},"主题色"),
+      h("div",{className:"palette",role:"group","aria-label":"主题色"},
+        ...palettes.map((name,i)=>h("button",{key:name,"aria-label":name,"aria-pressed":String(i)===tone,
+          onClick:()=>changeTone(String(i))},h("span",{className:"tone tone"+i,"aria-hidden":true},
+          tone===String(i) && symbol(glyphs.check)),name)))
     )
   );
 }
 // These native routes take no URL, folder path or pairing data from the page.
-function UpdateSheet({version, build, initial, close, closing}) {
+function UpdateSheet({version, initial, close, closing}) {
   const [result, setResult]=useState(initial);
   const [config, configure]=useState({});
   const [authorizing, setAuthorizing]=useState(false);
@@ -171,11 +193,8 @@ function UpdateSheet({version, build, initial, close, closing}) {
   const newer=result && result.state==="new";
   const [expanded,expand]=useState("");
   const logs=[
-    ["50110","本次更新","固定正式版身份和更新渠道","正式版以后可通过 GitHub Releases 获取同一签名的更新。首次从试装版切换时，请保留旧版并在新应用中重新配对。"],
-    ["50109","50109","精简配对入口和更新页","应用名统一为 Dshgallery。首次配对只在图库进行。更新页可查看后台调度、系统限制和通知状态。"],
-    ["50108","50108","", "大图与生成参数。轻触全屏，按需展开参数。预览和参数并行加载。新增主题选择、保存目录、更新检测及授权安装。"],
-    ["50102","50102","","安全与离线。加强本地页面与原生接口的访问限制，改进应用恢复和离线原图处理。"],
-    ["first","初版","","支持电脑配对、浏览与同步、离线原图和 ComfyUI 生图。"]
+    ["v0.5.2","新版图标、可拖动参数面板与工作流发现","改善主题与点击反馈。支持完整编辑和复制长提示词，自动读取电脑已授权的工作流。"],
+    ["v0.5.1","独立图库与生图","支持加密配对、离线原图、预览与参数并行加载、导出目录和更新检测。"]
   ];
   const detail=(id,label,text,summary)=>h("div",{key:id,className:"disclosure"},
     h("button",{"aria-expanded":expanded===id,"aria-controls":"log"+id,onClick:()=>expand(expanded===id?"":id)},
@@ -189,11 +208,11 @@ function UpdateSheet({version, build, initial, close, closing}) {
         h("h2",{id:"updateTitle"},"版本与更新"),
         button("关闭版本与更新",symbol(glyphs.close),close,"close-sheet")),
       h("div",{className:"build-line"},
-        h("div",null,h("strong",null,"Dshgallery"),h("small",null,version+(build?" · "+build:""))),
+        h("div",null,h("strong",null,"Dshgallery"),h("small",null,version)),
         h("button",{className:"check-now","aria-label":"检查更新","aria-disabled":!!checking,onClick:check},
           symbol(glyphs.refresh),checking?"检查中":"检查")),
       h("div",{role:"status","aria-live":"polite",className:"update-status"},
-        result && h("strong",null,checking?"正在检查…":newer?"发现新版本 · "+result.code:
+        result && h("strong",null,checking?"正在检查…":newer?"发现新版本"+(result.version?" · "+result.version:""):
             result.state==="current"?"当前已是最新版本":"暂无可用的 Android 发布"),
         newer && result.notes && h("p",{dir:"auto"},result.notes),
         config.message && h("p",null,config.message)),
@@ -210,13 +229,13 @@ function UpdateSheet({version, build, initial, close, closing}) {
         h("button",{className:"notify-row","aria-label":config.notify?"管理更新通知":"允许更新通知",
             disabled:authorizing,onClick:()=>preferences("/update/notify")},
           h("span",null,"更新通知"),h("span",{className:"notify-meta"},h("small",null,config.notify==null?"读取中…":config.notify?"已允许":"未开启"),symbol(glyphs.arrow)))),
-      h("div",{className:"schedule-line","aria-live":"polite"},
+      h("div",{className:"schedule-line","aria-live":"polite","aria-busy":authorizing},
         h("span",null,background),
         config.restricted ? button("查看后台限制","应用设置",()=>preferences("/update/background"),"fix")
-          : config.scheduled===false && button("重试后台调度","重试",()=>preferences(),"fix")),
+          : config.scheduled===false && h("button",{"aria-label":"重试后台调度",className:"fix"+(authorizing?" lg-working":""),"aria-disabled":authorizing,onClick:()=>{if(!authorizing)preferences()}},symbol(glyphs.refresh),authorizing?"检查中":"重试")),
       detail("help","检查与安装说明","打开或返回应用时检查 GitHub。后台任务约每 6 小时一次，执行时间由系统和网络决定。通知需单独授权。自动安装仅接受同包名、同签名的更高版本，可能需要系统确认。手动安装时请核对来源并保留旧应用。"),
       h("h3",null,"更新日志"),
-      ...logs.map(([id,label,summary,text])=>detail(id,label,text,summary))));
+      ...logs.map(([label,summary,text])=>detail(label.replace(/\./g,""),label,text,summary))));
 }
 function ExportSettings({version,openUpdates}) {
   const [state, update] = useState(null);
@@ -326,12 +345,12 @@ function Devices({ device, settings, status, count, saved, prefetch, toggle, the
           h("small",null,"解除配对会清除缓存，已导出的图片会保留。")),
         h("strong",{className:"offline-total","aria-label":"已离线 "+saved+" 张，共 "+count+" 张"},saved+" / "+count))
     ),
-    h(ExportSettings,{version:device && device.version || "Android",openUpdates}),
+    h(ExportSettings,{version:device && device.version ? "v"+device.version : "Android",openUpdates}),
     h("p", {className:"help"}, "Dshgallery", h("br"),
         "离线缓存已加密。导出的图片为普通文件。")
   );
 }
-const workflows = {
+const legacyWorkflows = {
   turbo: "Turbo 写实",
   portrait: "Cc 人像 · 2×",
   a: "A 模板",
@@ -348,14 +367,14 @@ const workIcons = {
   detail: "M3 7h5m4 0h9M3 17h9m4 0h5M8 7a2 2 0 1 0 4 0 2 2 0 1 0-4 0Zm4 10a2 2 0 1 0 4 0 2 2 0 1 0-4 0Z",
   action: "M14 4a2 2 0 1 0 4 0 2 2 0 1 0-4 0ZM5 10l3-3 5 1 3 4h5M13 8l-3 6 5 3v5M10 14l-3 5H3"
 };
-function WorkflowCards({workflow, select, busy}) {
+function WorkflowCards({workflows, workflow, select, busy}) {
   const group=useRef(null);
   const last=useRef(null);
   React.useLayoutEffect(()=>{
     const node=group.current.querySelector('[aria-pressed=true]');
     const previous=last.current;
     last.current=node;
-    if (!previous || previous===node || !node.offsetWidth ||
+    if (!node || !previous || previous===node || !node.offsetWidth ||
         document.documentElement.dataset.motion==="reduce") return;
     const frame=node.querySelector(".choice-frame");
     if (!frame.animate) return;
@@ -383,13 +402,13 @@ function WorkflowCards({workflow, select, busy}) {
   return h("div",{className:"choices",ref:group,role:"group","aria-label":"工作流",onKeyDown:move},
     ...Object.entries(workflows).map(([key,label])=>
       h("button",{key,"aria-label":label,"aria-pressed":workflow===key,disabled:busy,onClick:()=>select(key)},
-        symbol(workIcons[key]),h("span",null,label),
+        symbol(workIcons[key]||glyphs.layers),h("span",null,label),
         workflow===key && h("span",{className:"choice-mark","aria-hidden":true},symbol(glyphs.check)),
         workflow===key && h("span",{className:"choice-frame","aria-hidden":true})
       ))
   );
 }
-function Studio({ paired, photos, setDrawing, draft }) {
+function Studio({ visible, paired, photos, setDrawing, draft }) {
   const [workflow, select] = useState("turbo"),
     [prompt, write] = useState(""),
     [seed, setSeed] = useState("");
@@ -406,10 +425,42 @@ function Studio({ paired, photos, setDrawing, draft }) {
     say("已填入提示词，请核对工作流和种子后生成。");
   }, [draft]);
   useEffect(() => () => current.current && current.current.abort(), []);
-  const length = [...prompt].length;
+  const [catalog, setCatalog]=useState({state:"idle",items:{}});
+  const scan=useRef(null);
+  const workflows=catalog.items;
+  const ready=Object.hasOwnProperty.call(workflows,workflow) && !["loading","error"].includes(catalog.state);
+  async function discover(){
+    if(busy || !paired) return;
+    if(scan.current)scan.current.abort();
+    const c=scan.current=new AbortController();
+    setCatalog(prev=>({...prev,state:"loading",notice:"正在检查 ComfyUI 和已授权工作流…"}));
+    try{
+      const data=await request("/draw",{data:{op:"ping",catalog:true},signal:c.signal});
+      if(scan.current!==c)return;
+      if(data.state!=="online")throw Error("电脑未返回连接状态，请检查生图配置。");
+      const legacy=!Array.isArray(data.workflows);
+      const items=legacy?legacyWorkflows:Object.fromEntries(data.workflows.filter(x=>x && /^wf_[a-f0-9]{32}$/.test(x.id) &&
+        typeof x.label==="string" && x.label.trim()).map(x=>[x.id,x.label]));
+      const ids=Object.keys(items);
+      select(old=>ids.includes(old)?old:ids[0]||"");
+      const skipped=(data.unavailable||0)+(data.omitted||0);
+      const notice=legacy?"电脑已连接 · 旧版插件，请手动选择已配置的模板":
+        (ids.length?"已连接 · "+ids.length+" 个已授权工作流":"已连接 · 暂无可用工作流，请检查电脑端 comfy-go.json")+
+        (skipped?" · "+skipped+" 项未加载":"");
+      setCatalog({items,state:legacy?"legacy":"ready",notice});
+    }catch(e){
+      if(scan.current===c && !c.signal.aborted)setCatalog({items:{},state:"error",notice:e.message+" · 可重试或手动选择旧版模板"});
+    }finally{if(scan.current===c)scan.current=null}
+  }
+  useEffect(()=>{
+    if(visible && paired && !busy)discover();
+    return ()=>{if(scan.current)scan.current.abort();scan.current=null};
+  },[visible,paired]);
+  const promptBytes=new TextEncoder().encode(JSON.stringify(prompt)).length;
+  const tooLarge=promptBytes>12288;
   const invalid = seed !== "" && (!/^\d+$/.test(seed) || Number(seed) > 2147483647);
   async function generate() {
-    if (busy || invalid || !prompt.trim() || length > 900 || current.current) return;
+    if (busy || invalid || !prompt.trim() || tooLarge || !ready || current.current) return;
     const task = Array.from(crypto.getRandomValues(new Uint8Array(16)), (x) =>
       x.toString(16).padStart(2, "0"),
     ).join("");
@@ -470,20 +521,7 @@ function Studio({ paired, photos, setDrawing, draft }) {
       "div",
       { className: "title" },
       h("h1", null, "生图"),
-      paired &&
-        act(
-          "检查连接",
-          async () => {
-            try {
-              await request("/draw", { data: { op: "ping" } });
-              say("电脑和 ComfyUI 已连接");
-            } catch (e) {
-              say(e.message);
-            }
-          },
-          "tonal",
-          busy,
-        ),
+      paired && button("刷新工作流",[symbol(glyphs.refresh),"刷新"],()=>{if(!scan.current)discover()},"tonal discover"+(catalog.state==="loading"?" lg-working":"")),
     ),
     !paired
       ? h(
@@ -507,12 +545,14 @@ function Studio({ paired, photos, setDrawing, draft }) {
             "div",
             null,
             h("h2", {className:"group-heading"}, "工作流"),
-            h(WorkflowCards, {workflow, select, busy}),
+            h("div",{className:"catalog-state",role:"status"},catalog.notice,
+              catalog.state==="error" && act("手动选择",()=>{select("turbo");setCatalog({items:legacyWorkflows,state:"legacy",notice:"手动模式 · 仅能提交已配置的模板"})})),
+            Object.keys(workflows).length>0 && h(WorkflowCards,{workflows,workflow,select,busy:busy||catalog.state==="loading"}),
             h(
               "label",
               null,
               "提示词",
-              h("span", { className: length > 900 ? "danger" : "" }, length + " / 900"),
+              tooLarge && h("span",{role:"alert",className:"danger"},"超出 12 KiB 请求上限，内容已保留"),
               h("textarea", {
                 "aria-label":"提示词", rows: 5,
                 disabled: busy,
@@ -536,8 +576,8 @@ function Studio({ paired, photos, setDrawing, draft }) {
             invalid && h("p", { role:"alert", className: "danger" }, "请输入 0 至 2147483647 的整数"),
             busy
               ? act("停止等待", () => current.current.abort(), "tonal wide")
-              : act("开始生成", generate, "filled wide", saving || invalid || !prompt.trim() || length > 900),
-            h("p", { className: "help" }, "仅电脑端已配置的工作流可用。提交后可切换到图库继续浏览。"),
+              : act("开始生成", generate, "filled wide", saving || invalid || !prompt.trim() || tooLarge || !ready),
+            h("p", { className: "help" }, "加密请求上限 12 KiB，包含工作流和任务信息。旧版电脑可能另有限制。"),
           ),
           h(
             "div",
@@ -698,7 +738,38 @@ function Panel() {
   const [active, setActive] = useState(null);
   const [job, setJob] = useState(null);
   const [immersive, setImmersive] = useState(false);
-  const [metaOpen, setMetaOpen] = useState(false);
+  const [level,setLevel]=useState(0);
+  const metaOpen=level>0;
+  const setMetaOpen=open=>setLevel(open?1:0);
+  const drag=useRef(null);
+  const suppressClick=useRef(false);
+  function dragStart(e){
+    if(!e.isPrimary || e.button!==0)return;
+    const sheet=e.currentTarget.parentElement;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    suppressClick.current=false;
+    drag.current={pointer:e.pointerId,y:e.clientY,start:sheet.offsetHeight,sheet};
+  }
+  function dragMove(e){
+    const d=drag.current;
+    if(!d || d.pointer!==e.pointerId)return;
+    const delta=d.y-e.clientY;
+    if(Math.abs(delta)<5&&!suppressClick.current)return;
+    suppressClick.current=true;
+    const room=d.sheet.parentElement.offsetHeight;
+    d.sheet.style.setProperty("--drag-size",Math.min(room*.85,Math.max(108,d.start+delta))+"px");
+    d.sheet.classList.add("dragging");
+  }
+  function dragEnd(e){
+    const d=drag.current;
+    if(!d||d.pointer!==e.pointerId)return;
+    drag.current=null;
+    d.sheet.classList.remove("dragging");
+    d.sheet.style.removeProperty("--drag-size");
+    if(e.type==="pointerup" && Math.abs(e.clientY-d.y)>32)
+      setLevel(Math.max(0,Math.min(2,level+(e.clientY<d.y?1:-1))));
+  }
+
   const [copied, setCopied] = useState("");
   const [confirming, setConfirming] = useState(false);
   const [compact, setCompact] = useState(() => localStorage.getItem("lg-grid") !== "large");
@@ -714,6 +785,7 @@ function Panel() {
   const [closing, setClosing] = useState(false);
   const leaving = useRef(null);
   const modal = updates ? "updates" : appearance ? "appearance" : connecting ? "pair" : confirming ? "trash" : "";
+  React.useLayoutEffect(()=>{clearPress()},[active,tab,level,modal,closing]);
   const trigger = useRef(null);
   const lastCell = useRef(null);
   const viewing = !!active;
@@ -881,7 +953,7 @@ function Panel() {
   }
   function press(e) {
     const control = e.target.closest("button,a");
-    if (!control || control.disabled) return;
+    if (!control || control.disabled || control.classList.contains("sheet-grip")) return;
     if (control.closest(".updates-row,.theme-row,.lg-vbar,.lg-head,.device-actions,.studio,.welcome,.connection"))
       trigger.current = control;
     if (document.documentElement.dataset.motion === "reduce") return;
@@ -1382,7 +1454,7 @@ function Panel() {
     }
   }
 
-  const copyAll = useCallback(async () => {
+  const copyAll = useCallback(async (promptOnly=false) => {
     const lines = [];
     if (job && job.prompt) lines.push(String(job.prompt));
     if (job && job.negative_prompt) lines.push("", "Negative: " + job.negative_prompt);
@@ -1396,7 +1468,7 @@ function Panel() {
     if (facts.length) lines.push("", facts.join(" · "));
 
     if (job && Array.isArray(job.lora_names) && job.lora_names.length) lines.push("LoRA "+job.lora_names.join(" · "));
-    const text = lines.join("\n").trim();
+    const text = promptOnly===true ? String(job.prompt) : lines.join("\n");
     if (!text) {
       setCopied("无参数");
       setTimeout(() => setCopied(""), 1600);
@@ -1451,7 +1523,7 @@ function Panel() {
     window.goBack = () => {
       if (modal) dismiss();
       else if (immersive) setImmersive(false);
-      else if (metaOpen) setMetaOpen(false);
+      else if (metaOpen) setLevel(n=>n-1);
       else if (active) openAt(null);
       else if (tab !== 0) go(0);
       else if (only) filter(false);
@@ -1629,6 +1701,7 @@ function Panel() {
       { className: "pane", hidden: tab !== 1 },
       h(Studio, {
         draft,
+        visible: tab===1,
         paired: device && device.paired,
         setDrawing,
         photos: (open) => {
@@ -1768,7 +1841,14 @@ function Panel() {
           ),
           h(
             "div",
-            { className: "lg-meta" + (metaOpen ? " open" : "") },
+            { className: "lg-meta" + (metaOpen ? " open" : "") + (level===2?" expanded":""),key:active },
+            metaOpen && h("button",{className:"sheet-grip","aria-expanded":level===2,"aria-controls":"parameters",
+              "aria-label":level===2?"缩回半屏":"展开参数面板",
+              onPointerDown:dragStart,onPointerMove:dragMove,onPointerUp:dragEnd,onPointerCancel:dragEnd,
+              onLostPointerCapture:dragEnd,
+              onKeyDown:e=>{if(e.key==="ArrowUp"||e.key==="ArrowDown"){e.preventDefault();setLevel(e.key==="ArrowUp"?2:level-1)}},
+              onClick:e=>{if(!e.detail||!suppressClick.current)setLevel(level===2?1:2);suppressClick.current=false}},
+              h("i",{"aria-hidden":true}),level===2?"下滑收起":"上滑展开"),
             h(
               "div",
               { className: "lg-tools" },
@@ -1799,7 +1879,8 @@ function Panel() {
                   : !job ? h("span",{role:"status"},"正在读取生成参数…")
                   : !Object.keys(job).length ? "未找到生成参数" : null,
                 job && job.prompt && h("section",{className:"prompt-block"},
-                  h("h3",null,"提示词"),h("p",null,String(job.prompt)),
+                  h("div",{className:"prompt-head"},h("h3",null,"提示词"),
+                    button("复制提示词",copied||"复制",()=>copyAll(true),"copy-prompt")),h("p",null,String(job.prompt)),
                   !drawing && button("用此提示词生图","用此提示词生图",()=>{
                     reuse({prompt:String(job.prompt),seed:job.seed});
                     openAt(null);go(1);
@@ -1809,12 +1890,13 @@ function Panel() {
                 kv.length>0 && h("details",null,h("summary",null,"尺寸与采样"),
                   h("div",{className:"lg-facts"},kv)),
                 job && Array.isArray(job.lora_names) && job.lora_names.length>0 &&
-                  h("details",null,h("summary",null,"LoRA"),h("p",null,job.lora_names.join(" · "))),
+                  h("details",null,h("summary",null,"LoRA · "+job.lora_names.length),
+                    h("ol",{className:"lora-list"},...job.lora_names.map((name,i)=>h("li",{key:i},h("span",null,String(name)))))),
               ),
           ),
         )
       : null,
-    updates && h(UpdateSheet,{version:device && device.version || "Android",build:device && device.build,initial:available,close:dismiss,closing}),
+    updates && h(UpdateSheet,{version:device && device.version ? "v"+device.version : "Android",initial:available,close:dismiss,closing}),
     appearance && h(Appearance, { theme, choose:changeTheme, close:dismiss, closing }),
     connecting &&
       h(

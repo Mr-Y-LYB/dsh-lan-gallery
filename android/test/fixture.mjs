@@ -121,7 +121,7 @@ try {
     ["submit", "status", "original"],
   );
   assert.equal(calls[0].seed, 0);
-  assert.equal(calls[0].prompt, "一只茶杯");
+  assert.equal(calls[0].prompt, "星空🌿".repeat(800)+"完整结尾");
   console.log(
     "PASS v1 Node server ↔ Android Java client (loopback only), retry starts at 2, 21 distinct parts",
   );
