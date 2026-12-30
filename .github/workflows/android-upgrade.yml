@@ -1,4 +1,4 @@
-name: Dshgallery upgrade verification
+name: Dshgallery in-app update from public 50200
 on:
   workflow_dispatch:
   push:
@@ -40,7 +40,7 @@ jobs:
           emulator -list-avds | tee "$RUNNER_TEMP/devices"
           grep -Fxq upgrade "$RUNNER_TEMP/devices"
           adb start-server
-          nohup emulator -avd upgrade -port 5554 -accel on -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader -dns-server 127.0.0.1 > "$RUNNER_TEMP/avd.log" 2>&1 </dev/null &
+          nohup emulator -avd upgrade -port 5554 -accel on -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader > "$RUNNER_TEMP/avd.log" 2>&1 </dev/null &
           pid=$!
           for attempt in {1..90}; do
             kill -0 "$pid" || { tail -40 "$RUNNER_TEMP/avd.log"; exit 1; }
@@ -48,25 +48,17 @@ jobs:
             sleep 3
           done
           adb -s emulator-5554 shell getprop sys.boot_completed | grep -q 1 || { tail -40 "$RUNNER_TEMP/avd.log"; exit 1; }
-          adb -s emulator-5554 shell cmd connectivity airplane-mode enable
+
           adb -s emulator-5554 shell input keyevent 82
-      - name: Fetch the verified previous source tree (50200)
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          ref: 77a9fe02a88baf08c7e777576768cc9a3a8a2fea
-          path: baseline
-          persist-credentials: false
-      - name: Install, open launcher and verify retained state after upgrade
-        working-directory: android
+      - name: Exercise public 50200 from launcher, settings and notification to system confirmation
         env:
           ANDROID_SERIAL: emulator-5554
-          DSH_DISPOSABLE_AVD: 'yes'
         run: |
-          python3 -m venv "$RUNNER_TEMP/test-venv"
-          source "$RUNNER_TEMP/test-venv/bin/activate"
-          python -m pip install PyYAML==6.0.2
-          bash build.sh unsigned
-          bash ../baseline/android/build.sh unsigned
-          BASELINE_APK="$PWD/../baseline/android/build/unsigned.apk" python -u test/upgrade.py
+          set -euo pipefail
+          curl -fsSL --retry 2 https://github.com/Mr-Y-LYB/dsh-lan-gallery/releases/download/android-50200/DSH-Gallery-50200.apk -o old.apk
+          echo "997e799c08d7a2531733f01a12b01c2fe78e5c552707e249110b7f84476e73d7  old.apk" | sha256sum -c -
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs old.apk | grep -F 648bb80e18d3a07da6873abe88086b79202ffa8669cc06931bc000a4970f510d
+          adb install old.apk
+          python -u test/inapp.py
       - if: always()
         run: '"$ANDROID_HOME/platform-tools/adb" -s emulator-5554 emu kill || true'
