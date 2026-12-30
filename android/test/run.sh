@@ -14,3 +14,4 @@ node --check assets/app.js
 node test/fixture.mjs
 for suite in mobile stream comfy viewer; do node "../test/$suite.mjs"; done
 python test/ui.py
+python test/feedback.py

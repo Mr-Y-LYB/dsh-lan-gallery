@@ -81,14 +81,26 @@ function Welcome({ settings, warning }) {
 }
 const rootUI=document.documentElement;
 rootUI.dataset.tone=/^[012]$/.test(localStorage.palette)?localStorage.palette:"0";
-const clearPress=()=>document.querySelectorAll(".lg-push").forEach(el=>{
-  clearTimeout(el.lgTimer);el.classList.remove("lg-push");
-});
-document.addEventListener("pointerdown",()=>{rootUI.dataset.input="touch";clearPress()},true);
+// Transient input feedback has one owner. Never let the next page inherit it.
+let pressed=null;
+function clearPress(){
+  if (!pressed) return;
+  const el=pressed;
+  pressed=null;
+  el.classList.remove("lg-push");
+  for(const property of ["--x","--y","--wave"]) el.style.removeProperty(property);
+}
+window.releaseFeedback=clearPress;
+document.addEventListener("pointerdown",e=>{
+  rootUI.dataset.input=e.pointerType==="mouse"?"mouse":"touch";
+  clearPress();
+},true);
 document.addEventListener("keydown",()=>{rootUI.dataset.input="keyboard";clearPress()},true);
+for(const event of ["pointerup","pointercancel","lostpointercapture","touchend","touchcancel",
+    "click","contextmenu","dragstart","scroll","pagehide","pageshow","foreground","visibilitychange"])
+  window.addEventListener(event,clearPress,{capture:true,passive:true});
 window.addEventListener("blur",clearPress);
-for(const event of ["pagehide","foreground","pointercancel","visibilitychange"])
-  window.addEventListener(event,clearPress,true);
+window.addEventListener("focus",clearPress);
 const themes = ["跟随系统", "浅色", "深色"];
 const glyphs = {
   folder:"M2 8V6q0-2 2-2h5l2 3h9q2 0 2 2v9q0 2-2 2H4q-2 0-2-2ZM2 10h20",
@@ -193,7 +205,7 @@ function UpdateSheet({version, initial, close, closing}) {
   const newer=result && result.state==="new";
   const [expanded,expand]=useState("");
   const logs=[
-    ["v0.5.3","长提示词与分片续传","配套电脑扩展支持 1 MiB 任务、负面提示词和节点进度。修复生图原图保存，仅看图详情限制截屏和录屏。"],
+    ["v0.5.3","长提示词与分片续传","配套电脑扩展支持 1 MiB 任务、负面提示词和节点进度。修复生图原图保存，仅看图详情限制截屏和录屏。修复触控跳转残影。"],
     ["v0.5.2","新版图标、可拖动参数面板与工作流发现","改善主题与点击反馈。支持完整编辑和复制长提示词，自动读取电脑已授权的工作流。"],
     ["v0.5.1","独立图库与生图","支持加密配对、离线原图、预览与参数并行加载、导出目录和更新检测。"]
   ];
@@ -1034,18 +1046,18 @@ function Panel() {
     setZoom({ x: 0, y: 0, k: fit > 1.05 ? fit : 2 });
   }
   function press(e) {
-    const control = e.target.closest("button,a");
-    if (!control || control.disabled || control.classList.contains("sheet-grip")) return;
+    const control = e.target.closest("button,a,summary,[role=button]");
+    if (!control || !e.isPrimary || e.button!==0 || control.disabled ||
+        control.getAttribute("aria-disabled")==="true" || control.classList.contains("sheet-grip")) return;
     if (control.closest(".updates-row,.theme-row,.lg-vbar,.lg-head,.device-actions,.studio,.welcome,.connection"))
       trigger.current = control;
-    if (document.documentElement.dataset.motion === "reduce") return;
+    pressed=control;
+    control.classList.add("lg-push");
+    if (document.documentElement.dataset.motion === "reduce" || control.tagName==="SUMMARY") return;
     const box = control.getBoundingClientRect();
     control.style.setProperty("--x", (e.clientX-box.left) + "px");
     control.style.setProperty("--y", (e.clientY-box.top) + "px");
     control.style.setProperty("--wave", Math.ceil(Math.hypot(box.width, box.height)*2) + "px");
-    control.classList.add("lg-push");
-    clearTimeout(control.lgTimer);
-    control.lgTimer = setTimeout(() => control.classList.remove("lg-push"), 340);
   }
   function remember(ids) {
     const next = new Set(batchReady.current);
@@ -1603,6 +1615,7 @@ function Panel() {
   const mode = compact ? "放大缩略图" : "紧凑网格";
   useEffect(() => {
     window.goBack = () => {
+      clearPress();
       if (entering.current) cancelEntry();
       else if (modal) dismiss();
       else if (immersive) setImmersive(false);

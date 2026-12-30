@@ -12,7 +12,18 @@ with sync_playwright() as pw:
     errors=[]
     p.on("pageerror",lambda e:errors.append(str(e)))
     p.route("**/*",serve)
-    p.add_init_script(mock)
+    # Aggregate trusted browser activations across reloads without logging any input field.
+    p.add_init_script(mock+"""
+    document.addEventListener('click',e=>{
+      const el=e.target.closest('button,a,summary,[role=button]');
+      if(!el || !e.isTrusted)return;
+      const label=el.matches('.lg-cell')?'缩略图':(el.getAttribute('aria-label')||el.innerText).split('\\n')[0];
+      if(document.querySelector('.lg-push'))throw Error('stale feedback at activation '+label);
+      const labels=new Set(JSON.parse(sessionStorage.feedbackAudit||'[]'));
+      labels.add(label);
+      sessionStorage.feedbackAudit=JSON.stringify([...labels]);
+    },true);
+    """)
     p.goto("https://gallery.invalid/index.html")
     def click(name):
         p.get_by_role("button",name=name,exact=True).click()
@@ -157,8 +168,10 @@ with sync_playwright() as pw:
     auto.click()
     expect(auto).to_have_attribute("aria-checked","true")
     expect(p.get_by_role("button",name="允许安装此来源的应用")).to_be_visible()
+    click("允许安装此来源的应用")
     click("允许更新通知")
     expect(p.get_by_role("button",name="允许更新通知")).to_have_count(0)
+    click("管理更新通知")
     back()
     expect(p.locator(".updates-row")).to_be_focused()
     p.evaluate("window.authorized=true;window.dispatchEvent(new Event('foreground'))")
@@ -448,6 +461,9 @@ with sync_playwright() as pw:
         p.evaluate("(mode)=>window.discovery=mode",mode)
         click("刷新工作流")
         expect(p.locator(".catalog-state")).to_contain_text({"empty":"暂无","error":"无法连接","legacy":"手动","ready":"6 个已授权工作流"}[mode])
+        if mode=="error":
+            click("手动选择")
+            expect(group.locator("button")).to_have_count(6)
     expect(group.locator("button")).to_have_count(6)
     expect(group.locator("button").first).to_be_enabled()
     group.locator("button").first.focus()
@@ -507,6 +523,10 @@ with sync_playwright() as pw:
     click("保存原图")
     expect(p.locator(".note")).to_contain_text("已保存至 合成图库")
     assert count("/original")==1
+    p.locator(".result button").nth(2).click()
+    p.locator(".result button").nth(1).click()
+    expect(p.locator(".lg-cell").first).to_be_visible()
+    click("生图")
     assert p.evaluate("(()=>{let a=calls.filter(([x,d])=>x==='/draw'&&d.op==='submit');return a.length===2&&a[0][1].task===a[1][1].task})()")
     print("PASS disconnect retry uses same task ID and both prompts")
     assert p.evaluate("calls.find(([x,d])=>x==='/draw'&&d.op==='submit')[1].negative_prompt")=="重影\n模糊🙂"
@@ -559,6 +579,7 @@ with sync_playwright() as pw:
     p.evaluate("reply(lateId,'',{prompt:'old image'})")
     expect(p.locator(".lg-info")).to_contain_text("橙色山丘")
     print("PASS obsolete metadata cancelled, late replies ignored")
+    print("ACTIVATED",p.evaluate("sessionStorage.feedbackAudit"))
     assert not errors,errors
     import base64
     board=browser.new_page(viewport={"width":1314,"height":1010},locale="zh-CN")

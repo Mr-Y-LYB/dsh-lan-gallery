@@ -41,10 +41,6 @@
   text-decoration: none;
   touch-action: manipulation;
 }
-.lg-root button:active,
-.lg-root a:active {
-  background: #ffffff1f;
-}
 .lg-root button:focus-visible,
 .lg-root a:focus-visible {
   outline: 2px solid var(--accent);
@@ -370,8 +366,8 @@
   box-shadow: none;
 }
 @media (hover: hover) and (pointer: fine) {
-  .lg-root button:hover,
-  .lg-root a:hover {
+  :root[data-input=mouse] .lg-root button:hover,
+  :root[data-input=mouse] .lg-root a:hover {
     background-color: var(--hover);
   }
 }
@@ -855,10 +851,6 @@ nav [aria-current] span {
   color: var(--primary);
   padding: 0 22px;
 }
-.lg-root .filled:active,
-.lg-root .lg-save:active {
-  background: var(--accent);
-}
 .lg-root .tonal {
   padding: 0 16px;
 }
@@ -1202,9 +1194,14 @@ nav [aria-current] span {
 }
 .lg-root .filled:focus,.lg-root .lg-save:focus {outline-color:var(--primary);outline-offset:-5px}
 .lg-root button:focus:not(:focus-visible),.lg-root a:focus:not(:focus-visible) {outline:none}
-.lg-root button:active {background-image:linear-gradient(#9382bd1c,#9382bd1c)}
 .lg-root button:disabled {opacity:1;background:var(--surface);color:var(--muted);border:1px solid var(--line)}
-.lg-root .lg-push::after {
+/* Touch :active may survive pointerup on WebView. Only live contact paints the layer. */
+.lg-root .lg-push::before {
+  content:"";pointer-events:none;position:absolute;top:0;right:0;bottom:0;left:0;border-radius:inherit;
+  background:currentColor;opacity:.085;
+}
+.lg-root summary.lg-push {position:relative}
+.lg-root .lg-push:not(summary)::after {
   content:"";position:absolute;pointer-events:none;border-radius:50%;
   width:var(--wave);height:var(--wave);top:var(--y);left:var(--x);
   background:currentColor; animation:wave 330ms var(--ease) both;
@@ -1359,7 +1356,6 @@ nav [aria-current] span {animation:indicator var(--enter) var(--ease)}
 :root[data-motion=reduce] .lg-root *, :root[data-motion=reduce] .lg-root *::after {
   transition:none!important;animation:none!important
 }
-:root[data-motion=reduce] .lg-root button:active {transform:none;box-shadow:inset 0 0 0 3px currentColor}
 
 @keyframes veil-out {to {opacity:0}}
 @keyframes sheet-out {to {transform:translateY(35%)}}
@@ -1404,8 +1400,7 @@ nav [aria-current] span {animation:indicator var(--enter) var(--ease)}
 .lg-root .lg-cell:focus-visible {outline:3px solid var(--ring);outline-offset:1px}
 .lg-root .lg-cell .t {text-shadow:0 1px 3px #000}
 @media (prefers-reduced-motion:reduce) {
-  .lg-root button:active {transform:none}
-  .lg-root .lg-push::after {animation:none;display:none}
+  .lg-root .lg-push:not(summary)::after {animation:none;display:none}
 }
 /* One short cue per state change. Explicit user-space origins also work in WebView 74. */
 .line-icon {display:block;overflow:visible}
@@ -1447,7 +1442,7 @@ nav [aria-current] .power {stroke-dasharray:11}
   border:0;background:var(--surface);color:var(--fg);text-align:left;
   overflow:visible;box-shadow:inset 0 0 0 1px var(--line);
 }
-.studio .choices button.lg-push::after {display:none}
+.studio .choices button.lg-push:not(summary)::after {display:none}
 .studio .choices button > svg {width:22px;height:22px;color:var(--muted)}
 .lg-root .studio .choices button[aria-pressed=true] {
   color:var(--ink);background:var(--selected);box-shadow:none;font-weight:600;
@@ -1485,7 +1480,6 @@ nav [aria-current] .power {stroke-dasharray:11}
 }
 .page .preferences .feedback {color:var(--accent);animation:arrive .22s var(--ease)}
 .page .preferences .feedback.danger {color:var(--danger)}
-.page .preferences .project[aria-disabled=true] {color:var(--muted)}
 .page .destinations .reset-folder {
   margin:0;padding:0 18px;width:100%;justify-content:flex-start;border-radius:0;
   color:var(--accent);border-top:1px solid var(--line)
@@ -1616,8 +1610,15 @@ nav [aria-current] .power {stroke-dasharray:11}
 .tone svg {width:18px;height:18px}
 :root[data-motion=full] .tone svg {animation:arrive .18s var(--ease)}
 :root[data-motion=full] .lg-root :is(.lg-dialog,.page article,.page,.lg-head,.lg-body,nav) {transition:background-color 180ms ease,color 180ms ease}
-.lg-root :is(button,a,summary,[role=button]) {-webkit-tap-highlight-color:transparent;touch-action:manipulation}
-:root[data-input=touch] .lg-root :is(button,a,summary,[role=button]):focus {outline:none}
+.lg-root,.lg-root * {-webkit-tap-highlight-color:transparent}
+.lg-root :is(button,a,summary,[role=button]) {touch-action:manipulation}
+:root[data-motion=reduce] .lg-root .lg-push:not(summary)::after {display:none}
+/* Keep touch focus quiet on older WebViews without :is() or :focus-visible. */
+:root[data-input=touch] .lg-root button:focus,
+:root[data-input=touch] .lg-root a:focus,
+:root[data-input=touch] .lg-root summary:focus,
+:root[data-input=touch] .lg-root [role=button]:focus,
+:root[data-input=touch] .lg-root .lg-stage:focus {outline:none}
 :root[data-input=keyboard] .lg-root :is(button,a,summary,[role=button]):focus {outline:3px solid var(--ring);outline-offset:-3px}
 :root[data-input=keyboard] .lg-root .filled:focus {outline-color:var(--primary);outline-offset:-5px}
 .lg-root [aria-disabled=true] {cursor:default}

@@ -303,6 +303,61 @@ public final class Probe extends Instrumentation {
     }
   }
 
+  private void touch(long down, int action,int x,int y) {
+    MotionEvent e=MotionEvent.obtain(down,SystemClock.uptimeMillis(),action,x,y,0);
+    e.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+    try{sendPointerSync(e);}finally{e.recycle();}
+  }
+
+  private static int pixels(Bitmap first, Bitmap next, int[] box){
+    int changed=0;
+    for(int y=box[1]+4;y<box[3]-4;y+=2)
+      for(int x=box[0]+10;x<box[2]-10;x+=2)
+        if(first.getPixel(x,y)!=next.getPixel(x,y))changed++;
+    return changed;
+  }
+
+  private void projectHandoff() throws Exception {
+    eval("document.querySelector('.project').scrollIntoView({block:'center'})");
+    Thread.sleep(850);
+    org.json.JSONArray rect=new org.json.JSONArray(eval("(()=>{const b=document.querySelector('.project').getBoundingClientRect();"+
+        "return [b.left,b.top,b.right,b.bottom,innerWidth]})()"));
+    int[] origin=new int[2],box=new int[4],width=new int[1];
+    runOnMainSync(()->{web.getLocationOnScreen(origin);width[0]=web.getWidth();});
+    for(int i=0;i<4;i++)box[i]=origin[i%2]+(int)Math.round(rect.getDouble(i)*width[0]/rect.getDouble(4));
+    int x=(box[2]+box[0])/2,y=(box[3]+box[1])/2;
+    AtomicReference<Bitmap> transition=new AtomicReference<>();
+    CountDownLatch intercepted=new CountDownLatch(1);
+    ActivityMonitor monitor=new ActivityMonitor(){
+      @Override public ActivityResult onStartActivity(Intent intent){
+        if(!Intent.ACTION_VIEW.equals(intent.getAction()))return null;
+        if("https://github.com/Mr-Y-LYB/dsh-lan-gallery".equals(intent.getDataString()) &&
+            intent.getExtras()==null && intent.getClipData()==null){
+          transition.set(getUiAutomation().takeScreenshot());
+          intercepted.countDown();
+        }
+        return new ActivityResult(Activity.RESULT_CANCELED,null); // never contact an external browser
+      }
+    };
+    addMonitor(monitor);
+    try{
+      Bitmap before=getUiAutomation().takeScreenshot();
+      long down=SystemClock.uptimeMillis();
+      touch(down,MotionEvent.ACTION_DOWN,x,y);
+      Thread.sleep(120);
+      Bitmap pressed=getUiAutomation().takeScreenshot();
+      touch(down,MotionEvent.ACTION_UP,x,y);
+      check(intercepted.await(8,TimeUnit.SECONDS),"project handoff");
+      Bitmap frame=transition.get();
+      int held=pixels(before,pressed,box),released=pixels(before,frame,box);
+      note("Project row changed samples during press="+held+" at ACTION_VIEW="+released);
+      check(held>100 && released==0,"pressed frame visible at handoff");
+      before.recycle();pressed.recycle();frame.recycle();
+      expect("!document.querySelector('.lg-push') && document.querySelector('.project').getAttribute('aria-disabled')==='false'",
+          "real touch release before external intent, no extras");
+    }finally{removeMonitor(monitor);}
+  }
+
   private boolean clickSystem(String label) throws Exception {
     for(int n=0;n<30;n++){
       Thread.sleep(250);
@@ -597,6 +652,7 @@ public final class Probe extends Instrumentation {
           runOnMainSync(() -> activity.onBackPressed());
           expect("!document.querySelector('.updates')", "back dismisses update panel");
           capture(false,"device");
+          projectHandoff();
           saveFromUi();
         }
         result.putString("stream", "\nPASS upgrade " + stage + "\n");

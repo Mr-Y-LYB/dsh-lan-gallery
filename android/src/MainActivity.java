@@ -316,7 +316,7 @@ public final class MainActivity extends Activity {
         return;
       }
       if (path.equals("/update/enable") || path.equals("/update/notify") || path.equals("/update/background")) {
-        runOnUiThread(()->{
+        afterRelease(id,call,()->{
           try {
             if (!call.active() || isFinishing()) return;
             if (path.equals("/update/background")) {
@@ -600,10 +600,64 @@ public final class MainActivity extends Activity {
     }
   }
 
+  // Don't let Android snapshot the last pressed frame for an external Activity.
+  // Wait for the released DOM to reach WebView and then the window's frame queue.
+  private Runnable pendingLaunch;
+  private boolean paused;
+  private void afterRelease(int id,Request call,Runnable launch) {
+    runOnUiThread(()->{
+      WebView source=view;
+      if(pendingLaunch!=null || paused || !call.active() || isFinishing() || source==null) {
+        calls.remove(id,call);
+        respond(call,id,"操作未完成，请返回应用重试",null);
+        return;
+      }
+      class Handoff implements Runnable {
+        public void run(){
+          if(pendingLaunch!=this)return;
+          pendingLaunch=null;
+          calls.remove(id,call);
+          respond(call,id,"页面已切换，请重试",null);
+        }
+        boolean current(){
+          if(pendingLaunch!=this)return false;
+          if(!call.active() || view!=source || paused || isFinishing() || !source.isAttachedToWindow()){
+            run();
+            return false;
+          }
+          return true;
+        }
+        void ready(){
+          if(!current())return;
+          source.removeCallbacks(this);
+          pendingLaunch=null;
+          launch.run();
+        }
+      }
+      Handoff handoff=new Handoff();
+      pendingLaunch=handoff;
+      source.postDelayed(handoff,3000); // Fail closed on a detached or unresponsive renderer.
+      source.evaluateJavascript("window.releaseFeedback && window.releaseFeedback()",value->{
+        if(!handoff.current())return;
+        source.postVisualStateCallback(id,new WebView.VisualStateCallback(){
+          public void onComplete(long token){
+            if(!handoff.current())return;
+            if(source.isHardwareAccelerated()){
+              source.getViewTreeObserver().registerFrameCommitCallback(()->source.post(handoff::ready));
+            } else {
+              source.postOnAnimation(()->source.postOnAnimation(handoff::ready));
+            }
+            source.invalidate();
+          }
+        });
+      });
+    });
+  }
+
   // Native-only actions: no URLs, intent extras, paths or URI grants supplied by the web UI.
   private void external(int id,Request call,String path) {
     boolean choose=path.equals("/storage/choose");
-    runOnUiThread(() -> {
+    afterRelease(id,call,() -> {
       try {
         if (!call.active() || call.session!=gallery || isFinishing()) return;
         if (choose) {
@@ -661,6 +715,7 @@ public final class MainActivity extends Activity {
   }
   @Override
   public void onBackPressed() {
+    if(pendingLaunch!=null){pendingLaunch.run();return;}
     if (view == null) {
       finish();
       return;
@@ -680,7 +735,16 @@ public final class MainActivity extends Activity {
   }
 
   @Override
+  public void onWindowFocusChanged(boolean focused) {
+    super.onWindowFocusChanged(focused);
+    if (!focused) js("window.releaseFeedback && window.releaseFeedback()");
+  }
+
+  @Override
   protected void onPause() {
+    paused=true;
+    if(pendingLaunch!=null)pendingLaunch.run();
+    js("window.releaseFeedback && window.releaseFeedback()");
     super.onPause();
     if (view != null) view.onPause();
   }
@@ -689,6 +753,7 @@ public final class MainActivity extends Activity {
   @Override
   protected void onResume() {
     super.onResume();
+    paused=false;
     if (view != null) view.onResume();
     if (resumed) js("window.dispatchEvent(new Event('foreground'))");
     resumed=true;
