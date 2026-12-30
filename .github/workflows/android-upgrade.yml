@@ -6,6 +6,7 @@ on:
     paths:
       - .github/workflows/android-upgrade.yml
       - android/test/upgrade.py
+      - test/inapp.py
       - android/test/android/**
 permissions:
   contents: read
