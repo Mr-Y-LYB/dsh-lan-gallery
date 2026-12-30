@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="92" viewBox="0 0 600 92" role="img" aria-labelledby="title">
+<title id="title">电脑端经加密通道向 Android 手机发送图片</title><style>@media(prefers-reduced-motion:no-preference){.packet{animation:travel 2.8s cubic-bezier(.4,0,.2,1) forwards}@keyframes travel{0%{transform:translateX(-152px);opacity:0}22%,82%{opacity:1}100%{transform:translateX(148px);opacity:0}}}</style>
+<g stroke-linecap="round" stroke-linejoin="round" stroke-width="4" stroke="#177FA1" fill="none">
+<rect x="18" y="10" width="92" height="55" rx="8" fill="#D5F6FD"/><path d="M64 65v13m-23 2h46M27 55l20-21 14 15 18-25 23 31" stroke="#0367A8"/>
+<rect x="532" y="4" width="48" height="84" rx="10" fill="#DAF8F1"/><path d="M551 78h10M539 59l12-16 7 10 8-16 7 14" stroke="#067466"/>
+<path d="M132 46H258M342 46H510" stroke-dasharray="3 11" stroke-width="3"/>
+<circle class="packet" cx="300" cy="46" r="8" fill="#FF6636" stroke="none"/>
+<circle cx="300" cy="46" r="31" fill="#007D77" stroke="none"/><g stroke="white"><rect x="287" y="42" width="26" height="19" rx="4"/><path d="M292 42V36a8 8 0 0 1 16 0v6m-8 9v3"/></g>
+</g></svg>
