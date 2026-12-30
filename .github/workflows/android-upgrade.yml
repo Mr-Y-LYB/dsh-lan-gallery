@@ -29,10 +29,25 @@ jobs:
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
           image='system-images;android-30;google_apis;x86_64'
           sdkmanager 'platform-tools' 'emulator' 'platforms;android-35' 'build-tools;35.0.0' "$image"
-          echo no | avdmanager create avd -n upgrade -k "$image" -d pixel_2
+          export ANDROID_USER_HOME="$RUNNER_TEMP/android-user"
+          export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          avd="$ANDROID_AVD_HOME/upgrade.avd"
+          echo no | avdmanager create avd -n upgrade -k "$image" -d pixel_2 --path "$avd"
+          test -s "$avd/config.ini"
+          printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-30\n' "$avd" > "$ANDROID_AVD_HOME/upgrade.ini"
+          emulator -list-avds | tee "$RUNNER_TEMP/devices"
+          grep -Fxq upgrade "$RUNNER_TEMP/devices"
           adb start-server
-          nohup emulator -avd upgrade -port 5554 -accel on -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -dns-server 127.0.0.1 > "$RUNNER_TEMP/avd.log" 2>&1 </dev/null &
-          timeout 300 bash -c 'until adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | grep -q 1; do sleep 3; done' || { tail -40 "$RUNNER_TEMP/avd.log"; exit 1; }
+          nohup emulator -avd upgrade -port 5554 -accel on -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader -dns-server 127.0.0.1 > "$RUNNER_TEMP/avd.log" 2>&1 </dev/null &
+          pid=$!
+          for attempt in {1..90}; do
+            kill -0 "$pid" || { tail -40 "$RUNNER_TEMP/avd.log"; exit 1; }
+            if adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | grep -q 1; then break; fi
+            sleep 3
+          done
+          adb -s emulator-5554 shell getprop sys.boot_completed | grep -q 1 || { tail -40 "$RUNNER_TEMP/avd.log"; exit 1; }
           adb -s emulator-5554 shell cmd connectivity airplane-mode enable
           adb -s emulator-5554 shell input keyevent 82
       - name: Install, open launcher and verify retained state after upgrade
