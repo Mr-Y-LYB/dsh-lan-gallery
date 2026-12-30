@@ -19,6 +19,7 @@ import java.util.concurrent.atomic.AtomicReference;
 /** Run only on a clean disposable emulator. No pairing codes or remote workflow access. */
 public final class Probe extends Instrumentation {
   private Activity activity;
+  private String stage;
   private WebView web;
   private byte[] testKey, wrapped;
   private static final String ROOT = "https://gallery.invalid/";
@@ -26,6 +27,7 @@ public final class Probe extends Instrumentation {
   @Override
   public void onCreate(Bundle b) {
     super.onCreate(b);
+    stage = b == null ? null : b.getString("stage");
     start();
   }
 
@@ -262,6 +264,37 @@ public final class Probe extends Instrumentation {
           "must start unpaired");
       note("Opening real launcher");
       open();
+      if (stage != null) {
+        File f = new File(getTargetContext().getNoBackupFilesDir(), "synthetic-upgrade");
+        check("cn.dsh.gallery.mobile".equals(getTargetContext().getPackageName()), "stable package");
+        expect("document.querySelector('.lg-name').textContent==='Dshgallery' && " +
+            "document.querySelectorAll('.welcome button').length===1 && " +
+            "!document.querySelector('.lg-head button')", "Dshgallery and unique pair action");
+        byte[] synthetic = "upgrade-fixture!".getBytes("US-ASCII");
+        if (stage.equals("before")) {
+          check(!f.exists(), "fresh test storage");
+          try (FileOutputStream out = new FileOutputStream(f)) {
+            out.write((byte[])call(activity, "wrap", synthetic, true));
+          }
+          eval("localStorage.setItem('upgrade-test','stored')");
+          expect("localStorage.getItem('upgrade-test')==='stored'", "saved synthetic preference");
+          Thread.sleep(1800);
+        } else {
+          check(stage.equals("after"), "unknown stage");
+          byte[] blob = java.nio.file.Files.readAllBytes(f.toPath());
+          check(Arrays.equals(synthetic, (byte[])call(activity, "wrap", blob, false)), "keystore retained");
+          expect("localStorage.getItem('upgrade-test')==='stored'", "WebView state retained");
+          eval("document.querySelectorAll('nav button')[2].click()");
+          expect("document.querySelector('.updates-row')", "device settings");
+          eval("document.querySelector('.updates-row').click()");
+          expect("document.querySelector('.updates .check-now')", "update controls");
+          runOnMainSync(() -> activity.onBackPressed());
+          expect("!document.querySelector('.updates')", "back dismisses update panel");
+        }
+        result.putString("stream", "\nPASS upgrade " + stage + "\n");
+        finish(Activity.RESULT_OK, result);
+        return;
+      }
       boundaries();
       storage();
       runOnMainSync(() -> activity.finish());

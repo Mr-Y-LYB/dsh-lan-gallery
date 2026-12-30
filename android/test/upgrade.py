@@ -1,0 +1,140 @@
+"""Test the exact Actions signing commands with disposable identities. No GitHub writes."""
+import base64
+import hashlib
+import os
+from pathlib import Path
+import re
+import secrets
+import shutil
+import subprocess as sp
+import tempfile
+from zipfile import ZipFile
+import yaml
+
+root = Path(__file__).resolve().parents[1]
+os.chdir(root)
+bt = Path(os.getenv("BUILD_TOOLS") or os.environ["ANDROID_HOME"]+"/build-tools/35.0.0").resolve()
+sdk = Path(os.getenv("ANDROID_JAR") or os.environ["ANDROID_HOME"]+"/platforms/android-35/android.jar").resolve()
+code = int(sp.check_output(["python3", "ci/version.py"]))
+identity = "cn.dsh.gallery.mobile"
+flow = yaml.safe_load((root.parent/".github/workflows/android.yml").read_text())
+sign = next(s["run"] for s in flow["jobs"]["sign"]["steps"] if s.get("id")=="sign")
+assert "secrets." not in sign and "${{" not in sign
+
+def run(*args, env=None, cwd=None, reject=False, input=None):
+    p = sp.run(args, input=input, cwd=cwd, env=dict(os.environ, **(env or {})),
+               stdout=sp.PIPE, stderr=sp.STDOUT)
+    if (p.returncode == 0) == reject:
+        if not env or "PIN" not in env:
+            print(p.stdout[-1400:].decode(errors="replace"))
+        raise RuntimeError("unexpected result: "+str(args[0]))
+    return p.stdout
+
+def signer(key):
+    pwd = secrets.token_hex(24)
+    opts = ["-keystore",key,"-storepass:env","PIN","-alias","dshgallery"]
+    run("keytool","-genkeypair","-storetype","PKCS12","-keyalg","RSA","-keysize","2048",
+        "-dname","CN=Disposable Fixture","-validity","30",*opts,env={"PIN":pwd})
+    der=run("keytool","-exportcert",*opts,env={"PIN":pwd})
+    return dict(PIN=pwd, STORE=base64.b64encode(key.read_bytes()).decode(),
+                EXPECTED=hashlib.sha256(der).hexdigest())
+
+def verify(path, version, digest):
+    meta=run(bt/"aapt","dump","badging",path).decode()
+    assert "package: name='%s' versionCode='%s'"%(identity,version) in meta
+    assert "application-label:'Dshgallery'" in meta
+    cert=run(bt/"apksigner","verify","--print-certs",path).decode()
+    assert re.findall(r"certificate SHA-256 digest: ([a-f0-9]+)",cert)==[digest]
+    print("Verified",identity,"versionCode",version,"temporary certificate SHA-256",digest,flush=True)
+
+def mock_publish(d,apk):
+    # Only a local stand-in may handle the gh calls, including "release create".
+    exe=d/"gh"
+    exe.write_text("""#!/bin/bash
+set -eu
+case "$*" in
+  *commits/main*) echo "$TIP";;
+  api*/tags?*) echo "android-$PREV";;
+  api*/releases?*) [[ "$API" == ok ]] || exit 1;;
+  "release create "*) echo "$*" > publish-called;;
+  "release view "*) exit 0;;
+  *) exit 2;;
+esac
+""")
+    exe.chmod(0o700)
+    (d/"android").symlink_to(root,target_is_directory=True)
+    (d/"signed").mkdir()
+    shutil.copyfile(apk,d/"signed"/apk.name)
+    env=dict(GITHUB_REPOSITORY="Mr-Y-LYB/dsh-lan-gallery",GITHUB_REF="refs/heads/main",
+             GH_TOKEN="",GITHUB_SHA="a"*40,CODE=str(code),TIP="a"*40,API="ok",PREV=str(code-1),
+             EXPECTED_DIGEST=hashlib.sha256(apk.read_bytes()).hexdigest(),PATH=str(d)+":"+os.environ["PATH"])
+    assert shutil.which("gh",path=env["PATH"]) == str(exe)
+    marker=d/"publish-called"
+    for change in [dict(PREV=str(code)),dict(PREV=str(code+1)),dict(API="fail"),dict(TIP="b"*40),
+                   dict(EXPECTED_DIGEST="0"*64),dict(GITHUB_REF="refs/heads/test"),{}]:
+        run("bash",root/"ci/publish.sh",env={**env,**change},cwd=d,reject=bool(change))
+        if change:
+            assert not marker.exists()
+        else:
+            assert marker.read_text().startswith("release create android-%s signed/%s "%(code,apk.name))
+    print("PASS mock release, duplicate, downgrade, API error, stale head, tamper and branch guard")
+
+def emulator(d,first,second,other,probe):
+    serial=os.environ["ANDROID_SERIAL"]
+    assert re.fullmatch("emulator-[0-9]+",serial)
+    def adb(*args,reject=False):
+        return run("adb","-s",serial,*args,reject=reject).decode()
+    assert adb("shell","getprop","ro.kernel.qemu").strip()=="1"
+    assert identity not in adb("shell","pm","list","packages",identity)
+    assert "Success" in adb("install",first)
+    assert "Success" in adb("install",probe)
+    def exercise(stage):
+        result=adb("shell","am","instrument","-w","-e","stage",stage,"cn.dsh.gallery.probe/.Probe")
+        print(result,flush=True)
+        assert "PASS upgrade "+stage in result
+    exercise("before")
+    assert "INSTALL_FAILED_UPDATE_INCOMPATIBLE" in adb("install","-r",other,reject=True)
+    assert "Success" in adb("install","-r",second)
+    assert "versionCode="+str(code)+" " in adb("shell","dumpsys","package",identity)
+    exercise("after")
+    print("PASS actual in-place upgrade, rejected mismatched signer, retained Keystore and WebView state")
+
+with tempfile.TemporaryDirectory() as tmp:
+    d=Path(tmp)
+    (d/"build-tools").mkdir()
+    (d/"build-tools/35.0.0").symlink_to(bt,target_is_directory=True)
+    (d/"incoming").mkdir()
+    (d/"AndroidManifest.xml").write_text((root/"AndroidManifest.xml").read_text().replace(
+        'versionCode="%s"'%code,'versionCode="%s"'%(code-1)))
+    # Build a lower-code fixture with identical app sources. Never redistribute either APK.
+    run(bt/"aapt2","compile","--dir","res","-o",d/"res.zip")
+    run(bt/"aapt2","link","--rename-manifest-package",identity,"-I",sdk,"--manifest",d/"AndroidManifest.xml",
+        "-A","assets","-R",d/"res.zip","--auto-add-overlay","-o",d/"old.apk")
+    unsigned = root/"build/unsigned.apk"
+    with ZipFile(unsigned) as z, ZipFile(d/"old.apk","a") as out:
+        out.writestr("classes.dex",z.read("classes.dex"))
+    run(bt/"zipalign","-f","4",d/"old.apk",d/"first.apk")
+    first, second = [d/("DSH-Gallery-%d.apk"%v) for v in [code-1,code]]
+    a,b=signer(d/"a.p12"),signer(d/"b.p12")
+    def sign_apk(src,version,s,fail=False):
+        shutil.copyfile(src,d/"incoming/unsigned.apk")
+        run("bash","-e","-o","pipefail","-c",sign,cwd=d,reject=fail,
+            env=dict(s,ANDROID_HOME=str(d),CODE=str(version),RUNNER_TEMP=str(d),GITHUB_OUTPUT=str(d/"output")))
+        assert not list(d.glob("key.*"))
+    sign_apk(d/"first.apk",code-1,a)
+    verify(first,code-1,a["EXPECTED"])
+    sign_apk(unsigned,code,{**b,"EXPECTED":a["EXPECTED"]},True)
+    sign_apk(unsigned,code,b)
+    other=d/"other.apk"
+    second.rename(other)
+    verify(other,code,b["EXPECTED"])
+    sign_apk(unsigned,code,a)
+    verify(second,code,a["EXPECTED"])
+    print("PASS signed upgrade pair and wrong-key rejection")
+    mock_publish(d,second)
+    run("bash","test/android/build-probe.sh",env={"TEST_OUTPUT":str(d/"probe-unsigned.apk")})
+    probe=d/"probe.apk"
+    run(bt/"apksigner","sign","--ks",d/"a.p12","--ks-pass","env:PIN","--out",probe,
+        d/"probe-unsigned.apk",env={"PIN":a["PIN"]})
+    if os.environ.get("DSH_DISPOSABLE_AVD")=="yes":
+        emulator(d,first,second,other,probe)
