@@ -53,7 +53,7 @@ window.Phone={systemDark(){return matchMedia("(prefers-color-scheme:dark)").matc
     if(path==="/draw"&&data.op==="submit"&&window.failFirst){window.failFirst=false;error="连接中断"}
     if(path==="/draw"&&data.op==="status")r={state:"done",width:640,height:480,seed:0,preview:"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lJ0AAAAASUVORK5CYII="};
     if(path==="/draw" && data.op==="status" && window.timeline?.length){
-      r=window.timeline.shift();error=r.error||"";
+      r=window.holdQueue && window.timeline[0].state==="queued" ? window.timeline[0] : window.timeline.shift();error=r.error||"";
     }
     reply(id,error,r);
   },15)

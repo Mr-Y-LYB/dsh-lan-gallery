@@ -11,7 +11,7 @@ def adb(*args):
 def sh(*args):return adb('shell',*args)
 assert sh("getprop","ro.kernel.qemu")=="1"
 def launch():
- print(sh('am','start','-W','-a','android.intent.action.MAIN','-c','android.intent.category.LAUNCHER','-n',pkg+'/cn.dsh.gallery.MainActivity')[:300])
+ print(sh('am','start','-a','android.intent.action.MAIN','-c','android.intent.category.LAUNCHER','-n',pkg+'/cn.dsh.gallery.MainActivity')[:300])
 def dump():
  try:
   if "dumped" not in sh("uiautomator","dump","/sdcard/page.xml"):return []
@@ -126,10 +126,21 @@ with tempfile.TemporaryDirectory() as td:
    if "versionCode=50302 " in sh("dumpsys","package",pkg):break
    time.sleep(1)
   assert "versionCode=50302 " in sh("dumpsys","package",pkg)
-  launch();find("配对电脑");tap("^设备$");tap("版本与更新",scroll=True)
+  print("PASS upgraded package visible via package manager")
+  # Package metadata changes before the replacing transaction and the
+  # installer transition finish. Synchronize on the launcher, not am -W.
+  for turn in range(8):
+   if any("launcher" in package for _,_,package,_,_ in dump()):break
+   time.sleep(.6)
+  for turn in range(2):
+   launch()
+   try:find("配对电脑",timeout=15);break
+   except AssertionError:
+    if turn:raise
+  tap("^设备$");tap("版本与更新",scroll=True)
   find("v0.5.3.2")
   find("自动安装更新",scroll=True)
-  assert any(x=="自动安装更新" and k=="false" for x,b,p,c,k in dump())
+  assert any(x=="自动安装更新" and k=="false" for _ in range(3) for x,b,p,c,k in dump())
   print("PASS foreground install, real PackageInstaller, matching signer, entry point and no auto opt-in")
  except:
   print("attempts",attempts);error();raise
