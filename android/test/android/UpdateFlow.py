@@ -106,7 +106,10 @@ with tempfile.TemporaryDirectory() as td:
   back();find("尚未允许")
   assert attempts==0
   print("PASS permission refused without download")
-  tap("重试更新");tap("Allow from this source|switch_widget","settings");time.sleep(.8);back()
+  tap("重试更新");pid=sh("pidof",pkg)
+  tap("Allow from this source|switch_widget","settings");time.sleep(.8);back()
+  time.sleep(2)
+  print("Grant return, process changed:",pid!=sh("pidof",pkg),"downloads",attempts)
   find("校验或安装授权失败",timeout=25)
   assert attempts==1
   print("PASS corrupt bytes refused")
@@ -127,7 +130,7 @@ with tempfile.TemporaryDirectory() as td:
   assert any(x=="自动安装更新" and k=="false" for x,b,p,c,k in dump())
   print("PASS foreground install, real PackageInstaller, matching signer, entry point and no auto opt-in")
  except:
-  error();raise
+  print("attempts",attempts);error();raise
  finally:
   adb("reverse","--remove","tcp:18443")
   server.shutdown()

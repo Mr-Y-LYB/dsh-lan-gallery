@@ -150,8 +150,8 @@ adb shell am start -W -n cn.dsh.gallery.preview/cn.dsh.gallery.MainActivity
 
 首次打开后 JobScheduler 在联网时约每 6 小时检查一次。声明 RECEIVE_BOOT_COMPLETED 以保留周期任务。实际调度受网络、系统省电、强制停止、厂商后台限制等影响。开启通知时后台可提醒，Android 13 起需允许 POST_NOTIFICATIONS。关闭通知时前台仍有应用内提醒。
 
-「自动安装更新」默认关闭。主动打开并允许此来源安装应用后，才会下载更新。会使用当前网络，可能消耗移动数据。REQUEST_INSTALL_PACKAGES 用于启动系统安装，Android 12 起使用 UPDATE_PACKAGES_WITHOUT_USER_ACTION 请求符合条件的自更新。手机可能要求点击通知进行系统安装确认。系统不支持静默升级时无法保证在后台完成。若通知被关闭导致无法确认，请开启通知再检查。关闭自动安装后仍检查和提醒。
+「自动安装更新」默认关闭。后台自动下载需主动打开并允许此来源安装应用。前台手动更新不依赖这个开关。会使用当前网络，可能消耗移动数据。REQUEST_INSTALL_PACKAGES 用于启动系统安装，Android 12 起使用 UPDATE_PACKAGES_WITHOUT_USER_ACTION 请求符合条件的自更新。手机可能要求点击通知进行系统安装确认。系统不支持静默升级时无法保证在后台完成。若通知被关闭导致无法确认，请开启通知再检查。关闭自动安装后仍检查和提醒。
 
-仅从固定 GitHub 仓库的 release 地址下载，跳转限 GitHub 的指定 HTTPS 资源域名。最大 32 MiB，写入临时私有缓存。Android 解析安装包后必须满足本应用包名、与当前相同的签名证书、版本号严格递增且与发布标签一致。安装交由系统 PackageInstaller 复核。更新不会从 R2 自动迁入。后续升级 R3 需要保留签名密钥，源码不含私钥。
+仅从固定 GitHub 仓库的 release 地址下载，跳转限 GitHub 的指定 HTTPS 资源域名。最大 32 MiB，写入临时私有缓存。Android 解析安装包后必须满足本应用包名、与当前相同的签名证书、版本号严格递增且与发布标签一致。安装交由系统 PackageInstaller 复核。旧试装版数据不会自动迁入正式包，源码不含私钥。
 
-发布约定为最近 30 条 GitHub Releases 中非草稿、非预发布、标签为 android-加十进制 versionCode、包含已上传且非空的 DSH-Gallery-*.apk 附件。取匹配的最高版本号与本地 Android 包比较，忽略插件版本。服务端说明只取前 450 个字符作为纯文字显示。缺少符合条件的发布时会提示暂无 Android 发布。列表提醒只比较版本，授权自动安装时再核实签名。点「查看发布页」经系统打开固定仓库 releases 页面。未发布任何安装包。test/UpdateTest.java 和 test/ui.py 使用本地模拟回归，build/changes.png 的新版消息为演示数据。
+发布约定为最近 30 条 GitHub Releases 中非草稿、非预发布、标签为 android-加十进制 versionCode、包含已上传且非空的 DSH-Gallery-*.apk 附件。取匹配的最高版本号与本地 Android 包比较，忽略插件版本。从服务端说明的前 450 个字符中筛选最多四条简短更新内容。缺少符合条件的发布时会提示暂无 Android 发布。列表提醒只比较版本，手动或自动安装前再核实签名。点「查看发布页」经系统打开固定仓库 releases 页面。维护候选尚未发布。test/UpdateTest.java 和 test/ui.py 使用本地模拟回归，build/changes.png 的新版消息为演示数据。

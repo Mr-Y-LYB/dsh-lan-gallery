@@ -191,6 +191,10 @@ function InstallNow({offer,compact,close}) {
     const resume=()=>{if(submitted.current)refresh()};
     window.addEventListener("foreground",resume);
     window.addEventListener("installstatus",refresh);
+    if(offer.resumeGrant) {
+      delete offer.resumeGrant;
+      install();
+    }
     return ()=>{
       live=false;
       if(task.current)task.current.abort();
@@ -207,7 +211,7 @@ function InstallNow({offer,compact,close}) {
     warn("");
     try{
       status("正在确认安装权限…");
-      const config=await request("/update/authorize",{signal:attempt.signal});
+      const config=await request("/update/authorize",{signal:attempt.signal,data:{code:offer.code}});
       if(!config.allowed)throw Error("尚未允许安装，请授权后重试");
       status("正在下载并验证更新…");
       submitted.current=true;

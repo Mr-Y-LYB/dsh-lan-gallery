@@ -29,6 +29,23 @@ public final class MainActivity extends Activity {
   static java.lang.ref.WeakReference<MainActivity> current=new java.lang.ref.WeakReference<>(null);
   private volatile JSONObject updateOffer;
   private Request installPermission;
+  // Changing the install-source grant may restart this Activity or its process.
+  // Resume a recent, explicit one-shot request for the identical offer only.
+  private boolean recoveringGrant;
+  private void clearGrant(){
+    UpdateJob.prefs(this).edit().remove("onceCode").remove("onceAt").remove("onceDigest").apply();
+    recoveringGrant=false;
+  }
+  private synchronized boolean recoverGrant(JSONObject offer){
+    if(!recoveringGrant || installPermission!=null)return false;
+    SharedPreferences p=UpdateJob.prefs(this);
+    long age=System.currentTimeMillis()-p.getLong("onceAt",0);
+    boolean resume=age>=0 && age<180000 && getPackageManager().canRequestPackageInstalls() &&
+        p.getLong("onceCode",-1)==offer.optLong("code",0) && "new".equals(offer.optString("state")) &&
+        p.getString("onceDigest","").equals(offer.optString("digest",""));
+    clearGrant();
+    return resume;
+  }
   private int permissionId;
   boolean confirmInstall(Intent confirmation) {
     if(paused || destroyed || isFinishing() || !trusted)return false;
@@ -98,6 +115,7 @@ public final class MainActivity extends Activity {
   @Override
   protected void onCreate(Bundle state) {
     super.onCreate(state);
+    recoveringGrant=UpdateJob.prefs(this).contains("onceCode");
     UpdateJob.schedule(this,false);
     pairFile = new File(getNoBackupFilesDir(), "pair");
     cache = new File(getNoBackupFilesDir(), "images");
@@ -366,12 +384,18 @@ public final class MainActivity extends Activity {
               calls.remove(id,call);
               return;
             }
+            JSONObject offer=updateOffer;
+            if(offer==null || offer.getLong("code")!=new JSONObject(value).getLong("code"))
+              throw new IllegalStateException();
+            UpdateJob.prefs(MainActivity.this).edit().putLong("onceCode",offer.getLong("code"))
+                .putLong("onceAt",System.currentTimeMillis())
+                .putString("onceDigest",offer.optString("digest","")).apply();
             installPermission=call;
             permissionId=id;
             startActivityForResult(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                 Uri.parse("package:"+getPackageName())),94);
           } catch(Exception e){
-            if(installPermission==call)installPermission=null;
+            if(installPermission==call){installPermission=null;clearGrant();}
             respond(call,id,"请在系统设置中允许安装此来源的应用，再重试",null);
             calls.remove(id,call);
           }
@@ -526,6 +550,7 @@ public final class MainActivity extends Activity {
       if(offer==null || offer.getLong("code")!=input.optLong("code",-1))
         throw new RemoteError("版本信息已变化，请重新检查");
       try {
+        clearGrant();
         UpdateJob.install(getApplicationContext(),offer,call,true);
         return ok;
       } catch(SecurityException bad){throw new RemoteError("更新校验或安装授权失败，请重新检查");}
@@ -538,6 +563,7 @@ public final class MainActivity extends Activity {
         if ("new".equals(info.getString("state")) && UpdateJob.allowed(this) && call.active())
           UpdateJob.schedule(this,true);
         updateOffer="new".equals(info.optString("state"))?new JSONObject(info.toString()):null;
+        if(call.active() && recoverGrant(info))info.put("resumeGrant",true);
         info.remove("file");
         info.remove("digest");
         return info;
@@ -766,6 +792,7 @@ public final class MainActivity extends Activity {
   protected void onActivityResult(int code,int result,Intent data) {
     super.onActivityResult(code,result,data);
     if(code==94 && installPermission!=null){
+      if(!getPackageManager().canRequestPackageInstalls())clearGrant();
       Request pending=installPermission;
       installPermission=null;
       calls.remove(permissionId,pending);
