@@ -26,6 +26,15 @@ public final class MainActivity extends Activity {
   static final String ORIGIN = "https://gallery.invalid", ALIAS = "gallery.pair.v1";
   static final String API = "/api/lan-gallery/";
   private WebView view;
+  static java.lang.ref.WeakReference<MainActivity> current=new java.lang.ref.WeakReference<>(null);
+  private volatile JSONObject updateOffer;
+  private Request installPermission;
+  private int permissionId;
+  boolean confirmInstall(Intent confirmation) {
+    if(paused || destroyed || isFinishing() || !trusted)return false;
+    try {startActivity(confirmation);return true;} catch(RuntimeException unavailable){return false;}
+  }
+  void installChanged(){js("window.dispatchEvent(new Event('installstatus'))");}
   private final ExecutorService cached = Executors.newFixedThreadPool(2);
   private final ExecutorService details = Executors.newFixedThreadPool(2);
   private final ExecutorService cancels = Executors.newSingleThreadExecutor();
@@ -348,6 +357,27 @@ public final class MainActivity extends Activity {
         });
         return;
       }
+      if(path.equals("/update/authorize")){
+        afterRelease(id,call,()->{
+          try {
+            if(installPermission!=null)throw new IllegalStateException();
+            if(getPackageManager().canRequestPackageInstalls()){
+              respond(call,id,"",UpdateJob.settings(MainActivity.this));
+              calls.remove(id,call);
+              return;
+            }
+            installPermission=call;
+            permissionId=id;
+            startActivityForResult(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:"+getPackageName())),94);
+          } catch(Exception e){
+            if(installPermission==call)installPermission=null;
+            respond(call,id,"请在系统设置中允许安装此来源的应用，再重试",null);
+            calls.remove(id,call);
+          }
+        });
+        return;
+      }
       if (path.equals("/update/enable") || path.equals("/update/notify") || path.equals("/update/background")) {
         afterRelease(id,call,()->{
           try {
@@ -360,8 +390,10 @@ public final class MainActivity extends Activity {
                 startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                     Uri.parse("package:"+getPackageName())));
               }
-              UpdateJob.prefs(MainActivity.this).edit().putBoolean("auto",true).apply();
-              if (UpdateJob.allowed(MainActivity.this)) UpdateJob.schedule(MainActivity.this,true);
+              if(path.equals("/update/enable")){
+                UpdateJob.prefs(MainActivity.this).edit().putBoolean("auto",true).apply();
+                if(UpdateJob.allowed(MainActivity.this))UpdateJob.schedule(MainActivity.this,true);
+              }
             } else if (Build.VERSION.SDK_INT>=33 &&
                   checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=
                     android.content.pm.PackageManager.PERMISSION_GRANTED &&
@@ -489,12 +521,25 @@ public final class MainActivity extends Activity {
       UpdateJob.disable(this);
       return UpdateJob.settings(this);
     }
+    if(path.equals("/update/install")){
+      JSONObject offer=updateOffer;
+      if(offer==null || offer.getLong("code")!=input.optLong("code",-1))
+        throw new RemoteError("版本信息已变化，请重新检查");
+      try {
+        UpdateJob.install(getApplicationContext(),offer,call,true);
+        return ok;
+      } catch(SecurityException bad){throw new RemoteError("更新校验或安装授权失败，请重新检查");}
+      catch(java.net.SocketTimeoutException timeout){throw new RemoteError("下载超时，请检查网络后重试");}
+      catch(IOException unavailable){throw new RemoteError("未能下载或写入完整安装包，请检查网络和存储空间后重试");}
+    }
     if (path.equals("/updates")) {
       try {
         JSONObject info=UpdateJob.lookup(this,call);
         if ("new".equals(info.getString("state")) && UpdateJob.allowed(this) && call.active())
           UpdateJob.schedule(this,true);
+        updateOffer="new".equals(info.optString("state"))?new JSONObject(info.toString()):null;
         info.remove("file");
+        info.remove("digest");
         return info;
       } catch (RemoteError e) {
         throw e;
@@ -720,6 +765,14 @@ public final class MainActivity extends Activity {
   @Override
   protected void onActivityResult(int code,int result,Intent data) {
     super.onActivityResult(code,result,data);
+    if(code==94 && installPermission!=null){
+      Request pending=installPermission;
+      installPermission=null;
+      calls.remove(permissionId,pending);
+      try{respond(pending,permissionId,"",UpdateJob.settings(this));}
+      catch(Exception e){respond(pending,permissionId,"无法确认安装权限，请重试",null);}
+      return;
+    }
     if (code!=PICK_FOLDER || picker==null) return;
     final Request call=picker;
     final int id=pickerId;
@@ -777,6 +830,7 @@ public final class MainActivity extends Activity {
 
   @Override
   protected void onPause() {
+    if(current.get()==this)current.clear();
     paused=true;
     if(pendingLaunch!=null)pendingLaunch.run();
     js("window.releaseFeedback && window.releaseFeedback()");
@@ -789,6 +843,7 @@ public final class MainActivity extends Activity {
   protected void onResume() {
     super.onResume();
     paused=false;
+    current=new java.lang.ref.WeakReference<>(this);
     if (view != null) view.onResume();
     if (resumed) js("window.dispatchEvent(new Event('foreground'))");
     resumed=true;

@@ -8,7 +8,7 @@ apk="DSH-Gallery-$CODE.apk"
 notes="android/releases/$CODE.md"
 test -s "$notes"
 version=$(head -n 1 "$notes")
-[[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+[[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]
 echo "$EXPECTED_DIGEST  signed/$apk" | sha256sum --check
 printf '%s  %s\n' "$EXPECTED_DIGEST" "$apk" > "signed/$apk.sha256"
 repo="repos/$GITHUB_REPOSITORY"

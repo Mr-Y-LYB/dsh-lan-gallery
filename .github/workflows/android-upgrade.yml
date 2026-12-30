@@ -68,5 +68,10 @@ jobs:
           bash build.sh unsigned
           bash ../baseline/android/build.sh unsigned
           BASELINE_APK="$PWD/../baseline/android/build/unsigned.apk" python -u test/upgrade.py
+      - name: Verify foreground self-update with an isolated local HTTPS fixture
+        working-directory: android
+        env:
+          ANDROID_SERIAL: emulator-5554
+        run: python3 -u test/android/UpdateFlow.py
       - if: always()
         run: '"$ANDROID_HOME/platform-tools/adb" -s emulator-5554 emu kill || true'

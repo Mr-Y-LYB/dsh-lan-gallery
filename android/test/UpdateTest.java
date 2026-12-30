@@ -75,7 +75,16 @@ public final class UpdateTest {
     }
     redirect.location="https://release-assets.githubusercontent.com/test";
     ByteArrayOutputStream copy=new ByteArrayOutputStream();
+    result.put("size",3);
     Updates.download(new Wire.Call(),result,transport,copy);
+    result.put("digest","sha256:"+"0".repeat(64));
+    try { Updates.download(new Wire.Call(),result,transport,new ByteArrayOutputStream());throw new AssertionError(); }
+    catch(SecurityException expected) {}
+    result.put("digest","").put("size",4);
+    try { Updates.download(new Wire.Call(),result,transport,new ByteArrayOutputStream());throw new AssertionError(); }
+    catch(IOException expected) {}
+    assert Updates.select(new JSONArray().put(entry("android-50301").put("name","Dshgallery v0.5.3.1")),50300)
+        .getString("version").equals("v0.5.3.1");
     assert java.util.Arrays.equals(copy.toByteArray(),apk.bytes);
     System.out.println("PASS update host, protocol, payload, package, version, signers, downgrade rejection");
     System.out.println("PASS update feed, version ordering, APK filter, redirect, rate limit, size and parse failures");

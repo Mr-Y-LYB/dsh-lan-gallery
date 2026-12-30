@@ -29,10 +29,10 @@ window.Phone={systemDark(){return matchMedia("(prefers-color-scheme:dark)").matc
     }
     if(path==="/updates"){
       if(window.updateMode==="error")error="无法读取 GitHub 发布信息";
-      r={state:window.updateMode||"empty",code:50300,version:"v0.5.3",notes:"模拟发布 · 调整图片浏览体验。"};
+      r={state:window.updateMode||"empty",code:50302,version:"v0.5.3.2",notes:"• 调整图片浏览体验。\\n• 改善更新提醒。\\n[下载](https://example.org)\\n• SHA-256 50302"};
     }
     if(path==="/project" && window.noBrowser)error="未找到可打开 GitHub 的浏览器";
-    if(path==="/device")r={version:"0.5.3",build:50300,paired,batch:true,canSave:true,source:false};
+    if(path==="/device")r={version:"0.5.3.1",build:50301,paired,batch:true,canSave:true,source:false};
     if(path==="/pair"){
       if(data.code==="a".repeat(32))sessionStorage.paired=1;
       else error="配对码无效";

@@ -51,7 +51,7 @@ public final class UpdateJob extends JobService {
     SharedPreferences settings=prefs(c);
     settings.edit().putBoolean("auto",false).apply();
     c.getSystemService(JobScheduler.class).cancel(NOW);
-    if (settings.getBoolean("waiting",false)) {
+    if (!settings.getBoolean("manual",false) && settings.getBoolean("waiting",false)) {
       PackageInstaller installer=c.getPackageManager().getPackageInstaller();
       for (PackageInstaller.SessionInfo s:installer.getMySessions()) {
         if (c.getPackageName().equals(s.getAppPackageName())) {
@@ -93,7 +93,7 @@ public final class UpdateJob extends JobService {
         if ("new".equals(info.getString("state"))) {
           long code=info.getLong("code");
           if (allowed(this)) {
-            try { install(info,call); }
+            try { install(this,info,call,false); }
             catch(Exception failure) {
               if (!call.stopped) report(this,"未能下载或验证更新，请到版本与更新查看发布页",null);
             }
@@ -118,40 +118,54 @@ public final class UpdateJob extends JobService {
     return false;
   }
 
-  private void install(JSONObject info,Wire.Call call) throws Exception {
-    PackageManager pm=getPackageManager();
+  private static boolean permitted(Context app,boolean manual) {
+    return manual ? app.getPackageManager().canRequestPackageInstalls() : allowed(app);
+  }
+
+  static synchronized void install(Context app,JSONObject info,Wire.Call call,boolean manual) throws Exception {
+    PackageManager pm=app.getPackageManager();
     PackageInstaller installer=pm.getPackageInstaller();
     long code=info.getLong("code");
+    call.check();
+    if(!permitted(app,manual))throw new Wire.RemoteError("请先允许安装此来源的应用");
+    if(!manual && prefs(app).getBoolean("manual",false) && prefs(app).getInt("session",-1)>=0 &&
+        installer.getSessionInfo(prefs(app).getInt("session",-1))!=null) return;
     for (PackageInstaller.SessionInfo pending:installer.getMySessions()) {
-      if (!getPackageName().equals(pending.getAppPackageName())) continue;
+      if (!app.getPackageName().equals(pending.getAppPackageName())) continue;
       if (pending.isSealed()) {
-        // Never replace a committed session. Allow a dismissed confirmation to be offered again.
-        if (!prefs(this).getBoolean("waiting",false)) return;
-        for (android.service.notification.StatusBarNotification n :
-              getSystemService(NotificationManager.class).getActiveNotifications())
-          if (n.getId()==NOTICE) return;
+        if(!prefs(app).getBoolean("waiting",false)){
+          if(manual)throw new Wire.RemoteError("更新已提交，请稍候查看系统安装提示");
+          return;
+        }
+        if(!manual) {
+          for (android.service.notification.StatusBarNotification n :
+                app.getSystemService(NotificationManager.class).getActiveNotifications())
+            if(n.getId()==NOTICE)return;
+        }
+        // A user explicitly retrying can replace an unconfirmed session.
+        app.getSystemService(NotificationManager.class).cancel(NOTICE);
       }
       installer.abandonSession(pending.getSessionId());
     }
-    File apk=new File(getCacheDir(),"pending-update.apk");
+    File apk=new File(app.getCacheDir(),"pending-update.apk");
     try {
       try (OutputStream out=new FileOutputStream(apk)) {
         Updates.download(call,info,HTTPS,out);
       }
       call.check();
-      PackageInfo local=pm.getPackageInfo(getPackageName(),PackageManager.GET_SIGNING_CERTIFICATES);
+      PackageInfo local=pm.getPackageInfo(app.getPackageName(),PackageManager.GET_SIGNING_CERTIFICATES);
       PackageInfo next=pm.getPackageArchiveInfo(apk.getPath(),PackageManager.GET_SIGNING_CERTIFICATES);
       if (next==null || next.signingInfo==null || local.signingInfo==null
-          || !Updates.accepts(getPackageName(),local.getLongVersionCode(),
+          || !Updates.accepts(app.getPackageName(),local.getLongVersionCode(),
               local.signingInfo.getApkContentsSigners(),next.packageName,next.getLongVersionCode(),
               next.signingInfo.getApkContentsSigners(),code))
-        throw new IOException();
-      if (!allowed(this)) return;
+        throw new Wire.RemoteError("安装包签名、版本或应用身份不符，已停止安装");
+      if (!permitted(app,manual))throw new Wire.RemoteError("安装授权已失效，请重新授权");
       PackageInstaller.SessionParams params=new PackageInstaller.SessionParams(
           PackageInstaller.SessionParams.MODE_FULL_INSTALL);
-      params.setAppPackageName(getPackageName());
+      params.setAppPackageName(app.getPackageName());
       params.setSize(apk.length());
-      if (Build.VERSION.SDK_INT>=31)
+      if (!manual && Build.VERSION.SDK_INT>=31)
         params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED);
       int id=installer.createSession(params);
       try (PackageInstaller.Session session=installer.openSession(id)) {
@@ -162,11 +176,12 @@ public final class UpdateJob extends JobService {
           session.fsync(out);
         }
         call.check();
-        if (!allowed(this)) throw new IOException();
-        Intent result=new Intent(this,Result.class).setAction(getPackageName()+".UPDATE_RESULT");
+        if (!permitted(app,manual)) throw new IOException();
+        Intent result=new Intent(app,Result.class).setAction(app.getPackageName()+".UPDATE_RESULT");
         int flags=PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT>=31?PendingIntent.FLAG_MUTABLE:0);
-        prefs(this).edit().remove("waiting").apply();
-        session.commit(PendingIntent.getBroadcast(this,id,result,flags).getIntentSender());
+        prefs(app).edit().remove("waiting").remove("status").putBoolean("manual",manual)
+            .putInt("session",id).apply();
+        session.commit(PendingIntent.getBroadcast(app,id,result,flags).getIntentSender());
       } catch(Exception e) {
         installer.abandonSession(id);
         throw e;
@@ -191,22 +206,43 @@ public final class UpdateJob extends JobService {
 
   public static final class Result extends BroadcastReceiver {
     @Override public void onReceive(Context c,Intent intent) {
+      int session=intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID,-1);
+      if(session<0 || prefs(c).getInt("session",-1)!=session)return;
+      boolean manual=prefs(c).getBoolean("manual",false);
+      MainActivity foreground=MainActivity.current.get();
       int status=intent.getIntExtra(PackageInstaller.EXTRA_STATUS,PackageInstaller.STATUS_FAILURE);
       if (status==PackageInstaller.STATUS_PENDING_USER_ACTION) {
         Intent confirm=intent.getParcelableExtra(Intent.EXTRA_INTENT);
-        if (confirm!=null && allowed(c) && notifyEnabled(c)) {
+        if (confirm!=null && permitted(c,manual) && manual && foreground!=null) {
+          prefs(c).edit().putBoolean("waiting",true).apply();
+          if(foreground.confirmInstall(confirm))return;
+        }
+        if (confirm!=null && permitted(c,manual) && notifyEnabled(c)) {
           prefs(c).edit().putBoolean("waiting",true).apply();
           report(c,"更新已验证，点此在系统中确认安装",confirm);
         } else {
           int id=intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID,-1);
           try {c.getPackageManager().getPackageInstaller().abandonSession(id);}
           catch(RuntimeException ignored) {}
-          report(c,"系统要求确认安装，请允许通知后重新检查",null);
+          prefs(c).edit().remove("session").remove("waiting").apply();
+          report(c,manual?"请保持应用在前台并重试安装":"后台安装需要通知确认，也可以在应用内立即更新",null);
+          if(foreground!=null)foreground.installChanged();
         }
-      } else if (status==PackageInstaller.STATUS_SUCCESS) {
+        return;
+      }
+      prefs(c).edit().remove("session").remove("waiting").remove("manual").apply();
+      if (status==PackageInstaller.STATUS_SUCCESS) {
         prefs(c).edit().remove("status").apply();
         c.getSystemService(NotificationManager.class).cancel(NOTICE);
-      } else report(c,"更新未完成，可在版本与更新中重试",null);
+      } else {
+        String message=status==PackageInstaller.STATUS_FAILURE_ABORTED?"已取消安装，可重新尝试":
+            status==PackageInstaller.STATUS_FAILURE_STORAGE?"空间不足，请清理后重试":
+            status==PackageInstaller.STATUS_FAILURE_BLOCKED?"系统阻止了安装，请检查安装权限":
+            "系统未完成安装，请重试";
+        if(manual && foreground!=null)prefs(c).edit().putString("status",message).apply();
+        else report(c,message,null);
+      }
+      if(foreground!=null)foreground.installChanged();
     }
   }
 }

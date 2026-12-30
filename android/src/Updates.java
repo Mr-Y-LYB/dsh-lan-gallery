@@ -45,7 +45,7 @@ final class Updates {
 
   static JSONObject select(JSONArray list, long current) throws Exception {
     long highest = 0;
-    String notes = "", file = "", version = "";
+    String notes = "", file = "", version = "", digest = ""; long size=0;
     for (int i = 0; i < list.length(); i++) {
       JSONObject release = list.getJSONObject(i);
       String tag = release.optString("tag_name");
@@ -60,8 +60,11 @@ final class Updates {
             && asset.optString("name").matches("DSH-Gallery-[A-Za-z0-9._-]+\\.apk")) {
           highest = code;
           String title=release.optString("name","");
-          version=title.matches("Dshgallery v[0-9]{1,6}\\.[0-9]{1,6}\\.[0-9]{1,6}") ? title.substring(11) : "";
+          version=title.matches("Dshgallery v[0-9]{1,6}\\.[0-9]{1,6}\\.[0-9]{1,6}(?:\\.[0-9]{1,6})?") ? title.substring(11) : "";
           file = asset.getString("name");
+          size=asset.getLong("size");
+          digest=asset.optString("digest","");
+          if ("null".equals(digest)) digest="";
           String body = release.isNull("body") ? "" : release.getString("body");
           notes = body.substring(0, Math.min(body.length(), 450)).trim();
           break;
@@ -69,7 +72,7 @@ final class Updates {
       }
     }
     return new JSONObject().put("state", highest == 0 ? "empty" : highest > current ? "new" : "current")
-        .put("version",version).put("file", file).put("code", highest).put("notes", highest > current ? notes : "");
+        .put("size",size).put("digest",digest).put("version",version).put("file", file).put("code", highest).put("notes", highest > current ? notes : "");
   }
 
   static boolean accepts(String currentId, long currentCode, Object[] signers, String incomingId,
@@ -101,22 +104,30 @@ final class Updates {
         c.setReadTimeout(15000);
         c.setRequestProperty("User-Agent", "DSH-Gallery-Android");
         int status = c.getResponseCode();
-        if (status == 302 || status == 307) {
+        if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308) {
           address = c.getHeaderField("Location");
           continue;
         }
         if (status != 200 || c.getContentLengthLong() > MAX_APK) throw new IOException();
+        long expected=item.optLong("size",0);
+        if (expected>MAX_APK) throw new IOException();
+        java.security.MessageDigest sha=java.security.MessageDigest.getInstance("SHA-256");
         long total = 0;
         try (InputStream in = c.getInputStream()) {
           byte[] buf = new byte[32768];
           for (int n; (n = in.read(buf)) != -1;) {
             call.check();
             if ((total += n) > MAX_APK) throw new IOException();
+            sha.update(buf,0,n);
             out.write(buf, 0, n);
           }
         }
         if (total == 0 || (c.getContentLengthLong() >= 0 && total != c.getContentLengthLong()))
           throw new IOException();
+        if(expected>0 && total!=expected)throw new IOException("incomplete APK");
+        String digest=item.optString("digest","");
+        if(!digest.isEmpty() && !digest.equals("sha256:"+Wire.hex(sha.digest())))
+          throw new SecurityException("APK digest mismatch");
         return;
       } finally {
         c.disconnect();

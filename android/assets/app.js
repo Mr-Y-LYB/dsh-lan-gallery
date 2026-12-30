@@ -164,7 +164,61 @@ function Appearance({ theme, choose, close, closing }) {
   );
 }
 // These native routes take no URL, folder path or pairing data from the page.
-function UpdateSheet({version, initial, close, closing}) {
+function updateItems(notes) {
+  const lines=String(notes||"").split(/\r?\n/).map(x=>x.trim())
+    .filter(x=>/^(?:[•*-]|\d+\.)\s*/.test(x))
+    .map(x=>x.replace(/^(?:[•*-]|\d+\.)\s*/,"").replace(/\*\*/g,"").trim())
+    .filter(x=>x && x.length<=96 && !/https?:|www\.|\.apk|github|sha-?256|[0-9a-f]{16}|[0-9]{5,}|校验文件|索引地址|下载地址|[\[\]<>#\u202a-\u202e]/i.test(x));
+  return lines.length?lines.slice(0,4):["优化应用体验与稳定性。"];
+}
+function InstallNow({offer,compact,close}) {
+  const [stage,status]=useState("");
+  const [error,warn]=useState("");
+  const task=useRef(null);
+  const last=useRef(0);
+  useEffect(()=>{
+    let live=true;
+    async function refresh(){
+      const token=++last.current;
+      try{
+        const state=await request("/update/config");
+        if(live && token===last.current && state.message){
+          status("");warn(state.message);
+        }
+      }catch(_){}
+    }
+    window.addEventListener("installstatus",refresh);
+    return ()=>{
+      live=false;
+      if(task.current)task.current.abort();
+      window.removeEventListener("installstatus",refresh);
+    };
+  },[]);
+  async function install(){
+    if(task.current)return;
+    const attempt=new AbortController();
+    const token=++last.current;
+    task.current=attempt;
+    warn("");
+    try{
+      status("正在确认安装权限…");
+      const config=await request("/update/authorize",{signal:attempt.signal});
+      if(!config.allowed)throw Error("尚未允许安装，请授权后重试");
+      status("正在下载并验证更新…");
+      await request("/update/install",{signal:attempt.signal,data:{code:offer.code}});
+      if(token===last.current)status("请在系统中确认安装");
+    }catch(e){if(!attempt.signal.aborted){status("");warn(e.message);}}
+    finally{task.current=null;}
+  }
+  const busy=!!stage && stage!=="请在系统中确认安装";
+  return h(React.Fragment,null,
+    stage && h("p",{role:"status","aria-live":"polite"},stage),
+    error && h("p",{role:"alert"},error),
+    h("div",{className:"acts install-actions"},
+      compact && h("button",{onClick:close},"稍后"),
+      h("button",{className:"install-now",onClick:install,disabled:busy},error?"重试更新":"立即更新")));
+}
+function UpdateSheet({version, initial, close, closing, compact}) {
   const [result, setResult]=useState(initial);
   const [config, configure]=useState({});
   const [authorizing, setAuthorizing]=useState(false);
@@ -204,7 +258,16 @@ function UpdateSheet({version, initial, close, closing}) {
   const checking=result && result.state==="busy";
   const newer=result && result.state==="new";
   const [expanded,expand]=useState("");
+  if(compact && newer)return h("div",{className:"lg-scrim"+(closing?" closing":""),
+    onClick:e=>{if(e.target===e.currentTarget)close()}},
+    h("section",{className:"lg-dialog update-offer",role:"dialog","aria-modal":true,
+        "aria-labelledby":"offerTitle","aria-describedby":"offerVersion offerNotes"},
+      h("h2",{id:"offerTitle",tabIndex:-1},"发现新版本"),
+      h("strong",{id:"offerVersion"},result.version),
+      h("ul",{id:"offerNotes"},...updateItems(result.notes).map((x,i)=>h("li",{key:i},x))),
+      h(InstallNow,{key:result.code,offer:result,compact:true,close})));
   const logs=[
+    ["v0.5.3.1","精简更新提醒","支持前台直接更新，授权与安装确认分开处理。"],
     ["v0.5.3","长提示词与分片续传","修复断网重启后部分已缓存原图白屏。电脑插件支持 1 MiB 任务、负面提示词和节点进度。修复生图原图保存，仅看图详情限制截屏和录屏。修复触控跳转残影。"],
     ["v0.5.2","新版图标、可拖动参数面板与工作流发现","改善主题与点击反馈。支持完整编辑和复制长提示词，自动读取电脑已授权的工作流。"],
     ["v0.5.1","独立图库与生图","支持加密配对、离线原图、预览与参数并行加载、导出目录和更新检测。"]
@@ -227,9 +290,10 @@ function UpdateSheet({version, initial, close, closing}) {
       h("div",{role:"status","aria-live":"polite",className:"update-status"},
         result && h("strong",null,checking?"正在检查…":newer?"发现新版本"+(result.version?" · "+result.version:""):
             result.state==="current"?"当前已是最新版本":"暂无可用的 Android 发布"),
-        newer && result.notes && h("p",{dir:"auto"},result.notes),
+        newer && h("p",{dir:"auto"},updateItems(result.notes).join("\n")),
         config.message && h("p",null,config.message)),
       failure && h("p",{role:"alert"},failure),
+      newer && h(InstallNow,{key:result.code,offer:result}),
       newer && button("查看发布页",["查看发布页",symbol(glyphs.external)],
           ()=>request("/releases").catch(e=>setFailure(e.message)),"release-link"),
       h("div",{className:"update-controls"},
@@ -882,7 +946,7 @@ function Panel() {
     if (updates) {setPromptPending(false);return;}
     if (modal || viewing || drawing || tab===1 || document.hidden) return;
     setPromptPending(false);
-    showUpdates(true);
+    showUpdates("offer");
   },[device,available,promptPending,modal,viewing,tab,drawing,updates]);
   React.useLayoutEffect(() => {
     if (viewing) document.querySelector(".lg-vbar button").focus({preventScroll:true});
@@ -913,7 +977,7 @@ function Panel() {
     const siblings = Array.from(layer.parentElement.children).filter(el => el !== layer);
     const previous = document.activeElement !== document.body ? document.activeElement : trigger.current;
     trigger.current = null;
-    const initial = dialog.querySelector(".updates .close-sheet") || dialog.querySelector('[aria-checked="true"],input,.acts button:not(.danger)');
+    const initial = dialog.querySelector("#offerTitle,.updates .close-sheet") || dialog.querySelector('[aria-checked="true"],input,.acts button:not(.danger)');
     if (initial) initial.focus();
     siblings.forEach(s => { s.setAttribute("inert",""); s.setAttribute("aria-hidden","true"); });
     function trap(e) {
@@ -2019,7 +2083,7 @@ function Panel() {
           ),
         )
       : null,
-    updates && h(UpdateSheet,{version:device && device.version ? "v"+device.version : "Android",initial:available,close:dismiss,closing}),
+    updates && h(UpdateSheet,{version:device && device.version ? "v"+device.version : "Android",initial:available,compact:updates==="offer",close:dismiss,closing}),
     appearance && h(Appearance, { theme, choose:changeTheme, close:dismiss, closing }),
     connecting &&
       h(
