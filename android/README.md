@@ -1,12 +1,16 @@
-# Dshgallery · Android v0.5.2
+# Dshgallery · Android v0.5.3（候选）
 
 基于 [dsh-lan-gallery 0.5.1](https://github.com/Mr-Y-LYB/dsh-lan-gallery/tree/299ce1f04429d62138b1a3ec3e90998f8ec382e8) 开发。该提交与发布索引固定的 `f3d3050` 仅有索引差异。Android 源码位于 `android/`，正式包名固定为 `cn.dsh.gallery.mobile`。手机无需 DSH Go，可和原插件共存。电脑继续使用原有 Windows / DeepSeek Harness 图库服务、工作流和目录配置。
 
 [GitHub Actions 构建、首次签名和更新发布](ci/README.md)
 
+## 长提示词
+
+更新手机与[电脑工作流扩展](https://github.com/Mr-Y-LYB/dsh-lan-gallery/tree/desktop/long-prompts)后，在「生图」刷新已授权工作流。进入或返回时会重新检测。小请求可直接发送，长请求逐包确认，负面提示词可选，留空保留模板。网络中断时保留输入并点「重试同一任务」。上传暂存最多五分钟，电脑内存中的任务记录有效一小时。电脑进程重启后请先检查 ComfyUI 队列。已开始的电脑任务不会因手机停止等待而取消。
+
 ## Android 版本
 
-手机桌面、安装器、应用内和更新通知的显示名统一为 **Dshgallery**。版本 v0.5.2，内部版本号 50200。未配对时仅「图库」中部按钮可打开配对框。「生图」显示说明，「设备」保留状态和设置。配对后可管理连接、同步、重连和解除配对。版本与更新面板显示检查结果、授权和任务调度状态，更新历史逐条展开。
+手机桌面、安装器、应用内和更新通知的显示名统一为 **Dshgallery**。版本 v0.5.3（候选），内部版本号 50300。未配对时仅「图库」中部按钮可打开配对框。「生图」显示说明，「设备」保留状态和设置。配对后可管理连接、同步、重连和解除配对。版本与更新面板显示检查结果、授权和任务调度状态，更新历史逐条展开。
 
 保留原应用。50108 的调试私钥不在可用云端工作目录中。默认本地预览包 cn.dsh.gallery.preview 可单独安装，不会直接使用旧版的私有配对和离线原图。请在新应用中重新配对。不要为试装清除旧版数据或卸载旧版。电脑端可以继续沿用 0.5.0 或 0.5.1。
 
@@ -46,7 +50,7 @@ bash build.sh release
 
 - **图库** 按日期分组，自动同步，可手动刷新、切换密度、筛选离线原图。勾号指已缓存原图。左右滑动翻页，双击或双指缩放，放大时单指平移，下滑或系统返回键收起。参数支持拖动把手、点击或方向键切换半屏和展开，在内容区独立滚动。横屏时面板靠右。可复制生成参数或把提示词与有效种子带到生图页，核对后再手动提交。
 - **原图** 首次点保存默认通过 MediaStore 写入 `Download/DSH Gallery`。使用独立文件名，保留原始字节，不需要共享存储读写权限。点垃圾桶需二次确认，确认后会把**电脑上的原文件**移入电脑端回收目录。导出的普通图片不加密。
-- **生图** 进入页面后读取配对电脑已授权的可解析工作流，详见[工作流扩展](https://github.com/Mr-Y-LYB/dsh-lan-gallery/blob/desktop/workflow-discovery/WORKFLOWS.md)。旧插件仍提供六个原版手动选项。支持连接检查、完整提示词（加密请求总计最多 12 KiB，旧电脑端另有字符限制）、随机或指定种子、排队状态、预览、复制提示词、原图保存。原版会话工具与卡片改为手动提交和本次应用会话的最近结果。切换标签可继续等待。停止等待不会取消电脑任务。最长等待 15 分钟，结果引用从提交起有效一小时。应用进程结束后可从同步图库找回输出。
+- **生图** 进入页面后读取配对电脑已授权的可解析工作流，详见[工作流扩展](https://github.com/Mr-Y-LYB/dsh-lan-gallery/blob/desktop/long-prompts/WORKFLOWS.md)。旧插件仍提供六个原版手动选项。支持连接检查、完整提示词（配套电脑扩展支持 UTF-8 JSON 任务至 1 MiB，每个加密包仍不超过 12 KiB，旧电脑端另有字符限制）、随机或指定种子、排队状态、预览、复制提示词、原图保存。原版会话工具与卡片改为手动提交和本次应用会话的最近结果。切换标签可继续等待。停止等待不会取消电脑任务。最长等待 15 分钟，结果引用从提交起有效一小时。应用进程结束后可从同步图库找回输出。
 - **设备** 可管理配对、查看离线数量、关闭相邻原图预取或更改外观。默认预取前后各两张，移动网络也可能产生流量。离线原图和未完成分片占用手机空间。成功同步发现文件移走、确认解除或更换配对时清理相应缓存。解除仅清理本机，要撤销电脑端配对码请在电脑端停用跨网。
 
 ## 保存位置和项目入口
@@ -75,7 +79,7 @@ Linux 或 WSL，JDK 17 / 21、Android SDK Platform 35、Build Tools 35.0.0、bas
 cd android
 ./build.sh
 # 可选，在自己的测试设备上安装
-adb install -r build/DSH-Gallery-50200-preview.apk
+adb install -r build/DSH-Gallery-50300-preview.apk
 ```
 
 构建通过 aapt2、javac、D8、zipalign 和 apksigner 完成，密钥初次在 `build/debug.jks` 本地生成。此包用调试证书签名，未开启 WebView 远程调试。源码包不包含签名私钥。自行重编译签名会不同，无法直接覆盖本次试装包。卸载会清除配对和离线缓存，请先导出所需图片。正式分发前需建立独立发布签名。
@@ -90,7 +94,7 @@ bash test/run.sh
 
 `test/fixture.mjs` 使用上层仓库实际的 encryptedServer 和随机测试密钥。Java 客户端替换的只有底层连接。测试包含断线、重启、校验失败和清理。`test/ui.py` 加载应用入口，用合成图和模拟 Android 接口运行移动交互。原插件的 mobile、stream、comfy、viewer 测试单独执行。
 
-附加验证可使用 Node.js 22+ 和已安装 Pillow 的 Python 执行 `bash test/plugin.sh`。它会在新的临时 HOME 中生成一张随机 PNG 并运行另外八组原插件测试，不读取实际用户图库。构建后运行 `python test/check_apk.py build/DSH-Gallery-50200-preview.apk "$ANDROID_HOME/build-tools/35.0.0/aapt"` 可校验 APK 入口、SDK 版本、权限和所有本地资源。
+附加验证可使用 Node.js 22+ 和已安装 Pillow 的 Python 执行 `bash test/plugin.sh`。它会在新的临时 HOME 中生成一张随机 PNG 并运行另外八组原插件测试，不读取实际用户图库。构建后运行 `python test/check_apk.py build/DSH-Gallery-50300-preview.apk "$ANDROID_HOME/build-tools/35.0.0/aapt"` 可校验 APK 入口、SDK 版本、权限和所有本地资源。
 
 
 ## 界面与无障碍回归
@@ -109,7 +113,7 @@ bash test/run.sh
 # 在 android 目录内，沿用前述 SDK 配置
 ./build.sh
 test/android/build-probe.sh
-adb install -r build/DSH-Gallery-50200-preview.apk
+adb install -r build/DSH-Gallery-50300-preview.apk
 adb install -r build/probe.apk
 adb shell am instrument -w cn.dsh.gallery.probe/.Probe
 # 确认打印 PASS complete，再检查常规启动

@@ -106,7 +106,7 @@ with tempfile.TemporaryDirectory() as tmp:
     # Use the actual previous stable-channel sources. Only the test signer is shared.
     unsigned = root/"build/unsigned.apk"
     previous = Path(os.environ["BASELINE_APK"])
-    baseline = 50110
+    baseline = 50200
     assert baseline < code and previous.is_file()
     first, second = [d/("DSH-Gallery-%d.apk"%v) for v in [baseline,code]]
     a,b=signer(d/"a.p12"),signer(d/"b.p12")

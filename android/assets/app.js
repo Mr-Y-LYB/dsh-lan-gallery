@@ -193,6 +193,7 @@ function UpdateSheet({version, initial, close, closing}) {
   const newer=result && result.state==="new";
   const [expanded,expand]=useState("");
   const logs=[
+    ["v0.5.3","长提示词与分片续传","同步更新电脑端工作流扩展后可提交最多 1 MiB 的任务，支持独立负面提示词。"],
     ["v0.5.2","新版图标、可拖动参数面板与工作流发现","改善主题与点击反馈。支持完整编辑和复制长提示词，自动读取电脑已授权的工作流。"],
     ["v0.5.1","独立图库与生图","支持加密配对、离线原图、预览与参数并行加载、导出目录和更新检测。"]
   ];
@@ -411,6 +412,7 @@ function WorkflowCards({workflows, workflow, select, busy}) {
 function Studio({ visible, paired, photos, setDrawing, draft }) {
   const [workflow, select] = useState("turbo"),
     [prompt, write] = useState(""),
+    [negative, writeNegative] = useState(""),
     [seed, setSeed] = useState("");
   const [busy, working] = useState(false),
     [note, say] = useState(""),
@@ -420,6 +422,7 @@ function Studio({ visible, paired, photos, setDrawing, draft }) {
   useEffect(() => {
     if (!draft || current.current) return;
     write(draft.prompt);
+    writeNegative(draft.negative||"");
     const seed = String(draft.seed == null ? "" : draft.seed);
     setSeed(/^\d+$/.test(seed) && Number(seed) <= 2147483647 ? seed : "");
     say("已填入提示词，请核对工作流和种子后生成。");
@@ -447,7 +450,7 @@ function Studio({ visible, paired, photos, setDrawing, draft }) {
       const notice=legacy?"电脑已连接 · 旧版插件，请手动选择已配置的模板":
         (ids.length?"已连接 · "+ids.length+" 个已授权工作流":"已连接 · 暂无可用工作流，请检查电脑端 comfy-go.json")+
         (skipped?" · "+skipped+" 项未加载":"");
-      setCatalog({items,state:legacy?"legacy":"ready",notice});
+      setCatalog({items,state:legacy?"legacy":"ready",notice,extended:data.upload && data.upload.version===1 && data.upload.part===8192 && data.upload.max>=1048576});
     }catch(e){
       if(scan.current===c && !c.signal.aborted)setCatalog({items:{},state:"error",notice:e.message+" · 可重试或手动选择旧版模板"});
     }finally{if(scan.current===c)scan.current=null}
@@ -456,12 +459,17 @@ function Studio({ visible, paired, photos, setDrawing, draft }) {
     if(visible && paired && !busy)discover();
     return ()=>{if(scan.current)scan.current.abort();scan.current=null};
   },[visible,paired]);
-  const promptBytes=new TextEncoder().encode(JSON.stringify(prompt)).length;
-  const tooLarge=promptBytes>12288;
+  const retryTask=useRef(null);
+  const submission={op:"submit",workflow,prompt,...(negative!==""?{negative_prompt:negative}:{}),...(seed!==""?{seed:Number(seed)}:{})};
+  const encoded=JSON.stringify(submission);
+  const totalBytes=new TextEncoder().encode(encoded).length+42;
+  const tooLarge=totalBytes>1048576;
+  const needsExtension=!catalog.extended && (negative!==""||totalBytes>12288);
+  const retrying=retryTask.current && retryTask.current.encoded===encoded;
   const invalid = seed !== "" && (!/^\d+$/.test(seed) || Number(seed) > 2147483647);
   async function generate() {
-    if (busy || invalid || !prompt.trim() || tooLarge || !ready || current.current) return;
-    const task = Array.from(crypto.getRandomValues(new Uint8Array(16)), (x) =>
+    if (busy || invalid || !prompt.trim() || tooLarge || needsExtension || !ready || current.current) return;
+    const task = retrying ? retryTask.current.task : Array.from(crypto.getRandomValues(new Uint8Array(16)), (x) =>
       x.toString(16).padStart(2, "0"),
     ).join("");
     const control = new AbortController(),
@@ -472,14 +480,19 @@ function Studio({ visible, paired, photos, setDrawing, draft }) {
     setDrawing(true);
     say("正在连接电脑…");
     show(null);
-    const send = (data) => request("/draw", { data: { ...data, task }, signal });
+    const send = (data) => request("/draw", { data: { ...data, task }, signal,
+      progress:data.op==="submit"?pct=>say("正在加密上传 · "+pct+"%"):undefined });
+    retryTask.current={task,encoded};
+    let submitted=false;
     try {
-      await send({ op: "submit", workflow, prompt, ...(seed !== "" ? { seed: Number(seed) } : {}) });
+      await send(submission);
+      submitted=true;
       say("已提交到 ComfyUI");
       while (!signal.aborted) {
         await new Promise((resolve) => setTimeout(resolve, 3500));
         const r = await send({ op: "status" });
         if (r.state === "done") {
+          retryTask.current=null;
           show({ ...r, task, prompt, workflow });
           say("已生成 · " + workflows[workflow]);
           photos(false);
@@ -494,7 +507,8 @@ function Studio({ visible, paired, photos, setDrawing, draft }) {
         );
       }
     } catch (e) {
-      say(signal.aborted ? "已停止等待，电脑端的任务会继续执行。" : e.message);
+      if(!signal.aborted && !/连接|网络|中断|分片未确认|已停止/.test(e.message))retryTask.current=null;
+      say(signal.aborted ? (submitted?"已停止等待，已提交的电脑任务仍会继续。":"已停止传输。若电脑已接收，重试会沿用同一任务。") : e.message);
     } finally {
       clearTimeout(timer);
       current.current = null;
@@ -552,7 +566,8 @@ function Studio({ visible, paired, photos, setDrawing, draft }) {
               "label",
               null,
               "提示词",
-              tooLarge && h("span",{role:"alert",className:"danger"},"超出 12 KiB 请求上限，内容已保留"),
+              tooLarge && h("span",{role:"alert",className:"danger"},"任务超过 1 MiB，内容已保留"),
+              !tooLarge && needsExtension && h("span",{role:"alert",className:"danger"},"请更新电脑工作流扩展后刷新。原文已保留"),
               h("textarea", {
                 "aria-label":"提示词", rows: 5,
                 disabled: busy,
@@ -560,6 +575,11 @@ function Studio({ visible, paired, photos, setDrawing, draft }) {
                 onChange: (e) => write(e.target.value),
                 placeholder: "描述主体、光线和构图…",
               }),
+            ),
+            (catalog.extended || negative!=="") && h("label",null,"负面提示词（选填）",
+              h("textarea",{"aria-label":"负面提示词",rows:3,disabled:busy,
+                value:negative,onChange:e=>writeNegative(e.target.value),placeholder:"留空保留工作流默认设置"}),
+
             ),
             h(
               "label",
@@ -576,8 +596,8 @@ function Studio({ visible, paired, photos, setDrawing, draft }) {
             invalid && h("p", { role:"alert", className: "danger" }, "请输入 0 至 2147483647 的整数"),
             busy
               ? act("停止等待", () => current.current.abort(), "tonal wide")
-              : act("开始生成", generate, "filled wide", saving || invalid || !prompt.trim() || tooLarge || !ready),
-            h("p", { className: "help" }, "加密请求上限 12 KiB，包含工作流和任务信息。旧版电脑可能另有限制。"),
+              : act(retrying?"重试同一任务":"开始生成", generate, "filled wide", saving || invalid || !prompt.trim() || tooLarge || needsExtension || !ready),
+            h("p", { className: "help" }, catalog.extended?"支持加密分片 · 每个任务最多 1 MiB，包含正负提示词和任务信息。":"旧电脑仅支持 12 KiB 加密请求，部分版本限 1600 字。长提示词请更新电脑扩展。"),
           ),
           h(
             "div",
@@ -1882,7 +1902,7 @@ function Panel() {
                   h("div",{className:"prompt-head"},h("h3",null,"提示词"),
                     button("复制提示词",copied||"复制",()=>copyAll(true),"copy-prompt")),h("p",null,String(job.prompt)),
                   !drawing && button("用此提示词生图","用此提示词生图",()=>{
-                    reuse({prompt:String(job.prompt),seed:job.seed});
+                    reuse({prompt:String(job.prompt),negative:job.negative_prompt,seed:job.seed});
                     openAt(null);go(1);
                   },"tonal reuse")),
                 job && job.negative_prompt && h("details",null,

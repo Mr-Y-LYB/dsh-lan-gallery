@@ -266,6 +266,13 @@ public final class Probe extends Instrumentation {
       open();
       if (stage != null) {
         if (stage.equals("after")) {
+          // Exercise the packaged bridge. No paired service exists on the disposable device.
+          eval("(()=>{const body={op:'submit',task:'a'.repeat(32),workflow:'turbo',prompt:''};"+
+              "body.prompt='a'.repeat(1048576-JSON.stringify(body).length);"+
+              "request('/draw',{data:body}).catch(e=>window.longResult=e.message);"+
+              "request('/draw',{data:{...body,prompt:body.prompt+'x'}}).catch(e=>window.tooLargeResult=e.message);})()");
+          expect("window.longResult==='请先配对电脑' && window.tooLargeResult.includes('1 MiB')",
+              "1 MiB through WebView bridge and over-limit rejection without pairing");
           android.graphics.drawable.Drawable icon = getTargetContext().getPackageManager()
               .getApplicationIcon(getTargetContext().getPackageName());
           check(icon instanceof android.graphics.drawable.AdaptiveIconDrawable, "adaptive icon");

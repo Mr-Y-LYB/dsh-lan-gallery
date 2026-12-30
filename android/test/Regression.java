@@ -165,7 +165,7 @@ public class Regression {
       try {
         wire.request(call,"/draw",new JSONObject(input.toString()).put("prompt","画".repeat(5000)));
         throw new AssertionError("oversized prompt sent");
-      } catch (Wire.RemoteError expected) {assert expected.getMessage().contains("12 KiB");}
+      } catch (Wire.RemoteError expected) {assert expected.getMessage().contains("更新电脑工作流扩展");}
       assert wire.request(call, "/draw", input).json().getString("state").equals("accepted");
       assert wire.request(call, "/draw", input.put("op", "status"))
           .json()

@@ -24,7 +24,7 @@
 
 ~~~sh
 previous=$(mktemp -d)
-git archive 79b930bcebbe8ebb005e02740e08aaf274bfb661 android | tar -x -C "$previous"
+git archive 77a9fe02a88baf08c7e777576768cc9a3a8a2fea android | tar -x -C "$previous"
 bash "$previous/android/build.sh" unsigned
 cd android
 bash build.sh unsigned

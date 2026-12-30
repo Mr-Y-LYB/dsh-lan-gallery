@@ -293,8 +293,8 @@ public final class MainActivity extends Activity {
     public void send(int id, String path, String value) {
       if (destroyed || !trusted) return;
       Request call = new Request();
-      if (value == null || path == null || value.length() > 16000 || path.length() > 300) {
-        respond(call, id, "/draw".equals(path) ? "请求超过 12 KiB 加密传输上限，内容已保留，请缩短后再提交" : "输入无效或过长", null);
+      if (value == null || path == null || value.length() > ("/draw".equals(path) ? 1048576 : 16000) || path.length() > 300) {
+        respond(call, id, "/draw".equals(path) ? "任务超过 1 MiB，原文已保留" : "输入无效或过长", null);
         return;
       }
       if (calls.putIfAbsent(id, call) != null) return;
@@ -533,6 +533,10 @@ public final class MainActivity extends Activity {
       }
       if (!op.matches("ping|status|submit")) throw new IOException();
       if (op.equals("submit")) {
+        call.uploading=pct->runOnUiThread(()->{
+          if(call.active() && view!=null && calls.get(id)==call)
+            view.evaluateJavascript("window.progress && window.progress("+id+","+pct+")",null);
+        });
         String p = input.getString("prompt");
         if (p.trim().isEmpty()
             || !input.getString("workflow").matches("turbo|portrait|a|b|detail|action|wf_[0-9a-f]{32}"))

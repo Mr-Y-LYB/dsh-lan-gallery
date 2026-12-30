@@ -92,6 +92,7 @@ final class Wire {
   }
 
   static class Call {
+    java.util.function.IntConsumer uploading;
     volatile boolean stopped;
     volatile HttpURLConnection running;
 
@@ -216,6 +217,52 @@ final class Wire {
     void accept(Reply part) throws Exception;
   }
 
+  static final int DRAW_LIMIT=12288, UPLOAD_LIMIT=1<<20, PIECE=8192;
+
+  // Do not increase the unauthenticated HTTP body limit. Each v1 envelope is
+  // measured after JSON encoding and authenticated separately with a fresh ID.
+  private Reply upload(Call call,JSONObject input) throws Exception {
+    byte[] bytes=input.toString().getBytes(UTF_8);
+    if(bytes.length>UPLOAD_LIMIT)throw new RemoteError("任务超过 1 MiB，已保留全部文本，请减少内容后提交");
+    String task=input.getString("task");
+    if(!task.matches(ID))throw new RemoteError("任务编号无效");
+    JSONObject ping=request(call,"/draw",new JSONObject().put("op","ping").put("capabilities",true)).json();
+    JSONObject caps=ping.optJSONObject("upload");
+    if(caps==null || caps.optInt("version")!=1 || caps.optInt("part")!=PIECE ||
+        caps.optInt("max")<bytes.length || (input.has("negative_prompt")&&!caps.optBoolean("negative")))
+      throw new RemoteError("电脑尚不支持长提示词或独立负面提示词，请更新电脑工作流扩展。原文已保留");
+    String digest=hex(MessageDigest.getInstance("SHA-256").digest(bytes));
+    JSONObject offer=new JSONObject().put("op","begin").put("task",task)
+        .put("size",bytes.length).put("digest",digest);
+    JSONObject ready=request(call,"/draw",offer).json();
+    String sid=ready.getString("sid");
+    int start=ready.getInt("next"), total=(bytes.length+PIECE-1)/PIECE;
+    if(!"ready".equals(ready.optString("state")) || !sid.matches(ID) || start<0 || start>total)
+      throw new RemoteError("电脑返回了无效上传会话");
+    boolean finishing=false;
+    try {
+      for(int i=start;i<total;i++){
+        call.check();
+        byte[] part=Arrays.copyOfRange(bytes,i*PIECE,Math.min(bytes.length,(i+1)*PIECE));
+        JSONObject message=new JSONObject().put("op","piece").put("task",task).put("sid",sid)
+            .put("index",i).put("data",Base64.getUrlEncoder().withoutPadding().encodeToString(part));
+        JSONObject reply=request(call,"/draw",message).json();
+        if(!"received".equals(reply.optString("state")) || reply.optInt("next")!=i+1)
+          throw new RemoteError("分片未确认，请重试");
+        if(call.uploading!=null)call.uploading.accept((i+1)*100/total);
+      }
+      call.check();
+      finishing=true;
+      return request(call,"/draw",new JSONObject().put("op","finish").put("task",task).put("sid",sid));
+    } finally {
+      Arrays.fill(bytes,(byte)0);
+      // Network interruptions keep the same resumable task. Explicit stop releases staging.
+      if(!finishing && call.stopped)try{
+        send(new Call(),"/draw",new JSONObject().put("op","cancel").put("task",task).put("sid",sid),0,null,false);
+      }catch(Exception ignored){} // bounded server expiry if the device is offline
+    }
+  }
+
   Reply request(Call call, String path, JSONObject input) throws Exception {
     return send(call, path, input, 0, null, true);
   }
@@ -237,11 +284,15 @@ final class Wire {
     if (count > 0) req.put("count", count);
     byte[] plainRequest = req.toString().getBytes(UTF_8);
     // AES-GCM envelope carries a 12-byte nonce and a 16-byte tag.
-    if (path.equals("/draw") && plainRequest.length + 28 > 12288)
-      throw new RemoteError("请求超过 12 KiB 加密传输上限，内容已保留，请缩短后再提交");
+    if(path.equals("/draw") && input!=null){
+      if("submit".equals(input.optString("op")) && (plainRequest.length+28>DRAW_LIMIT || input.has("negative_prompt")))
+        return upload(call,input);
+      if(plainRequest.length+28>DRAW_LIMIT)throw new RemoteError("加密分片超过 12 KiB");
+    }
     byte[] data = crypt("request", plainRequest, true);
     try {
       int timeout =
+          input!=null && "cancel".equals(input.optString("op")) ? 4000 :
           count > 0 || path.equals("/list") || path.equals("/meta")
               ? 12000
               : path.equals("/feed") ? 20000 : 60000;

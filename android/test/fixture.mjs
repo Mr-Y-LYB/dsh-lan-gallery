@@ -43,6 +43,7 @@ const server = encryptedServer(
     throw Error(path);
   },
   async (input) => {
+    if(input.op==="ping")return json({state:"online"});
     calls.push(input);
     return input.op === "original"
       ? { status: 200, type: "image/png", body: data }

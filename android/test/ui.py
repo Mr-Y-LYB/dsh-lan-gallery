@@ -108,7 +108,7 @@ with sync_playwright() as pw:
     click("版本与更新")
     expect(p.get_by_role("button",name="关闭版本与更新")).to_be_focused()
     expect(p.locator(".updates")).to_contain_text("v0.5.1")
-    expect(p.locator(".build-line small")).to_have_text("v0.5.2")
+    expect(p.locator(".build-line small")).to_have_text("v0.5.3")
     assert not any(x in p.locator(".updates").inner_text() for x in ("50102","50108","50110","50200"))
     assert not p.locator(".disclosure p:visible").count()
     p.locator("#logv051").locator("..").get_by_role("button").click()
@@ -364,7 +364,8 @@ with sync_playwright() as pw:
     click("复制提示词")
     assert p.evaluate("window.copiedPrompt")== "橙色山丘"
     click("用此提示词生图")
-    expect(p.locator("textarea")).to_have_value("橙色山丘")
+    expect(p.get_by_label("提示词",exact=True)).to_have_value("橙色山丘")
+    expect(p.get_by_label("负面提示词",exact=True)).to_have_value("低清晰度")
     expect(p.get_by_placeholder("留空随机")).to_have_value("0")
     assert p.evaluate("!calls.some(([x,d])=>x==='/draw'&&d.op==='submit')")
     click("图库")
@@ -472,11 +473,17 @@ with sync_playwright() as pw:
     assert p.evaluate("window.framePlayed")
     expect(group.locator("[aria-pressed=true]")).to_have_text("B 模板")
     print("PASS workflow cards, keyboard, selection frame and reduced motion")
-    p.locator("textarea").fill("测"*5000)
-    expect(p.get_by_text("开始生成")).to_be_disabled()
-    long_text="🙂合成测试"*600+"全文结束"
-    p.locator("textarea").fill(long_text)
-    expect(p.locator("textarea")).to_have_value(long_text)
+    p.get_by_label("提示词",exact=True).fill("蓝绿色折纸山脊，橙红色落日，米白色天空")
+    p.get_by_label("负面提示词",exact=True).fill("重影，模糊")
+    p.locator(".studio").evaluate("el=>el.scrollTop=0")
+    shot("discover")
+    p.get_by_label("提示词",exact=True).fill("测"*5000)
+    expect(p.get_by_text("开始生成")).to_be_enabled()
+    p.get_by_label("负面提示词",exact=True).fill("重影\n模糊🙂")
+    expect(p.get_by_label("负面提示词",exact=True)).to_have_value("重影\n模糊🙂")
+    long_text="🙂合成测试"*1100+"全文结束"
+    p.get_by_label("提示词",exact=True).fill(long_text)
+    expect(p.get_by_label("提示词",exact=True)).to_have_value(long_text)
     p.get_by_placeholder("留空随机").fill("2147483648")
     expect(p.get_by_text("开始生成")).to_be_disabled()
     p.get_by_placeholder("留空随机").fill("0")
@@ -484,13 +491,19 @@ with sync_playwright() as pw:
     shot("studio")
     targets()
     contrast()
+    p.evaluate("window.failFirst=true")
     click("开始生成")
+    expect(p.get_by_text("重试同一任务")).to_be_visible()
+    click("重试同一任务")
     click("图库")
     click("生图")
     expect(p.locator(".result")).to_be_visible(timeout=7000)
     click("保存原图")
     expect(p.locator(".note")).to_contain_text("已保存至 合成图库")
     assert count("/original")==1
+    assert p.evaluate("(()=>{let a=calls.filter(([x,d])=>x==='/draw'&&d.op==='submit');return a.length===2&&a[0][1].task===a[1][1].task})()")
+    print("PASS disconnect retry uses same task ID and both prompts")
+    assert p.evaluate("calls.find(([x,d])=>x==='/draw'&&d.op==='submit')[1].negative_prompt")=="重影\n模糊🙂"
     assert p.evaluate("calls.find(([x,d])=>x==='/draw'&&d.op==='submit')[1].prompt")==long_text
     assert p.evaluate("calls.find(([x,d])=>x==='/draw'&&d.op==='submit')[1].workflow").startswith("wf_")
     assert p.evaluate("calls.find(([x,d])=>x==='/draw'&&d.op==='submit')[1].seed===0")
@@ -551,25 +564,25 @@ with sync_playwright() as pw:
       header{margin:0 2px 28px;height:46px;color:#625876}
       strong{font-weight:600;font-size:34px;color:#32294a}
       img{border-radius:28px;box-shadow:0 4px 22px #27143d14;outline:1px solid #33145012}
-      </style><header><strong>Dshgallery</strong>Android　v0.5.2　 /　合成数据界面预览</header><main>"""+captures+"</main>")
+      </style><header><strong>Dshgallery</strong>Android　v0.5.3　 /　合成数据界面预览</header><main>"""+captures+"</main>")
     board.screenshot(path="build/preview.png")
     second=captures
     for a,b in zip(("grid","studio","dark"),("device-light","sheet-light","sheet-dark")):
         enc=lambda key:base64.b64encode(Path("build/"+key+".png").read_bytes()).decode()
         second=second.replace(enc(a),enc(b))
     board.locator("main").evaluate("(e,v)=>e.innerHTML=v",second)
-    board.locator("header").evaluate("(e)=>e.lastChild.textContent='Android　v0.5.2　 /　外观与显示'")
+    board.locator("header").evaluate("(e)=>e.lastChild.textContent='Android　v0.5.3　 /　外观与显示'")
     board.evaluate("Promise.all([...document.images].map(e=>e.decode()))")
     board.screenshot(path="build/appearance.png")
     gallery="".join('<img alt="'+name+'" src="data:image/png;base64,'+enc(name)+'">' for name in ("large","viewer","facts-dark"))
     board.locator("main").evaluate("(e,v)=>e.innerHTML=v",gallery)
-    board.locator("header").evaluate("(e)=>e.lastChild.textContent='Android　v0.5.2　 /　大图与分组参数'")
+    board.locator("header").evaluate("(e)=>e.lastChild.textContent='Android　v0.5.3　 /　大图与分组参数'")
     board.evaluate("Promise.all([...document.images].map(e=>e.decode()))")
     board.screenshot(path="build/detail.png")
     board.set_viewport_size({"width":900,"height":1010})
     storage="".join('<img alt="'+name+'" src="data:image/png;base64,'+enc(name)+'">' for name in ("storage","storage-dark"))
     board.locator("main").evaluate("(e,v)=>e.innerHTML=v",storage)
-    board.locator("header").evaluate("(e)=>e.lastChild.textContent='Android　v0.5.2　 /　图片导出与项目入口'")
+    board.locator("header").evaluate("(e)=>e.lastChild.textContent='Android　v0.5.3　 /　图片导出与项目入口'")
     board.evaluate("Promise.all([...document.images].map(e=>e.decode()))")
     board.screenshot(path="build/export.png")
     updates="".join('<img alt="'+name+'" src="data:image/png;base64,'+enc(name)+'">' for name in ("updates","found"))
@@ -579,9 +592,9 @@ with sync_playwright() as pw:
     board.screenshot(path="build/changes.png")
     board.set_viewport_size({"width":1314,"height":1010})
     for slug,title,shots in [
-        ("features","v0.5.2 · 主题、参数面板和更新记录",("ocean","lora","updates")),
-        ("start","v0.5.2 · 首次使用",("welcome","waiting","device-light")),
-        ("settings","v0.5.2 · 更新设置与模拟发布",("updates","update-dark","found"))]:
+        ("features","v0.5.3 · 主题、参数面板和更新记录",("ocean","lora","updates")),
+        ("start","v0.5.3 · 首次使用",("welcome","waiting","device-light")),
+        ("settings","v0.5.3 · 更新设置与模拟发布",("updates","update-dark","found"))]:
         tiles="".join('<img src="data:image/png;base64,'+enc(name)+'">' for name in shots)
         board.locator("main").evaluate("(e,v)=>e.innerHTML=v",tiles)
         board.locator("header").evaluate("(e,v)=>e.lastChild.textContent=v",title)
