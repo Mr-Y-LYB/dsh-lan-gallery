@@ -50,6 +50,12 @@ jobs:
           adb -s emulator-5554 shell getprop sys.boot_completed | grep -q 1 || { tail -40 "$RUNNER_TEMP/avd.log"; exit 1; }
           adb -s emulator-5554 shell cmd connectivity airplane-mode enable
           adb -s emulator-5554 shell input keyevent 82
+      - name: Fetch the verified previous source tree (50110)
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: 79b930bcebbe8ebb005e02740e08aaf274bfb661
+          path: baseline
+          persist-credentials: false
       - name: Install, open launcher and verify retained state after upgrade
         working-directory: android
         env:
@@ -60,6 +66,7 @@ jobs:
           source "$RUNNER_TEMP/test-venv/bin/activate"
           python -m pip install PyYAML==6.0.2
           bash build.sh unsigned
-          python -u test/upgrade.py
+          bash ../baseline/android/build.sh unsigned
+          BASELINE_APK="$PWD/../baseline/android/build/unsigned.apk" python -u test/upgrade.py
       - if: always()
         run: '"$ANDROID_HOME/platform-tools/adb" -s emulator-5554 emu kill || true'

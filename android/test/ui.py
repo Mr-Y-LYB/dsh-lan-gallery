@@ -353,6 +353,12 @@ with sync_playwright() as pw:
     p.locator("summary").filter(has_text="LoRA").click()
     expect(p.locator(".lora-list li")).to_have_count(3)
     p.locator(".lora-list").evaluate("e=>e.scrollIntoView({block:'end'})")
+    for w in [320,390]:
+        p.set_viewport_size(dict(width=w,height=844))
+        assert p.locator(".lora-list li").evaluate_all("""items=>items.every(item=>{
+            const num=getComputedStyle(item,'::before');
+            return num.whiteSpace==='nowrap' && num.flexShrink==='0' && item.scrollWidth<=item.clientWidth+1
+        })""")
     shot("lora")
     p.evaluate("Object.defineProperty(navigator,'clipboard',{value:{writeText:async t=>window.copiedPrompt=t},configurable:true})")
     click("复制提示词")
@@ -440,9 +446,11 @@ with sync_playwright() as pw:
     for mode in ["empty","error","legacy","ready"]:
         p.evaluate("(mode)=>window.discovery=mode",mode)
         click("刷新工作流")
-        expect(p.locator(".catalog-state")).to_contain_text({"empty":"暂无","error":"无法连接","legacy":"手动","ready":"已授权"}[mode])
+        expect(p.locator(".catalog-state")).to_contain_text({"empty":"暂无","error":"无法连接","legacy":"手动","ready":"6 个已授权工作流"}[mode])
     expect(group.locator("button")).to_have_count(6)
+    expect(group.locator("button").first).to_be_enabled()
     group.locator("button").first.focus()
+    expect(group.locator("button").first).to_be_focused()
     p.keyboard.press("ArrowDown")
     expect(group.locator("[aria-pressed=true]")).to_have_text("A 模板")
     p.keyboard.press("End")

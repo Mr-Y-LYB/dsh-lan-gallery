@@ -1647,7 +1647,7 @@ nav [aria-current] .power {stroke-dasharray:11}
 .lg-info summary {-webkit-user-select:none;user-select:none}
 .lg-info .lora-list {margin:0;list-style:none;counter-reset:lora;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:8px}
 .lora-list li {display:flex;gap:10px;align-items:flex-start;padding:10px 12px;background:var(--bg);border-radius:12px;counter-increment:lora;min-width:0}
-.lora-list li::before {content:counter(lora,decimal-leading-zero);color:var(--accent);font-variant-numeric:tabular-nums;user-select:none}
+.lora-list li::before {flex:none;white-space:nowrap;min-width:2ch;content:counter(lora,decimal-leading-zero);color:var(--accent);font-variant-numeric:tabular-nums;user-select:none}
 .lora-list span {white-space:pre-wrap;overflow-wrap:anywhere;min-width:0;user-select:text}
 @media (orientation:landscape) and (min-width:550px){
   .lg-root .lg-view.details .lg-meta.open {top:auto;bottom:0;height:var(--drag-size,74%);max-height:100%;border-radius:20px 0 0}

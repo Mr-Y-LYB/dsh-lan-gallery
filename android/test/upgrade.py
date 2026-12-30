@@ -8,7 +8,6 @@ import secrets
 import shutil
 import subprocess as sp
 import tempfile
-from zipfile import ZipFile
 import yaml
 
 root = Path(__file__).resolve().parents[1]
@@ -104,25 +103,20 @@ with tempfile.TemporaryDirectory() as tmp:
     (d/"build-tools").mkdir()
     (d/"build-tools/35.0.0").symlink_to(bt,target_is_directory=True)
     (d/"incoming").mkdir()
-    (d/"AndroidManifest.xml").write_text((root/"AndroidManifest.xml").read_text().replace(
-        'versionCode="%s"'%code,'versionCode="%s"'%(code-1)))
-    # Build a lower-code fixture with identical app sources. Never redistribute either APK.
-    run(bt/"aapt2","compile","--dir","res","-o",d/"res.zip")
-    run(bt/"aapt2","link","--rename-manifest-package",identity,"-I",sdk,"--manifest",d/"AndroidManifest.xml",
-        "-A","assets","-R",d/"res.zip","--auto-add-overlay","-o",d/"old.apk")
+    # Use the actual previous stable-channel sources. Only the test signer is shared.
     unsigned = root/"build/unsigned.apk"
-    with ZipFile(unsigned) as z, ZipFile(d/"old.apk","a") as out:
-        out.writestr("classes.dex",z.read("classes.dex"))
-    run(bt/"zipalign","-f","4",d/"old.apk",d/"first.apk")
-    first, second = [d/("DSH-Gallery-%d.apk"%v) for v in [code-1,code]]
+    previous = Path(os.environ["BASELINE_APK"])
+    baseline = 50110
+    assert baseline < code and previous.is_file()
+    first, second = [d/("DSH-Gallery-%d.apk"%v) for v in [baseline,code]]
     a,b=signer(d/"a.p12"),signer(d/"b.p12")
     def sign_apk(src,version,s,fail=False):
         shutil.copyfile(src,d/"incoming/unsigned.apk")
         run("bash","-e","-o","pipefail","-c",sign,cwd=d,reject=fail,
             env=dict(s,ANDROID_HOME=str(d),CODE=str(version),RUNNER_TEMP=str(d),GITHUB_OUTPUT=str(d/"output")))
         assert not list(d.glob("key.*"))
-    sign_apk(d/"first.apk",code-1,a)
-    verify(first,code-1,a["EXPECTED"])
+    sign_apk(previous,baseline,a)
+    verify(first,baseline,a["EXPECTED"])
     sign_apk(unsigned,code,{**b,"EXPECTED":a["EXPECTED"]},True)
     sign_apk(unsigned,code,b)
     other=d/"other.apk"

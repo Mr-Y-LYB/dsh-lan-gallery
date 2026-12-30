@@ -17,3 +17,16 @@
 环境 android-release 需有两个 Secrets（DSHGALLERY_KEYSTORE_BASE64 为 PKCS12 文件的 Base64，DSHGALLERY_STORE_PASSWORD 为口令）和一个变量 DSHGALLERY_CERT_SHA256（小写十六进制、去冒号）。密钥别名 dshgallery。严禁将原始密钥、口令、Base64 内容或访问令牌写到 Git、聊天、日志或构建产物中。
 
 若发布中断，先检查同名草稿、标签和资产。已有同号或更高版本时脚本会终止，避免覆盖。请核实后再恢复，不要自动删除旧标签。若只重试部分任务时无法找到同一次运行的产物，选择重新运行全部任务。
+
+## 本地验证升级
+
+在 Android SDK 35 和构建工具可用、Python 已安装 PyYAML 的环境，从仓库根目录执行以下命令。测试会生成临时证书，不要分发测试 APK。云端升级工作流在一次性 Android 11 模拟器中另行执行覆盖安装、错误签名拒绝和状态保留检查。
+
+~~~sh
+previous=$(mktemp -d)
+git archive 79b930bcebbe8ebb005e02740e08aaf274bfb661 android | tar -x -C "$previous"
+bash "$previous/android/build.sh" unsigned
+cd android
+bash build.sh unsigned
+BASELINE_APK="$previous/android/build/unsigned.apk" python3 test/upgrade.py
+~~~
