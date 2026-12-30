@@ -96,6 +96,10 @@ public final class Probe extends Instrumentation {
     activity = startActivitySync(launch);
     runOnMainSync(() -> web = find(activity.getWindow().getDecorView()));
     check(web != null, "no WebView");
+    if("cold".equals(stage)){
+      expect("document.querySelectorAll('.lg-cell').length===127","cold offline grid from old index");
+      return;
+    }
     expect(
         "document.querySelector('.welcome') && typeof Phone.send==='function'",
         "launcher, local scripts, native device reply, unpaired welcome");
@@ -248,6 +252,15 @@ public final class Probe extends Instrumentation {
         if(path.equals("/feed")||path.equals("/list")){
           text="{\"items\":[{\"id\":\""+photoId+"\",\"bytes\":"+original.length+
               ",\"mtime\":1700000000}],\"tiles\":{\""+photoId+"\":\""+img+"\"}}";
+          if("before".equals(stage)){
+            org.json.JSONArray rows=new org.json.JSONArray();
+            org.json.JSONObject tiles=new org.json.JSONObject();
+            for(int i=0;i<127;i++){
+              rows.put(new org.json.JSONObject().put("id",coldId(i)).put("mtime",1700000000-i).put("bytes",original.length));
+              if(i>=4)tiles.put(coldId(i),img);
+            }
+            text=new org.json.JSONObject().put("items",rows).put("tiles",tiles).toString();
+          }
         }else if(path.equals("/draw")){
           org.json.JSONObject input=req.getJSONObject("input");
           String op=input.getString("op");
@@ -444,14 +457,7 @@ public final class Probe extends Instrumentation {
     note("PASS system SAF, persisted RW permission, exact image, revoke, no silent fallback");
   }
 
-  private void saveFromUi() throws Exception {
-    runOnMainSync(()->activity.onBackPressed());
-    expect("document.querySelector('.welcome').offsetWidth>0","home");
-    eval("document.querySelector('.welcome button').click()");
-    expect("document.querySelector('input[type=password]')","pairing");
-    capture(false,"pairing");
-    eval("window.goBack()");
-    expect("!document.querySelector('[role=dialog]')","pairing closed");
+  private Object fixture(byte[] ephemeral,File base) throws Exception {
     Bitmap bitmap=Bitmap.createBitmap(60,50,Bitmap.Config.ARGB_8888);
     bitmap.eraseColor(0xff22a88a);
     ByteArrayOutputStream out=new ByteArrayOutputStream();
@@ -462,13 +468,75 @@ public final class Probe extends Instrumentation {
         (obj,method,args)->new Synthetic());
     Constructor<?> ctor=Class.forName("cn.dsh.gallery.Wire").getDeclaredConstructor(byte[].class,transport);
     ctor.setAccessible(true);
-    byte[] ephemeral=new byte[16];new SecureRandom().nextBytes(ephemeral);
+
     wire=ctor.newInstance(ephemeral,fake);
     setField(wire,"address","https://gallery.invalid");
     setField(wire,"checked",System.currentTimeMillis());
     Constructor<?> gallery=Class.forName("cn.dsh.gallery.Gallery").getDeclaredConstructor(wire.getClass(),File.class);
     gallery.setAccessible(true);
-    setField(activity,"gallery",gallery.newInstance(wire,getTargetContext().getCacheDir()));
+    return gallery.newInstance(wire,base);
+  }
+
+  // Seed the previous release with authenticated parts returned by the synthetic PC.
+  // The first two images have no thumbnail; the next two have missing/corrupt data.
+  private static String coldId(int i){return String.format(Locale.ROOT,"%032x",i+1);}
+  private void seedCold(byte[] key) throws Exception {
+    File base=getTargetContext().getNoBackupFilesDir();
+    Object g=fixture(key,new File(base,"images"));
+    java.nio.file.Files.write(new File(base,"expected.png").toPath(),original);
+    Constructor<?> ctor=Class.forName("cn.dsh.gallery.Wire$Call").getDeclaredConstructor();
+    ctor.setAccessible(true);
+    Object req=ctor.newInstance();
+    call(g,"fetch",req,"/feed");
+    Class<?> progress=Class.forName("cn.dsh.gallery.Gallery$Progress");
+    Object sink=Proxy.newProxyInstance(progress.getClassLoader(),new Class<?>[]{progress},(a,b,c)->null);
+    for(int i=0;i<4;i++)call(g,"prepare",req,coldId(i),sink);
+    check(parts==4,"synthetic computer downloads");
+    check(((File)call(g,"file",coldId(2)+"/0")).delete(),"inject missing part");
+    File corrupt=(File)call(g,"file",coldId(3)+"/0");
+    byte[] data=java.nio.file.Files.readAllBytes(corrupt.toPath());
+    data[32]^=1;
+    java.nio.file.Files.write(corrupt.toPath(),data);
+    check(!((File)call(g,"file",coldId(0)+".jpg")).exists(),"unexpected tile");
+    note("PASS old app downloaded encrypted originals; 123 ordinary tiles, missing and corrupt parts");
+  }
+
+  private void cold() throws Exception {
+    File base=getTargetContext().getNoBackupFilesDir();
+    original=java.nio.file.Files.readAllBytes(new File(base,"expected.png").toPath());
+    expect("Array.from(document.querySelectorAll('.lg-cell')).slice(0,2).every(b=>b.querySelector('img')?.naturalWidth>0 && b.innerText.includes('✓'))","offline originals rendered with no matching tile");
+    expect("document.querySelector('.filters button:last-child').innerText.includes('2')","missing part and corrupted ciphertext excluded");
+    eval("document.querySelector('.filters button:last-child').click()");
+    expect("document.querySelectorAll('.lg-cell').length===2","offline-only filter");
+    eval("document.querySelector('.lg-cell').click()");
+    expect("document.querySelector('.lg-stage img')?.alt.includes('原图')","first cached original");
+    eval("document.querySelector('button[aria-label=下一张]').click()");
+    expect("document.querySelector('.lg-idx')?.innerText.includes('2 / 2') && document.querySelector('.lg-stage img')?.alt.includes('原图')","offline next");
+    eval("document.querySelector('button[aria-label=放大]').click()");
+    expect("document.querySelector('button[aria-label=适应屏幕]')","offline zoom");
+    eval("document.querySelector('button[aria-label=保存原图]').click()");
+    expect("document.querySelector('.lg-view').innerText.includes('已保存至')","offline export");
+    verifyFiles("Gallery-"+coldId(1),1);
+    Field f=activity.getClass().getDeclaredField("gallery");f.setAccessible(true);
+    Object g=f.get(activity);
+    File tile=(File)call(g,"file",coldId(0)+".jpg");
+    byte[] raw=java.nio.file.Files.readAllBytes(tile.toPath());
+    check(raw.length<=65564 && android.graphics.BitmapFactory.decodeByteArray(raw,0,raw.length)==null,"encrypted at rest");
+    byte[] clear=(byte[])call(g,"load",coldId(0)+".jpg");
+    check(clear.length<=65536 && android.graphics.BitmapFactory.decodeByteArray(clear,0,clear.length)!=null,"local tile bytes");
+    note("PASS cold cache after upgrade, encrypted local tile, offline zoom, navigation, original bytes");
+  }
+
+  private void saveFromUi() throws Exception {
+    runOnMainSync(()->activity.onBackPressed());
+    expect("document.querySelector('.welcome').offsetWidth>0","home");
+    eval("document.querySelector('.welcome button').click()");
+    expect("document.querySelector('input[type=password]')","pairing");
+    capture(false,"pairing");
+    eval("window.goBack()");
+    expect("!document.querySelector('[role=dialog]')","pairing closed");
+    byte[] ephemeral=new byte[16];new SecureRandom().nextBytes(ephemeral);
+    setField(activity,"gallery",fixture(ephemeral,getTargetContext().getCacheDir()));
     eval("window.dispatchEvent(new Event('focus'))");
     expect("document.querySelector('.lg-cell')","synthetic encrypted feed");
     capture(false,"paired gallery");
@@ -601,6 +669,14 @@ public final class Probe extends Instrumentation {
       check(
           !new File(getTargetContext().getNoBackupFilesDir(), "pair").exists(),
           "must start unpaired");
+      if("cold".equals(stage)){
+        File base=getTargetContext().getNoBackupFilesDir(),pair=new File(base,"pair");
+        java.nio.file.Files.copy(new File(base,"synthetic-upgrade").toPath(),pair.toPath());
+        try{open();cold();}finally{check(pair.delete(),"clear synthetic pairing");}
+        result.putString("stream","\\nPASS upgrade cold\\n");
+        finish(Activity.RESULT_OK,result);
+        return;
+      }
       note("Opening real launcher");
       open();
       if (stage != null) {
@@ -636,6 +712,7 @@ public final class Probe extends Instrumentation {
           }
           eval("localStorage.setItem('upgrade-test','stored')");
           expect("localStorage.getItem('upgrade-test')==='stored'", "saved synthetic preference");
+          seedCold(synthetic);
           Thread.sleep(1800);
         } else {
           check(stage.equals("after"), "unknown stage");

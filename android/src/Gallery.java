@@ -18,6 +18,8 @@ final class Gallery {
   private final Map<String, Long> sizes = new HashMap<>();
   private final Map<String, Double> timestamps = new HashMap<>();
   private final Set<String> saved = new HashSet<>();
+  private final Set<String> verified = new HashSet<>();
+  private final Object localTiles=new Object();
   private final LinkedHashSet<String> tiles = new LinkedHashSet<>();
   private final ConcurrentMap<String, Object> locks = new ConcurrentHashMap<>();
   // Short-lived, per-pairing memory only. The job file can change without a new image.
@@ -107,6 +109,7 @@ final class Gallery {
   private void forget(String id) {
     metadata.remove(id);
     saved.remove(id);
+    verified.remove(id);
     tiles.remove(id);
     locks.remove(id);
     remove(file(id));
@@ -136,7 +139,25 @@ final class Gallery {
     items = rows;
     sizes.clear();
     sizes.putAll(next);
-    for (String id : next.keySet()) if (file(id + "/done").isFile()) saved.add(id);
+    // Never trust a marker merely because its path exists. A cold index is only a
+    // directory: check the encrypted marker and part lengths, then authenticate the
+    // bytes lazily on first use instead of decrypting the entire library at launch.
+    for (String id : next.keySet()) {
+      if(saved.contains(id) || !file(id+"/done").isFile())continue;
+      try {
+        long size=next.get(id);
+        String[] marker=new String(load(id+"/done"),UTF_8).split("\n",-1);
+        if(size<=0 || marker.length!=2 || !marker[0].equals(Long.toString(size)))continue;
+        int overhead=28+imageType(marker[1]).length()+1;
+        long remaining=size;
+        for(int i=0;remaining>0;i++){
+          long chunk=Math.min(remaining,PART);
+          if(file(id+"/"+i).length()!=chunk+overhead)break;
+          remaining-=chunk;
+        }
+        if(remaining==0)saved.add(id);
+      } catch(Exception ignored) { /* keep resumable parts for repair */ }
+    }
   }
 
   private void persist() {
@@ -169,6 +190,7 @@ final class Gallery {
         .put("items", new JSONArray(items.toString()))
         .put("ready", new JSONArray(tiles))
         .put("saved", new JSONArray(saved))
+        .put("verified",new JSONArray(verified))
         .put("storageError", storageError);
   }
 
@@ -327,6 +349,7 @@ final class Gallery {
           throw new InterruptedIOException();
         store(id + "/done", (size + "\n" + writer.mime).getBytes(UTF_8));
         saved.add(id);
+        verified.add(id);
         storageError = false;
       }
       progress.report(100);
@@ -346,6 +369,7 @@ final class Gallery {
   synchronized void invalidate(String id) {
     if (closed) return;
     saved.remove(id);
+    verified.remove(id);
     file(id + "/done").delete();
   }
 
@@ -399,6 +423,49 @@ final class Gallery {
     }
   }
 
+  interface Thumbnailer { byte[] decode(Gallery owner,String id) throws Exception; }
+
+  synchronized boolean local(String id) { return !closed && saved.contains(id); }
+
+  // Every grid request for a saved item stays local. The network sync lock
+  // may be held while the PC is offline, so never wait on it here.
+  Image thumbnail(Call call,String id,Thumbnailer encoder) throws Exception {
+    if(!local(id))return image(call,"t",id);
+    synchronized(localTiles){
+      call.check();
+      Double stamp;
+      boolean check,hasTile;
+      synchronized(this){
+        if(!local(id))throw new IOException();
+        stamp=timestamps.get(id);
+        check=!verified.contains(id);
+        hasTile=tiles.contains(id);
+      }
+      byte[] tile=null;
+      if(hasTile)try{tile=load(id+".jpg");}catch(Exception ignored){ }
+      if(check){
+        try(InputStream in=original(id).stream){
+          byte[] scratch=new byte[32768];
+          while(in.read(scratch)!=-1)call.check();
+        }
+      }
+      boolean generated=tile==null;
+      if(generated)tile=encoder.decode(this,id);
+      call.check();
+      if(tile==null||tile.length==0||tile.length>65536)throw new IOException();
+      synchronized(this){
+        if(!local(id)||stamp!=timestamps.get(id))throw new InterruptedIOException();
+        verified.add(id);
+        if(generated)try{
+          store(id+".jpg",tile);
+          tiles.add(id);
+          persist();
+        }catch(StorageFailure ignored){ /* still serve the in-memory tile */ }
+      }
+      return new Image("image/jpeg",new ByteArrayInputStream(tile));
+    }
+  }
+
   Image image(Call call, String kind, String id) throws Exception {
     if (kind.equals("i")) return original(id);
     synchronized (this) {
@@ -410,7 +477,10 @@ final class Gallery {
           tiles.remove(id);
         }
       }
-      if (saved.contains(id)) return original(id);
+      if (saved.contains(id)) {
+        if(kind.equals("t"))throw new IOException();
+        return original(id);
+      }
     }
     Reply r = wire.request(call, "/" + kind + "/" + id, null);
     if (kind.equals("t") && r.data.length <= 65536)

@@ -1679,3 +1679,5 @@ nav [aria-current] .power {stroke-dasharray:11}
 .studio .result p:last-child{font-size:.9rem;color:var(--muted);line-height:1.55}
 .studio .studio-grid>div{min-width:0}
 .studio .studio-grid .note{scroll-margin-top:14px}
+
+.lg-root .lg-cell .tile-hint {position:absolute;top:40%;left:5%;width:90%;text-align:center;font-size:.8125rem;color:var(--muted);white-space:normal}

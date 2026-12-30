@@ -95,6 +95,9 @@ def emulator(d,first,second,other,probe):
     assert "INSTALL_FAILED_UPDATE_INCOMPATIBLE" in adb("install","-r",other,reject=True)
     assert "Success" in adb("install","-r",second)
     assert "versionCode="+str(code)+" " in adb("shell","dumpsys","package",identity)
+    adb("shell","am","force-stop",identity)
+    exercise("cold")
+    adb("shell","am","force-stop",identity)
     exercise("after")
     print("PASS actual in-place upgrade, rejected mismatched signer, retained Keystore and WebView state")
 

@@ -205,7 +205,7 @@ function UpdateSheet({version, initial, close, closing}) {
   const newer=result && result.state==="new";
   const [expanded,expand]=useState("");
   const logs=[
-    ["v0.5.3","长提示词与分片续传","配套电脑扩展支持 1 MiB 任务、负面提示词和节点进度。修复生图原图保存，仅看图详情限制截屏和录屏。修复触控跳转残影。"],
+    ["v0.5.3","长提示词与分片续传","修复断网重启后部分已缓存原图白屏。电脑插件支持 1 MiB 任务、负面提示词和节点进度。修复生图原图保存，仅看图详情限制截屏和录屏。修复触控跳转残影。"],
     ["v0.5.2","新版图标、可拖动参数面板与工作流发现","改善主题与点击反馈。支持完整编辑和复制长提示词，自动读取电脑已授权的工作流。"],
     ["v0.5.1","独立图库与生图","支持加密配对、离线原图、预览与参数并行加载、导出目录和更新检测。"]
   ];
@@ -946,6 +946,20 @@ function Panel() {
   const offline = useRef(false);
   const failedTiles = useRef(new Set());
   const [saved, setSaved] = useState(new Set());
+  const [checked,setChecked]=useState(new Set());
+  const [unavailable,setUnavailable]=useState(false);
+  function offlineIndex(data){
+    setSaved(new Set(data.saved));
+    setChecked(new Set(data.verified||data.saved));
+  }
+  function lostTile(id){
+    request("/recent").then(info=>{
+      if(info.saved && !info.saved.includes(id)) {
+        setSaved(old=>{const next=new Set(old);next.delete(id);return next});
+        setChecked(old=>{const next=new Set(old);next.delete(id);return next});
+      }
+    }).catch(()=>{});
+  }
   const items = React.useMemo(() => (only ? all.filter((x) => saved.has(x.id)) : all), [all, only, saved]);
   const activeIndex = items.findIndex((item) => item.id === active);
   const entering=useRef(null);
@@ -1029,7 +1043,7 @@ function Panel() {
     active &&
     ((preview && preview.id) === active
       ? preview.src
-      : !(device && device.batch) || ready.has(active)
+      : !(device && device.batch) || ready.has(active) || saved.has(active)
         ? API + "/t/" + active + ".jpg"
         : "");
   function toggleZoom() {
@@ -1075,7 +1089,7 @@ function Panel() {
     let last = null;
     function accept(data) {
       if (data.saved) {
-        setSaved(new Set(data.saved));
+        offlineIndex(data);
         setStorageError(data.storageError);
       }
       if (data.ready && data.ready.some((id) => !batchReady.current.has(id))) remember(data.ready);
@@ -1119,6 +1133,7 @@ function Panel() {
           const data = await request(info.batch && !last && !failures ? "/feed" : "/list");
           if (!alive) return;
           first = false;
+          setUnavailable(false);
           accept(data);
           if (failures || offline.current) {
             for (const img of failedTiles.current) if (img.isConnected) img.src = img.src;
@@ -1139,6 +1154,7 @@ function Panel() {
       } catch {
         if (alive) {
           failures++;
+          setUnavailable(true);
           if (!last || failures >= 2) setError(last && last.length ? "离线 · 正在重连" : "正在重连");
         }
       } finally {
@@ -1181,7 +1197,7 @@ function Panel() {
       const ids = [];
       for (const tile of el.querySelectorAll("[data-photo]")) {
         const id = tile.dataset.photo;
-        if (batchReady.current.has(id)) continue;
+        if (saved.has(id) || batchReady.current.has(id)) continue;
         const pos = tile.getBoundingClientRect();
         if (pos.bottom >= area.top && pos.top < area.bottom + 60) ids.push(id);
         if (ids.length === 6) break;
@@ -1195,7 +1211,7 @@ function Panel() {
           timer = setTimeout(run, 40);
         }
       } catch {
-        if (!signal.aborted) offline.current = true;
+        if (!signal.aborted) {offline.current = true;setUnavailable(true);}
       } finally {
         loading = false;
       }
@@ -1215,7 +1231,7 @@ function Panel() {
       window.removeEventListener("resize", schedule);
       document.removeEventListener("visibilitychange", schedule);
     };
-  }, [tab, active, items, compact, retry, device && device.batch]);
+  }, [tab, active, items, compact, retry, device && device.batch,saved]);
   useEffect(() => {
     if (!active || job) return;
     const controller = new AbortController();
@@ -1268,11 +1284,15 @@ function Panel() {
       }
       discard(id, task);
       // 后台失败不打断当前图。滑到该图时重新请求。
-      if (openId.current === id) setImageState("error");
+      if (openId.current === id) {setImageState("error");if(saved.has(id))lostTile(id);}
       else fillNeighbors();
     }
     original.onerror = fail;
     original.onload = () => {
+      if(device && device.batch){
+        setSaved(old=>old.has(id)?old:new Set([...old,id]));
+        setChecked(old=>old.has(id)?old:new Set([...old,id]));
+      }
       task.ready = {
         id,
         src: original.src,
@@ -1461,7 +1481,7 @@ function Panel() {
     if (!id && device && device.batch) {
       request("/recent")
         .then((data) => {
-          setSaved(new Set(data.saved));
+          offlineIndex(data);
           setStorageError(data.storageError);
         })
         .catch(() => setStorageError(true));
@@ -1727,7 +1747,7 @@ function Panel() {
                       { className: grid },
                       rows.map((item) => {
                         const time = new Date(item.mtime * 1000).toTimeString().slice(0, 5);
-                        const canLoad = !(device && device.batch) || ready.has(item.id);
+                        const canLoad = !(device && device.batch) || ready.has(item.id) || saved.has(item.id);
                         return h(
                           "button",
                           {
@@ -1735,8 +1755,9 @@ function Panel() {
                             key: item.id,
                             "data-photo": item.id,
                             onClick: (e) => enterPhoto(e.currentTarget,item.id),
-                            "aria-label": label + " " + time + " 查看大图" + (saved.has(item.id) ? "，已离线" : ""),
+                            "aria-label": label + " " + time + " 查看大图" + (checked.has(item.id) ? "，已离线" : ""),
                           },
+                          !canLoad && h("span",{className:"tile-hint"},unavailable?"未缓存 · 等待重连":"正在获取预览"),
                           canLoad &&
                             h("img", {
                               src: API + "/t/" + item.id + ".jpg",
@@ -1744,17 +1765,23 @@ function Panel() {
                               loading: "lazy",
                               decoding: "async",
                               fetchpriority: "low",
+                              onLoad: e=>{
+                                e.currentTarget.alt="";
+                                if(saved.has(item.id)&&!checked.has(item.id))
+                                  setChecked(old=>new Set([...old,item.id]));
+                              },
                               onError: (e) => {
                                 offline.current = true;
                                 failedTiles.current.add(e.target);
-                                e.target.alt = "等待重连";
+                                e.target.alt = saved.has(item.id)?"预览不可用 · 点按重试":"等待重连";
+                                if(saved.has(item.id))lostTile(item.id);
                               },
                             }),
                           h(
                             "span",
                             { className: "t" },
                             time,
-                            saved.has(item.id) &&
+                            checked.has(item.id) &&
                               h(
                                 "span",
                                 {

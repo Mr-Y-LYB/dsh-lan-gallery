@@ -1,6 +1,6 @@
 {
   "name": "dsh-lan-gallery",
-  "version": "0.5.1",
+  "version": "0.5.3",
   "description": "在 DSH Go 原生界面看电脑图库、保存原图，或通过面板和会话调用电脑上的 ComfyUI。",
   "type": "module",
   "main": "lib/index.js",

@@ -26,6 +26,7 @@ public final class MainActivity extends Activity {
   static final String ORIGIN = "https://gallery.invalid", ALIAS = "gallery.pair.v1";
   static final String API = "/api/lan-gallery/";
   private WebView view;
+  private final ExecutorService cached = Executors.newFixedThreadPool(2);
   private final ExecutorService details = Executors.newFixedThreadPool(2);
   private final ExecutorService cancels = Executors.newSingleThreadExecutor();
   private final ExecutorService pool = Executors.newFixedThreadPool(6);
@@ -235,7 +236,11 @@ public final class MainActivity extends Activity {
         } else if (!req.isForMainFrame() && path.matches(API + "[itv]/" + ID + "(\\.jpg)?")) {
           images.add(call);
           String[] pieces = path.substring(API.length()).split("/");
-          Gallery.Image image = gallery.image(call, pieces[0], pieces[1].substring(0, 32));
+          Gallery source=gallery;
+          String id=pieces[1].substring(0,32);
+          Gallery.Image image=pieces[0].equals("t")
+              ? source.thumbnail(call,id,MainActivity::thumbnail)
+              : source.image(call,pieces[0],id);
           mime = image.mime;
           stream = image.stream;
         } else throw new IOException();
@@ -255,6 +260,34 @@ public final class MainActivity extends Activity {
       } finally {
         images.remove(call);
       }
+    }
+  }
+
+  // Decode from authenticated streams only. Two passes avoid a plaintext temp file.
+  private static byte[] thumbnail(Gallery owner,String id) throws Exception {
+    android.graphics.BitmapFactory.Options opt=new android.graphics.BitmapFactory.Options();
+    opt.inJustDecodeBounds=true;
+    try(InputStream in=owner.original(id).stream){
+      android.graphics.BitmapFactory.decodeStream(in,null,opt);
+    }
+    if(opt.outWidth<=0 || opt.outHeight<=0 || Math.max(opt.outWidth,opt.outHeight)>65536 ||
+        (long)opt.outWidth*opt.outHeight>134217728L)throw new IOException("图片尺寸超过本机缩略图上限");
+    opt.inJustDecodeBounds=false;
+    opt.inSampleSize=1;
+    while(Math.max(opt.outWidth,opt.outHeight)>384*opt.inSampleSize)opt.inSampleSize*=2;
+    opt.inPreferredConfig=android.graphics.Bitmap.Config.RGB_565;
+    try(InputStream in=owner.original(id).stream){
+      android.graphics.Bitmap bitmap=android.graphics.BitmapFactory.decodeStream(in,null,opt);
+      if(bitmap==null)throw new IOException();
+      try{
+        ByteArrayOutputStream out=new ByteArrayOutputStream();
+        for(int quality:new int[]{82,58,34,16}){
+          out.reset();
+          if(bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG,quality,out)
+              && out.size()<=65536)return out.toByteArray();
+        }
+        throw new IOException();
+      }finally{bitmap.recycle();}
     }
   }
 
@@ -352,7 +385,9 @@ public final class MainActivity extends Activity {
       }
       if (path.startsWith("/save/") || path.equals("/original")) call.target=exports.acquire();
       try {
-        ExecutorService queue=path.startsWith("/j/") || path.startsWith("/preview/") ? details : pool;
+        boolean local=path.equals("/recent") || path.startsWith("/save/") ||
+            (path.startsWith("/part/") && call.session!=null && call.session.local(path.substring(6)));
+        ExecutorService queue=local?cached:path.startsWith("/j/") || path.startsWith("/preview/") ? details : pool;
         queue.execute(
             () -> {
               try {
@@ -768,6 +803,7 @@ public final class MainActivity extends Activity {
     if (gallery != null) gallery.close(false);
     // Queued work must run its cancellation checks and release its snapshot.
     pool.shutdown();
+    cached.shutdown();
     details.shutdown();
     cancels.shutdown();
     if (view != null) {
