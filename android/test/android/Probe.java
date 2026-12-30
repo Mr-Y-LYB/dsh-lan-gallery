@@ -304,38 +304,67 @@ public final class Probe extends Instrumentation {
   }
 
   private boolean clickSystem(String label) throws Exception {
-    for(int n=0;n<24;n++){
+    for(int n=0;n<30;n++){
       Thread.sleep(250);
       AccessibilityNodeInfo root=getUiAutomation().getRootInActiveWindow();
       if(root==null || !String.valueOf(root.getPackageName()).endsWith(".documentsui"))continue;
-      for(AccessibilityNodeInfo button:root.findAccessibilityNodeInfosByText(label)){
-        if(!label.equalsIgnoreCase(String.valueOf(button.getText())))continue;
+      // AOSP uses upper case in some releases. Match the exact button, including styled text.
+      Deque<AccessibilityNodeInfo> pending=new ArrayDeque<>();
+      pending.add(root);
+      while(!pending.isEmpty()){
+        AccessibilityNodeInfo button=pending.remove();
+        for(int i=0;i<button.getChildCount();i++){
+          AccessibilityNodeInfo child=button.getChild(i);
+          if(child!=null)pending.add(child);
+        }
+        if(!label.equalsIgnoreCase(String.valueOf(button.getText()).trim()))continue;
         while(button!=null&&!button.isClickable())button=button.getParent();
-        if(button!=null&&button.isEnabled()&&button.performAction(AccessibilityNodeInfo.ACTION_CLICK))return true;
+        if(button!=null&&button.isEnabled()&&button.performAction(AccessibilityNodeInfo.ACTION_CLICK)){
+          note("PASS DocumentsUI "+label);
+          return true;
+        }
       }
     }
     return false;
   }
 
-  // Empty CI emulator only. Use DocumentsUI's normal folder grant, never shell grants.
+  // Only the ephemeral Actions device creates this folder. Suggest it with the official
+  // picker extra so the test does not depend on the OEM's initial location or folder sorting.
   private void customFolder() throws Exception {
-    eval("window.picked=null;request('/storage/choose').then(v=>window.picked=v).catch(()=>window.picked={})");
-    if(!clickSystem("Pictures") || !clickSystem("Use this folder") || !clickSystem("Allow")){
-      note("SKIP system picker layout unsupported, no custom-folder assertion");
-      getUiAutomation().performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK);
-      Thread.sleep(500);
-      AccessibilityNodeInfo root=getUiAutomation().getRootInActiveWindow();
-      if(root!=null&&String.valueOf(root.getPackageName()).endsWith(".documentsui"))
-        getUiAutomation().performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK);
-      return;
-    }
-    expect("window.picked && picked.custom && !picked.warning","system SAF grant");
     ContentResolver resolver=getTargetContext().getContentResolver();
+    ContentValues row=new ContentValues();
+    row.put("_display_name","sample.png");
+    row.put("mime_type","image/png");
+    row.put("relative_path","Pictures/DSHProbe");
+    Uri sample=resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,row);
+    try(OutputStream stream=resolver.openOutputStream(sample)){stream.write(original);}
+    ActivityMonitor monitor=new ActivityMonitor(){
+      @Override public ActivityResult onStartActivity(Intent intent){
+        if(Intent.ACTION_OPEN_DOCUMENT_TREE.equals(intent.getAction()))
+          intent.putExtra(DocumentsContract.EXTRA_INITIAL_URI,DocumentsContract.buildDocumentUri(
+              "com.android.externalstorage.documents","primary:Pictures/DSHProbe"));
+        return null;
+      }
+    };
+    addMonitor(monitor);
+    try{
+      eval("window.picked=null;request('/storage/choose').then(v=>window.picked=v).catch(()=>window.picked={})");
+      Thread.sleep(1100);
+      AccessibilityNodeInfo root=getUiAutomation().getRootInActiveWindow();
+      if(root==null || root.findAccessibilityNodeInfosByText("DSHProbe").isEmpty())
+        check(clickSystem("Pictures") && clickSystem("DSHProbe"),"open synthetic folder");
+      check(clickSystem("Use this folder"),"system folder action");
+      check(clickSystem("Allow"),"system folder confirmation");
+      expect("window.picked && picked.custom && !picked.warning && picked.label==='DSHProbe'","system SAF grant");
+    }finally{
+      removeMonitor(monitor);
+      resolver.delete(sample,null,null);
+    }
     UriPermission perm=resolver.getPersistedUriPermissions().get(0);
     check(perm.isReadPermission()&&perm.isWritePermission(),"persisted RW grant");
     Uri tree=perm.getUri();
     eval("document.querySelector('.result button').click()");
-    expect("document.querySelector('.note')?.innerText.includes('已保存至 Pictures')","result saved to SAF");
+    expect("document.querySelector('.note')?.innerText.includes('已保存至 DSHProbe')","result saved to SAF");
     Uri children=DocumentsContract.buildChildDocumentsUriUsingTree(tree,DocumentsContract.getTreeDocumentId(tree));
     boolean found=false;
     try(Cursor c=resolver.query(children,new String[]{"document_id","_display_name"},null,null,null)){
