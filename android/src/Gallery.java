@@ -1,0 +1,426 @@
+package cn.dsh.gallery;
+
+import static cn.dsh.gallery.Wire.*;
+import static java.nio.charset.StandardCharsets.UTF_8;
+
+import java.io.*;
+import java.nio.file.*;
+import java.security.GeneralSecurityException;
+import java.util.*;
+import java.util.concurrent.*;
+import org.json.*;
+
+/** One pairing, one cache namespace. Files always contain authenticated ciphertext. */
+final class Gallery {
+  final Wire wire;
+  final File root;
+  private JSONArray items = new JSONArray();
+  private final Map<String, Long> sizes = new HashMap<>();
+  private final Map<String, Double> timestamps = new HashMap<>();
+  private final Set<String> saved = new HashSet<>();
+  private final LinkedHashSet<String> tiles = new LinkedHashSet<>();
+  private final ConcurrentMap<String, Object> locks = new ConcurrentHashMap<>();
+  // Short-lived, per-pairing memory only. The job file can change without a new image.
+  private static final class Metadata {
+    final String text;
+    final long expires;
+    Metadata(String text) {
+      this.text=text;
+      expires=System.nanoTime()+TimeUnit.MINUTES.toNanos(5);
+    }
+  }
+  private final Map<String,Metadata> metadata=new LinkedHashMap<>(32,0.75f,true);
+  private final Object[] jobGuards={new Object(),new Object(),new Object(),new Object()};
+  private boolean closed, storageError;
+  private String lastIndex = "";
+  private final Object syncLock = new Object();
+
+  Gallery(Wire wire, File base) throws Exception {
+    this.wire = wire;
+    root = new File(base, hex(wire.derive("offline")));
+    if (file("index").exists())
+      try {
+        JSONObject value = new JSONObject(new String(load("index"), UTF_8));
+        replace(value.getJSONArray("items"));
+        JSONArray ids = value.getJSONArray("tiles");
+        for (int i = 0; i < ids.length(); i++) {
+          String id = ids.getString(i);
+          if (sizes.containsKey(id) && file(id + ".jpg").exists()) tiles.add(id);
+        }
+      } catch (Exception e) {
+        storageError = true;
+      }
+  }
+
+  File file(String name) {
+    return new File(root, name);
+  }
+
+  static void remove(File f) {
+    File[] children = f.listFiles();
+    if (children != null) for (File c : children) remove(c);
+    f.delete();
+  }
+
+  synchronized void close(boolean erase) {
+    closed = true;
+    metadata.clear();
+    if (erase) remove(root);
+  }
+
+  static void atomic(File f, byte[] data) throws IOException {
+    File parent = f.getParentFile();
+    if (!parent.isDirectory() && !parent.mkdirs() && !parent.isDirectory()) throw new IOException();
+    File tmp = new File(parent, f.getName() + ".tmp");
+    Files.write(tmp.toPath(), data);
+    Files.move(
+        tmp.toPath(),
+        f.toPath(),
+        StandardCopyOption.ATOMIC_MOVE,
+        StandardCopyOption.REPLACE_EXISTING);
+  }
+
+  static class StorageFailure extends Exception {
+    StorageFailure(IOException cause) {
+      super(cause);
+    }
+  }
+
+  private synchronized void store(String name, byte[] data) throws Exception {
+    if (closed) throw new InterruptedIOException();
+    try {
+      atomic(file(name), wire.crypt("android/" + name, data, true));
+    } catch (IOException e) {
+      storageError = true;
+      throw new StorageFailure(e);
+    }
+  }
+
+  private byte[] load(String name) throws Exception {
+    // Bound corrupted cache files before allocating. Originals are always read a part at a time.
+    int limit = name.equals("index") ? 16 << 20 : name.endsWith(".jpg") ? 65536 + 28 : PART + 128;
+    try (InputStream in = new FileInputStream(file(name))) {
+      return wire.crypt("android/" + name, read(in, limit), false);
+    }
+  }
+
+  private void forget(String id) {
+    metadata.remove(id);
+    saved.remove(id);
+    tiles.remove(id);
+    locks.remove(id);
+    remove(file(id));
+    file(id + ".jpg").delete();
+  }
+
+  private void replace(JSONArray rows) throws Exception {
+    Map<String, Long> next = new HashMap<>();
+    Map<String, Double> times = new HashMap<>();
+    for (int i = 0; i < rows.length(); i++) {
+      JSONObject r = rows.getJSONObject(i);
+      String id = r.getString("id");
+      long size = r.getLong("bytes");
+      if (!id.matches(ID) || size < 0 || size > 1000000L * PART) throw new IOException();
+      if (next.put(id, size) != null) throw new IOException();
+      times.put(id, r.optDouble("mtime", 0));
+    }
+    for (String id : sizes.keySet())
+      if (!sizes.get(id).equals(next.get(id)) || !Objects.equals(timestamps.get(id), times.get(id)))
+        forget(id);
+    // Preserve the identity token for unchanged rows while metadata is in flight.
+    for (String id:next.keySet())
+      if (Objects.equals(sizes.get(id),next.get(id)) && Objects.equals(timestamps.get(id),times.get(id)))
+        times.put(id,timestamps.get(id));
+    timestamps.clear();
+    timestamps.putAll(times);
+    items = rows;
+    sizes.clear();
+    sizes.putAll(next);
+    for (String id : next.keySet()) if (file(id + "/done").isFile()) saved.add(id);
+  }
+
+  private void persist() {
+    try {
+      int excess = tiles.size() - 120;
+      for (String id : saved) if (tiles.contains(id)) excess--;
+      Iterator<String> it = tiles.iterator();
+      while (excess > 0 && it.hasNext()) {
+        String id = it.next();
+        if (!saved.contains(id)) {
+          it.remove();
+          file(id + ".jpg").delete();
+          excess--;
+        }
+      }
+      String index =
+          new JSONObject().put("items", items).put("tiles", new JSONArray(tiles)).toString();
+      if (!index.equals(lastIndex)) {
+        store("index", index.getBytes(UTF_8));
+        lastIndex = index;
+        storageError = false;
+      }
+    } catch (Exception e) {
+      storageError = true;
+    }
+  }
+
+  synchronized JSONObject snapshot() throws Exception {
+    return new JSONObject()
+        .put("items", new JSONArray(items.toString()))
+        .put("ready", new JSONArray(tiles))
+        .put("saved", new JSONArray(saved))
+        .put("storageError", storageError);
+  }
+
+  private JSONObject job(Call call,String id) throws Exception {
+    synchronized(jobGuards[id.hashCode() & 3]) {
+      call.check();
+      Double stamp;
+      synchronized(this) {
+        stamp=timestamps.get(id);
+        if (closed || stamp==null) throw new InterruptedIOException();
+        Metadata hit=metadata.get(id);
+        if (hit!=null && System.nanoTime()-hit.expires<0) return new JSONObject(hit.text);
+      }
+      JSONObject data=wire.request(call,"/j/"+id,null).json();
+      synchronized(this) {
+        call.check();
+        if (closed || stamp!=timestamps.get(id)) throw new InterruptedIOException();
+        String text=data.toString();
+        if (data.length()>0 && text.length()<=65536) {
+          metadata.put(id,new Metadata(text));
+          if (metadata.size()>24) metadata.remove(metadata.keySet().iterator().next());
+        }
+      }
+      return data;
+    }
+  }
+
+  JSONObject fetch(Call call, String path) throws Exception {
+    if (path.equals("/recent")) return snapshot();
+    if (path.startsWith("/j/")) return job(call,path.substring(3));
+    synchronized (syncLock) {
+      JSONObject data = wire.request(call, path, null).json();
+      synchronized (this) {
+        call.check();
+        if (closed) throw new InterruptedIOException();
+        if (path.startsWith("/d/")) {
+          String id = path.substring(3);
+          if (!data.optBoolean("ok")) throw new IOException();
+          for (int i = items.length() - 1; i >= 0; i--)
+            if (items.getJSONObject(i).getString("id").equals(id)) items.remove(i);
+          sizes.remove(id);
+          timestamps.remove(id);
+          forget(id);
+          persist();
+          return data;
+        }
+        if (data.has("items")) replace(data.getJSONArray("items"));
+        JSONObject images = data.optJSONObject("tiles");
+        if (images != null)
+          for (Iterator<String> it = images.keys(); it.hasNext(); ) {
+            String id = it.next();
+            if (!sizes.containsKey(id)) continue;
+            store(id + ".jpg", Base64.getDecoder().decode(images.getString(id)));
+            tiles.remove(id);
+            tiles.add(id);
+          }
+        persist();
+        if (path.startsWith("/tiles/"))
+          return new JSONObject().put("ready", images == null ? new JSONArray() : images.names());
+        return snapshot();
+      }
+    }
+  }
+
+  static String imageType(String t) throws IOException {
+    if (!t.matches("image/(jpeg|png|webp)")) throw new IOException("不支持的图片格式");
+    return t;
+  }
+
+  interface Progress {
+    void report(int percent);
+  }
+
+  void prepare(Call call, String id, Progress progress) throws Exception {
+    Object lock = locks.computeIfAbsent(id, k -> new Object());
+    synchronized (lock) {
+      call.check();
+      long size;
+      synchronized (this) {
+        if (closed || !sizes.containsKey(id)) throw new IOException();
+        size = sizes.get(id);
+        if (saved.contains(id) && file(id + "/done").isFile()) {
+          progress.report(100);
+          return;
+        }
+      }
+      if (size == 0) throw new IOException();
+      final int total = (int) ((size + PART - 1) / PART);
+      class Writer implements Sink {
+        int index;
+        String mime;
+
+        void acceptBlock(byte[] packet) throws Exception {
+          int end = split(packet);
+          String t = imageType(new String(packet, 0, end, UTF_8));
+          if ((mime != null && !mime.equals(t))
+              || packet.length - end - 1 != Math.min(PART, size - (long) index * PART))
+            throw new GeneralSecurityException("图片分片不完整");
+          mime = t;
+        }
+
+        public void accept(Reply part) throws Exception {
+          call.check();
+          ByteArrayOutputStream packet = new ByteArrayOutputStream();
+          packet.write((imageType(part.type) + "\n").getBytes(UTF_8));
+          packet.write(part.data);
+          byte[] data = packet.toByteArray();
+          acceptBlock(data);
+          synchronized (Gallery.this) {
+            if (closed || locks.get(id) != lock || !Objects.equals(sizes.get(id), size))
+              throw new InterruptedIOException();
+            store(id + "/" + index, data);
+          }
+          index++;
+          if (index < total) progress.report(Math.max(1, (int) (100L * index * PART / size)));
+        }
+      }
+      Writer writer = new Writer();
+      while (writer.index < total && file(id + "/" + writer.index).exists()) {
+        call.check();
+        try {
+          writer.acceptBlock(load(id + "/" + writer.index));
+          writer.index++;
+        } catch (Exception e) {
+          break;
+        }
+      }
+      int retries = 0, limit = writer.index > 0 ? 1 : size > 4 * 1024 * 1024 ? 4 : 32;
+      while (writer.index < total) {
+        call.check();
+        int from = writer.index;
+        long start = System.nanoTime();
+        try {
+          wire.send(
+              call,
+              "/part/" + id + "/" + from,
+              null,
+              Math.min(limit, total - from),
+              writer,
+              retries < 3);
+          retries = 0;
+          long ms = (System.nanoTime() - start) / 1000000;
+          if (ms < 2500) limit = 32;
+          else if (ms < 5000) limit = Math.min(32, 2 * limit);
+          else if (ms > 10000) limit = Math.max(1, limit / 2);
+        } catch (IOException e) {
+          call.check();
+          if (writer.index > from) retries = 0;
+          if (retries++ >= 3) throw e;
+          limit = Math.max(1, Math.min(4, writer.index - from));
+        }
+      }
+      call.check();
+      synchronized (this) {
+        if (closed || locks.get(id) != lock || !Objects.equals(sizes.get(id), size))
+          throw new InterruptedIOException();
+        store(id + "/done", (size + "\n" + writer.mime).getBytes(UTF_8));
+        saved.add(id);
+        storageError = false;
+      }
+      progress.report(100);
+    }
+  }
+
+  static final class Image {
+    final String mime;
+    final InputStream stream;
+
+    Image(String mime, InputStream stream) throws IOException {
+      this.mime = imageType(mime);
+      this.stream = stream;
+    }
+  }
+
+  synchronized void invalidate(String id) {
+    if (closed) return;
+    saved.remove(id);
+    file(id + "/done").delete();
+  }
+
+  Image original(String id) throws Exception {
+    long size;
+    synchronized (this) {
+      if (closed || !saved.contains(id)) throw new IOException();
+      size = sizes.get(id);
+    }
+    try {
+      String[] done = new String(load(id + "/done"), UTF_8).split("\n");
+      if (Long.parseLong(done[0]) != size) throw new IOException();
+      return new Image(
+          done[1],
+          new InputStream() {
+            int index;
+            ByteArrayInputStream block;
+
+            private boolean failed;
+
+            public int read(byte[] buf, int off, int len) throws IOException {
+              if (failed) throw new IOException("离线原图已失效");
+              if (len == 0) return 0;
+              if (block == null || block.available() == 0) {
+                long left = size - (long) index * PART;
+                if (left <= 0) return -1;
+                try {
+                  byte[] frame = load(id + "/" + index);
+                  int end = split(frame);
+                  if (!new String(frame, 0, end, UTF_8).equals(done[1])
+                      || frame.length - end - 1 != Math.min(left, PART)) throw new IOException();
+                  block = new ByteArrayInputStream(frame, end + 1, frame.length - end - 1);
+                  index++;
+                } catch (Exception e) {
+                  failed = true;
+                  invalidate(id);
+                  throw new IOException("离线原图损坏，请重新载入", e);
+                }
+              }
+              return block.read(buf, off, len);
+            }
+
+            public int read() throws IOException {
+              byte[] b = new byte[1];
+              return read(b, 0, 1) < 0 ? -1 : b[0] & 255;
+            }
+          });
+    } catch (Exception e) {
+      invalidate(id);
+      throw e;
+    }
+  }
+
+  Image image(Call call, String kind, String id) throws Exception {
+    if (kind.equals("i")) return original(id);
+    synchronized (this) {
+      if (closed || !sizes.containsKey(id)) throw new IOException();
+      if (kind.equals("t") && tiles.contains(id)) {
+        try {
+          return new Image("image/jpeg", new ByteArrayInputStream(load(id + ".jpg")));
+        } catch (Exception e) {
+          tiles.remove(id);
+        }
+      }
+      if (saved.contains(id)) return original(id);
+    }
+    Reply r = wire.request(call, "/" + kind + "/" + id, null);
+    if (kind.equals("t") && r.data.length <= 65536)
+      synchronized (this) {
+        if (!closed && sizes.containsKey(id)) {
+          store(id + ".jpg", r.data);
+          tiles.add(id);
+          persist();
+        }
+      }
+    return new Image(r.type, new ByteArrayInputStream(r.data));
+  }
+}

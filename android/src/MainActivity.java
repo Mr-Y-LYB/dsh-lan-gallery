@@ -1,0 +1,677 @@
+package cn.dsh.gallery;
+
+import static cn.dsh.gallery.Wire.*;
+
+import android.app.Activity;
+import android.content.*;
+import android.content.res.Configuration;
+import android.graphics.Color;
+import android.net.Uri;
+import android.os.*;
+import android.security.keystore.*;
+import android.view.*;
+import android.webkit.*;
+import java.io.*;
+import java.net.*;
+import java.nio.file.Files;
+import java.security.*;
+import java.util.*;
+import java.util.concurrent.*;
+import javax.crypto.*;
+import javax.crypto.spec.GCMParameterSpec;
+import org.json.*;
+
+/** A packaged UI. No localhost listener, remote pages, file access or remote JavaScript. */
+public final class MainActivity extends Activity {
+  static final String ORIGIN = "https://gallery.invalid", ALIAS = "gallery.pair.v1";
+  static final String API = "/api/lan-gallery/";
+  private WebView view;
+  private final ExecutorService details = Executors.newFixedThreadPool(2);
+  private final ExecutorService cancels = Executors.newSingleThreadExecutor();
+  private final ExecutorService pool = Executors.newFixedThreadPool(6);
+  private final ConcurrentMap<Integer, Request> calls = new ConcurrentHashMap<>();
+  private final Set<Call> images = ConcurrentHashMap.newKeySet();
+  private volatile Gallery gallery;
+  private volatile boolean destroyed;
+  private volatile int page;
+  private volatile boolean trusted;
+  private static final String ENTRY = ORIGIN + "/index.html";
+
+  private final class Request extends Call {
+    final int owner = page;
+    final Gallery session = gallery;
+    ExportTargets.Lease target;
+
+    boolean active() {
+      return !destroyed && trusted && owner == page && !stopped;
+    }
+  }
+
+  private final Object pairing = new Object();
+  private File pairFile, cache;
+  private volatile String restoreError = "";
+
+  private Wire wire(byte[] key) {
+    return new Wire(key, url -> (javax.net.ssl.HttpsURLConnection) new URL(url).openConnection());
+  }
+
+  private byte[] wrap(byte[] data, boolean save) throws Exception {
+    KeyStore ks = KeyStore.getInstance("AndroidKeyStore");
+    ks.load(null);
+    // A confirmed replacement pairing may recover from a lost or invalidated wrapping key.
+    if (save && !restoreError.isEmpty() && ks.containsAlias(ALIAS)) ks.deleteEntry(ALIAS);
+    if (!ks.containsAlias(ALIAS) && save) {
+      KeyGenerator gen = KeyGenerator.getInstance("AES", "AndroidKeyStore");
+      gen.init(
+          new KeyGenParameterSpec.Builder(
+                  ALIAS, KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+              .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+              .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+              .setKeySize(256)
+              .build());
+      gen.generateKey();
+    }
+    Key key = ks.getKey(ALIAS, null);
+    Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+    if (save) {
+      cipher.init(Cipher.ENCRYPT_MODE, key);
+      ByteArrayOutputStream b = new ByteArrayOutputStream();
+      b.write(cipher.getIV());
+      b.write(cipher.doFinal(data));
+      return b.toByteArray();
+    }
+    if (data.length != 44) throw new IOException();
+    cipher.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(128, data, 0, 12));
+    return cipher.doFinal(data, 12, data.length - 12);
+  }
+
+  @Override
+  protected void onCreate(Bundle state) {
+    super.onCreate(state);
+    UpdateJob.schedule(this,false);
+    pairFile = new File(getNoBackupFilesDir(), "pair");
+    cache = new File(getNoBackupFilesDir(), "images");
+    getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+    getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+    try {
+      view = new WebView(this);
+    } catch (RuntimeException unavailable) {
+      android.widget.TextView help = new android.widget.TextView(this);
+      help.setText("无法打开系统 WebView，请在系统中启用或更新 Android System WebView 后重试。");
+      styleRecovery(help);
+      setContentView(help);
+      return;
+    }
+    android.widget.FrameLayout frame = new android.widget.FrameLayout(this);
+    frame.addView(view);
+    setContentView(frame);
+    if (Build.VERSION.SDK_INT >= 30) {
+      getWindow().setDecorFitsSystemWindows(false);
+      frame.setOnApplyWindowInsetsListener(
+          (v, insets) -> {
+            android.graphics.Insets p =
+                insets.getInsets(
+                    WindowInsets.Type.systemBars()
+                        | WindowInsets.Type.displayCutout()
+                        | WindowInsets.Type.ime());
+            v.setPadding(p.left, p.top, p.right, p.bottom);
+            return WindowInsets.CONSUMED;
+          });
+    }
+    WebSettings settings = view.getSettings();
+    settings.setTextZoom(Math.round(100 * getResources().getConfiguration().fontScale));
+    settings.setAllowFileAccess(false);
+    settings.setAllowContentAccess(false);
+    settings.setJavaScriptEnabled(true);
+    settings.setDomStorageEnabled(true);
+    settings.setSaveFormData(false);
+    settings.setCacheMode(WebSettings.LOAD_NO_CACHE);
+    settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+    settings.setSupportMultipleWindows(false);
+    settings.setJavaScriptCanOpenWindowsAutomatically(false);
+    view.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
+    view.setWebViewClient(new Client());
+    view.addJavascriptInterface(new Bridge(), "Phone");
+    pool.execute(
+        () -> {
+          exports = ExportDocuments.get(MainActivity.this);
+          try {
+            if (pairFile.exists()) {
+              gallery =
+                  new Gallery(wire(wrap(Files.readAllBytes(pairFile.toPath()), false)), cache);
+              // Finish a cleanup interrupted during a pairing switch.
+              File[] old = cache.listFiles();
+              if (old != null) for (File f : old) if (!f.equals(gallery.root)) Gallery.remove(f);
+            } else Gallery.remove(cache);
+          } catch (Exception e) {
+            restoreError = "本机密钥或缓存无法读取，请重新配对";
+          }
+          runOnUiThread(
+              () -> {
+                if (!destroyed && view != null) view.loadUrl(ENTRY);
+              });
+        });
+  }
+
+  private void styleRecovery(android.widget.TextView text) {
+    boolean dark = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
+        == Configuration.UI_MODE_NIGHT_YES;
+    int pad = Math.round(24 * getResources().getDisplayMetrics().density);
+    text.setPadding(pad, pad, pad, pad);
+    text.setTextSize(17);
+    text.setGravity(Gravity.CENTER);
+    text.setTextColor(Color.parseColor(dark ? "#ede7f6" : "#331663"));
+    text.setBackgroundColor(Color.parseColor(dark ? "#14131b" : "#fbf8ff"));
+  }
+
+  private void abort(Call call) {
+    call.stopped = true;
+    try {
+      cancels.execute(call::stop);
+    } catch (RejectedExecutionException ignored) {
+      /* Activity disposed. */
+    }
+  }
+
+  private final class Client extends WebViewClient {
+    @Override
+    public void onPageStarted(WebView v, String url, android.graphics.Bitmap icon) {
+      trusted = false;
+      page++;
+      for (Request r : calls.values()) abort(r);
+      for (Call r : images) abort(r);
+      trusted = ENTRY.equals(url);
+      if (!trusted) {
+        v.stopLoading();
+        v.removeJavascriptInterface("Phone");
+      }
+    }
+
+    @Override
+    public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail detail) {
+      trusted = false;
+      page++;
+      for (Request r : calls.values()) abort(r);
+      for (Call r : images) abort(r);
+      if (v.getParent() instanceof ViewGroup) ((ViewGroup) v.getParent()).removeView(v);
+      v.destroy();
+      view = null;
+      if (!isFinishing() && !destroyed) {
+        android.widget.Button retry = new android.widget.Button(MainActivity.this);
+        styleRecovery(retry);
+        retry.setText("页面进程已结束，点此重新打开图库");
+        retry.setOnClickListener(button -> recreate());
+        setContentView(retry);
+      }
+      return true;
+    }
+
+    @Override
+    public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest req) {
+      return !req.isForMainFrame() || !ENTRY.equals(req.getUrl().toString());
+    }
+
+    @Override
+    public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest req) {
+      Uri uri = req.getUrl();
+      Call call = new Call();
+      try {
+        if (!"GET".equals(req.getMethod())
+            || !"https".equals(uri.getScheme())
+            || !"gallery.invalid".equals(uri.getEncodedAuthority())
+            || uri.getEncodedQuery() != null
+            || uri.getEncodedFragment() != null
+            || !uri.getEncodedPath().equals(uri.getPath())
+            || req.isForMainFrame() != ENTRY.equals(uri.toString())) throw new IOException();
+        String path = uri.getPath(), mime;
+        InputStream stream;
+        if (path.matches("/(index\\.html|app\\.css|(?:app|react|react-dom)\\.js)")) {
+          mime =
+              path.endsWith(".html")
+                  ? "text/html"
+                  : path.endsWith(".css") ? "text/css" : "application/javascript";
+          stream = getAssets().open(path.substring(1));
+        } else if (!req.isForMainFrame() && path.matches(API + "[itv]/" + ID + "(\\.jpg)?")) {
+          images.add(call);
+          String[] pieces = path.substring(API.length()).split("/");
+          Gallery.Image image = gallery.image(call, pieces[0], pieces[1].substring(0, 32));
+          mime = image.mime;
+          stream = image.stream;
+        } else throw new IOException();
+        Map<String, String> headers = new HashMap<>();
+        headers.put("Referrer-Policy", "no-referrer");
+        headers.put("Cache-Control", "no-store");
+        headers.put("X-Content-Type-Options", "nosniff");
+        headers.put(
+            "Content-Security-Policy",
+            "default-src 'none'; script-src 'self'; img-src 'self' data:; style-src 'self'"
+                + " 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-src 'none';"
+                + " frame-ancestors 'none'; object-src 'none'");
+        return new WebResourceResponse(
+            mime, mime.startsWith("image/") ? null : "UTF-8", 200, "OK", headers, stream);
+      } catch (Exception e) {
+        return new WebResourceResponse("text/plain", "UTF-8", 404, "Missing", null, null);
+      } finally {
+        images.remove(call);
+      }
+    }
+  }
+
+  private void js(String code) {
+    runOnUiThread(
+        () -> {
+          if (!destroyed && trusted && view != null) view.evaluateJavascript(code, null);
+        });
+  }
+
+  private void respond(Request call, int id, String error, JSONObject result) {
+    // Quote the complete JSON payload. Never execute a server-provided fragment.
+    String payload = JSONObject.quote(result == null ? "{}" : result.toString());
+    runOnUiThread(
+        () -> {
+          if (call.active() && view != null)
+            view.evaluateJavascript(
+                "window.reply && window.reply("
+                    + id
+                    + ","
+                    + JSONObject.quote(error)
+                    + ",JSON.parse("
+                    + payload
+                    + "))",
+                null);
+        });
+  }
+
+  final class Bridge {
+    @JavascriptInterface
+    public void cancel(int id) {
+      Call call = calls.get(id);
+      if (call != null) abort(call);
+    }
+
+    @JavascriptInterface
+    public void send(int id, String path, String value) {
+      if (destroyed || !trusted) return;
+      Request call = new Request();
+      if (value == null || path == null || value.length() > 16000 || path.length() > 300) {
+        respond(call, id, "输入无效或过长", null);
+        return;
+      }
+      if (calls.putIfAbsent(id, call) != null) return;
+      if (path.equals("/update/enable") || path.equals("/update/notify") || path.equals("/update/background")) {
+        runOnUiThread(()->{
+          try {
+            if (!call.active() || isFinishing()) return;
+            if (path.equals("/update/background")) {
+              startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                  Uri.parse("package:"+getPackageName())));
+            } else if (path.equals("/update/enable")) {
+              if (!getPackageManager().canRequestPackageInstalls()) {
+                startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:"+getPackageName())));
+              }
+              UpdateJob.prefs(MainActivity.this).edit().putBoolean("auto",true).apply();
+              if (UpdateJob.allowed(MainActivity.this)) UpdateJob.schedule(MainActivity.this,true);
+            } else if (Build.VERSION.SDK_INT>=33 &&
+                  checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=
+                    android.content.pm.PackageManager.PERMISSION_GRANTED &&
+                    !UpdateJob.prefs(MainActivity.this).getBoolean("asked",false)) {
+              UpdateJob.prefs(MainActivity.this).edit().putBoolean("asked",true).apply();
+              requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},93);
+            } else {
+              startActivity(new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                  .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,getPackageName()));
+            }
+            respond(call,id,"",UpdateJob.settings(MainActivity.this));
+          } catch(Exception e) {
+            respond(call,id,"无法打开设置，请在系统的应用信息中授权",null);
+          } finally { calls.remove(id,call); }
+        });
+        return;
+      }
+      if (path.equals("/project") || path.equals("/releases") || path.equals("/storage/choose")) {
+        external(id,call,path);
+        return;
+      }
+      if (path.startsWith("/save/") || path.equals("/original")) call.target=exports.acquire();
+      try {
+        ExecutorService queue=path.startsWith("/j/") || path.startsWith("/preview/") ? details : pool;
+        queue.execute(
+            () -> {
+              try {
+                call.check();
+                JSONObject result = dispatch(id, path, new JSONObject(value), call);
+                respond(call, id, "", result);
+              } catch (Exception e) {
+                String error =
+                    e instanceof Gallery.StorageFailure
+                        ? "离线缓存写入失败，请检查手机剩余空间"
+                        : e instanceof RemoteError
+                            ? e.getMessage()
+                            : e instanceof GeneralSecurityException
+                                ? "数据校验失败，请检查配对和缓存"
+                                : path.equals("/pair")
+                                    ? "连接失败，请核对 32 位配对码、跨网状态和系统时间"
+                                    : path.startsWith("/save/") || path.equals("/original")
+                                        ? "保存失败，请检查空间或到图库重新获取"
+                                        : path.equals("/draw")
+                                            ? "无法连接，请检查电脑生图配置和 ComfyUI"
+                                            : "连接中断，请检查网络后重试";
+                respond(call, id, error, null);
+              } finally {
+                if (call.target!=null) call.target.close();
+                calls.remove(id, call);
+              }
+            });
+      } catch (RejectedExecutionException ignored) {
+        if (call.target!=null) call.target.close();
+        calls.remove(id, call);
+      }
+    }
+
+    // The unpaired landing page is public. Pairing fields, gallery and results stay protected.
+    @JavascriptInterface
+    public void privacy(boolean enteringCode) {
+      runOnUiThread(
+          () -> {
+            if (destroyed || !trusted) return;
+            if (enteringCode || gallery != null)
+              getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+          });
+    }
+
+    @JavascriptInterface
+    public boolean reduceMotion() {
+      return !android.animation.ValueAnimator.areAnimatorsEnabled()
+          || android.provider.Settings.Global.getFloat(getContentResolver(),
+              android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f;
+    }
+
+    @JavascriptInterface
+    public boolean systemDark() {
+      return (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
+          == Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    @JavascriptInterface
+    public void tint(boolean dark) {
+      runOnUiThread(
+          () -> {
+            if (destroyed || !trusted || view == null || view.getParent() == null) return;
+            int bg = Color.parseColor(dark ? "#14131b" : "#fbf8ff");
+            view.setBackgroundColor(bg);
+            ((View) view.getParent()).setBackgroundColor(bg);
+            getWindow().setStatusBarColor(bg);
+            getWindow().setNavigationBarColor(bg);
+            if (Build.VERSION.SDK_INT >= 30) {
+              int mask =
+                  WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                      | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+              getWindow().getInsetsController().setSystemBarsAppearance(dark ? 0 : mask, mask);
+            } else
+              view.setSystemUiVisibility(
+                  dark
+                      ? 0
+                      : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+                          | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+          });
+    }
+  }
+
+  private JSONObject dispatch(int id, String path, JSONObject input, Request call)
+      throws Exception {
+    Gallery g = call.session;
+    if (!call.active() || g != gallery) throw new InterruptedIOException();
+    JSONObject ok = new JSONObject().put("ok", true);
+    if (path.equals("/update/config")) return UpdateJob.settings(this);
+    if (path.equals("/update/disable")) {
+      UpdateJob.disable(this);
+      return UpdateJob.settings(this);
+    }
+    if (path.equals("/updates")) {
+      try {
+        JSONObject info=UpdateJob.lookup(this,call);
+        if ("new".equals(info.getString("state")) && UpdateJob.allowed(this) && call.active())
+          UpdateJob.schedule(this,true);
+        info.remove("file");
+        return info;
+      } catch (RemoteError e) {
+        throw e;
+      } catch (Exception e) {
+        throw new RemoteError("无法读取 GitHub 发布信息，请检查网络后重试");
+      }
+    }
+    if (path.equals("/storage")) return storageInfo("");
+    if (path.equals("/storage/default")) {
+      exports.change(ExportTargets.DEFAULT,call);
+      return storageInfo("已恢复默认保存位置");
+    }
+    if (path.equals("/device"))
+      return ok.put("version", getPackageManager().getPackageInfo(getPackageName(), 0).versionName)
+          .put("build", getPackageManager().getPackageInfo(getPackageName(), 0).getLongVersionCode())
+          .put("source", false)
+          .put("batch", true)
+          .put("canSave", true)
+          .put("paired", g != null)
+          .put("partSize", PART)
+          .put("warning", restoreError);
+    if (path.equals("/pair") || path.equals("/disconnect"))
+      synchronized (pairing) {
+        call.check();
+        if (gallery != g) throw new IOException();
+        Wire next = null;
+        if (path.equals("/pair")) {
+          next = wire(parseKey(input.getString("code")));
+          if (!next.request(call, "/meta", null).json().getBoolean("ok")) throw new IOException();
+        }
+        call.check();
+        if (!call.active()) throw new IOException();
+        if (next != null) {
+          Gallery replacement = new Gallery(next, cache);
+          Gallery.atomic(pairFile, wrap(next.key, true));
+          if (g != null) g.close(!Arrays.equals(next.key, g.wire.key));
+          File[] old = cache.listFiles();
+          if (old != null) for (File f : old) if (!f.equals(replacement.root)) Gallery.remove(f);
+          gallery = replacement;
+        } else {
+          Files.deleteIfExists(pairFile.toPath());
+          if (g != null) g.close(true);
+          gallery = null;
+          Gallery.remove(cache);
+          KeyStore ks = KeyStore.getInstance("AndroidKeyStore");
+          ks.load(null);
+          ks.deleteEntry(ALIAS);
+        }
+        for (Call other : calls.values()) if (other != call) other.stop();
+        for (Call other : images) other.stop();
+        restoreError = "";
+        return ok;
+      }
+    if (g == null) throw new RemoteError("请先配对电脑");
+    if (gallery != g) throw new IOException();
+    if (path.matches("/(?:recent|list|feed|tiles/" + ID + "(?:," + ID + "){0,5}|[jd]/" + ID + ")"))
+      return g.fetch(call, path);
+    if (path.matches("/preview/"+ID)) {
+      Gallery.Image image=g.image(call,"v",path.substring(9));
+      try (InputStream in=image.stream) {
+        byte[] bytes=read(in,768*1024);
+        call.check();
+        return new JSONObject().put("src","data:"+Gallery.imageType(image.mime)+";base64,"
+            +Base64.getEncoder().encodeToString(bytes));
+      }
+    }
+    if (path.matches("/part/" + ID)) {
+      g.prepare(
+          call,
+          path.substring(6),
+          p ->
+              runOnUiThread(
+                  () -> {
+                    if (call.active() && view != null)
+                      view.evaluateJavascript(
+                          "window.progress && window.progress(" + id + "," + p + ")", null);
+                  }));
+      return ok;
+    }
+    if (path.matches("/save/" + ID))
+      return save(g.original(path.substring(6)), "Gallery-" + path.substring(6), call);
+    if (path.equals("/draw") || path.equals("/original")) {
+      String op = input.getString("op");
+      if (!op.equals("ping") && !input.getString("task").matches(ID)) throw new IOException();
+      if (path.equals("/original")) {
+        Reply r =
+            g.wire.request(
+                call,
+                "/draw",
+                new JSONObject().put("op", "original").put("task", input.getString("task")));
+        if (!"image/png".equals(r.type)) throw new IOException();
+        return save(
+            new Gallery.Image(r.type, new ByteArrayInputStream(r.data)),
+            "Comfy-" + input.getString("task"),
+            call);
+      }
+      if (!op.matches("ping|status|submit")) throw new IOException();
+      if (op.equals("submit")) {
+        String p = input.getString("prompt");
+        if (p.trim().isEmpty()
+            || p.codePointCount(0, p.length()) > 900
+            || !input.getString("workflow").matches("turbo|portrait|a|b|detail|action"))
+          throw new IOException();
+        if (input.has("seed")
+            && (input.getDouble("seed") != input.getInt("seed") || input.getInt("seed") < 0))
+          throw new IOException();
+      }
+      return g.wire.request(call, "/draw", input).json();
+    }
+    throw new IOException();
+  }
+
+  private volatile ExportTargets exports;
+  private static final int PICK_FOLDER = 31;
+  private Request picker;
+  private int pickerId;
+
+  private JSONObject storageInfo(String message) throws Exception {
+    String tree=exports.current();
+    JSONObject state=new JSONObject().put("custom",!tree.isEmpty()).put("message",message);
+    try { return state.put("label",exports.label(tree)); }
+    catch (RemoteError unavailable) {
+      return state.put("label","所选文件夹不可用").put("warning",unavailable.getMessage());
+    }
+  }
+
+  // Native-only actions: no URLs, intent extras, paths or URI grants supplied by the web UI.
+  private void external(int id,Request call,String path) {
+    boolean choose=path.equals("/storage/choose");
+    runOnUiThread(() -> {
+      try {
+        if (!call.active() || call.session!=gallery || isFinishing()) return;
+        if (choose) {
+          if (picker!=null) {
+            respond(call,id,"正在选择文件夹",null);
+            return;
+          }
+          startActivityForResult(ExportDocuments.choose(),PICK_FOLDER);
+          picker=call;
+          pickerId=id;
+        } else {
+          Intent intent = ExportDocuments.repository();
+          if (path.equals("/releases")) intent.setData(Uri.parse(ExportTargets.PROJECT + "/releases"));
+          startActivity(intent);
+          respond(call,id,"",new JSONObject());
+        }
+      } catch (RuntimeException unavailable) {
+        respond(call,id,choose?"无法打开系统文件夹选择器":"未找到可打开 GitHub 的浏览器",null);
+      } finally {
+        if (picker!=call) calls.remove(id,call);
+      }
+    });
+  }
+
+  @Override
+  protected void onActivityResult(int code,int result,Intent data) {
+    super.onActivityResult(code,result,data);
+    if (code!=PICK_FOLDER || picker==null) return;
+    final Request call=picker;
+    final int id=pickerId;
+    picker=null;
+    try {
+      pool.execute(() -> {
+        try {
+          if (!call.active() || call.session!=gallery) return;
+          boolean cancelled=result!=RESULT_OK;
+          if (!cancelled) exports.change(ExportDocuments.result(data),call);
+          respond(call,id,"",storageInfo(cancelled?"已取消，保存位置未改变":"保存位置已更新"));
+        } catch (Exception failure) {
+          respond(call,id,"未更改保存位置，请选择允许读写并可长期授权的文件夹",null);
+        } finally {
+          calls.remove(id,call);
+        }
+      });
+    } catch (RejectedExecutionException closed) {
+      calls.remove(id,call);
+    }
+  }
+
+  private JSONObject save(Gallery.Image image, String stem, Call call) throws Exception {
+    ExportTargets.Lease target=call instanceof Request ? ((Request)call).target : null;
+    try (ExportTargets.Lease lease=target==null?exports.acquire():target) {
+      return new JSONObject().put("message",lease.write(image,stem,call));
+    }
+  }
+  @Override
+  public void onBackPressed() {
+    if (view == null) {
+      finish();
+      return;
+    }
+    view.evaluateJavascript(
+        "!!(window.goBack && window.goBack())",
+        r -> {
+          if (!"true".equals(r)) moveTaskToBack(true);
+        });
+  }
+
+  @Override
+  public void onConfigurationChanged(Configuration next) {
+    super.onConfigurationChanged(next);
+    if (view != null) view.getSettings().setTextZoom(Math.round(100 * next.fontScale));
+    js("window.dispatchEvent(new Event('appearance'))");
+  }
+
+  @Override
+  protected void onPause() {
+    super.onPause();
+    if (view != null) view.onPause();
+  }
+
+  private boolean resumed;
+  @Override
+  protected void onResume() {
+    super.onResume();
+    if (view != null) view.onResume();
+    if (resumed) js("window.dispatchEvent(new Event('foreground'))");
+    resumed=true;
+    js("window.dispatchEvent(new Event('appearance'))");
+  }
+
+  @Override
+  protected void onDestroy() {
+    destroyed = true;
+    for (Call c : calls.values()) c.stopped = true;
+    for (Call c : images) c.stopped = true;
+    if (gallery != null) gallery.close(false);
+    // Queued work must run its cancellation checks and release its snapshot.
+    pool.shutdown();
+    details.shutdown();
+    cancels.shutdown();
+    if (view != null) {
+      view.removeJavascriptInterface("Phone");
+      if (view.getParent() instanceof ViewGroup) ((ViewGroup) view.getParent()).removeView(view);
+      view.destroy();
+      view = null;
+    }
+    super.onDestroy();
+  }
+}

@@ -1,0 +1,5 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="cn.dsh.gallery.probe">
+  <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="35"/>
+  <instrumentation android:name=".Probe" android:targetPackage="cn.dsh.gallery.preview" android:label="Gallery offline smoke test"/>
+  <application android:allowBackup="false" android:hasCode="true" />
+</manifest>

@@ -1,0 +1,157 @@
+name: Dshgallery Android
+on:
+  push:
+    branches: [main, ci/dshgallery-android]
+    paths: ['android/**', '.github/workflows/android.yml', 'lib/remote.js']
+  pull_request:
+    paths: ['android/**', '.github/workflows/android.yml', 'lib/remote.js']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: '输入要签名的 versionCode，必须与 main 一致'
+        type: string
+        required: true
+      publish:
+        description: '发布到公开 GitHub Releases，已安装的正式版将收到更新提示'
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: dshgallery-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    outputs:
+      code: ${{ steps.meta.outputs.code }}
+      digest: ${{ steps.pack.outputs.digest }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Verify version and release notes
+        working-directory: android
+        id: meta
+        env:
+          REQUESTED: ${{ inputs.version }}
+        run: |
+          code=$(python3 ci/version.py)
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            [[ "$GITHUB_REF" == refs/heads/main && "$REQUESTED" == "$code" ]]
+          fi
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+      - name: Select JDK and Android SDK
+        run: |
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
+          if [[ ! -x "$ANDROID_HOME/build-tools/35.0.0/aapt2" || ! -f "$ANDROID_HOME/platforms/android-35/android.jar" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'build-tools;35.0.0'
+          fi
+      - name: Run synthetic protocol, update and WebView UI tests
+        working-directory: android
+        run: |
+          python3 -m venv "$RUNNER_TEMP/test-venv"
+          source "$RUNNER_TEMP/test-venv/bin/activate"
+          python -m pip install 'playwright==1.51.0' 'pillow==11.3.0'
+          export CHROMIUM="$(command -v google-chrome)"
+          bash test/run.sh
+      - name: Build and check unsigned production APK
+        id: pack
+        working-directory: android
+        run: |
+          bash build.sh unsigned
+          python3 test/check_apk.py build/unsigned.apk "$ANDROID_HOME/build-tools/35.0.0/aapt" cn.dsh.gallery.mobile
+          echo "digest=$(sha256sum build/unsigned.apk | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.actor == github.repository_owner
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: unsigned-${{ github.run_attempt }}
+          path: android/build/unsigned.apk
+          if-no-files-found: error
+          retention-days: 1
+  sign:
+    needs: build
+    if: github.repository == 'Mr-Y-LYB/dsh-lan-gallery' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+    runs-on: ubuntu-24.04
+    environment: android-release
+    timeout-minutes: 8
+    outputs:
+      digest: ${{ steps.sign.outputs.digest }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: unsigned-${{ github.run_attempt }}
+          path: incoming
+      - name: Verify package, version and build digest
+        env:
+          CODE: ${{ needs.build.outputs.code }}
+          DIGEST: ${{ needs.build.outputs.digest }}
+        run: |
+          [[ "$CODE" =~ ^[1-9][0-9]{0,9}$ && "$DIGEST" =~ ^[a-f0-9]{64}$ ]]
+          echo "$DIGEST  incoming/unsigned.apk" | sha256sum --check
+          bt="$ANDROID_HOME/build-tools/35.0.0"
+          if [[ ! -x "$bt/apksigner" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'build-tools;35.0.0'
+          fi
+          "$bt/aapt" dump badging incoming/unsigned.apk > metadata
+          grep -Fq "package: name='cn.dsh.gallery.mobile' versionCode='$CODE'" metadata
+          grep -Fxq "application-label:'Dshgallery'" metadata
+      - name: Sign without checking out repository code
+        id: sign
+        env:
+          CODE: ${{ needs.build.outputs.code }}
+          STORE: ${{ secrets.DSHGALLERY_KEYSTORE_BASE64 }}
+          PIN: ${{ secrets.DSHGALLERY_STORE_PASSWORD }}
+          EXPECTED: ${{ vars.DSHGALLERY_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ -n "$STORE" && -n "$PIN" && "$EXPECTED" =~ ^[a-f0-9]{64}$ ]] || { echo 'Missing signing configuration'; exit 1; }
+          dir=$(mktemp -d "$RUNNER_TEMP/key.XXXXXX")
+          trap 'rm -rf -- "$dir"' EXIT
+          printf %s "$STORE" | base64 --decode > "$dir/owner.p12"
+          unset STORE
+          tool="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          apk="DSH-Gallery-$CODE.apk"
+          "$tool" sign --ks "$dir/owner.p12" --ks-key-alias dshgallery --ks-pass env:PIN --key-pass env:PIN --out "$apk" incoming/unsigned.apk
+          unset PIN
+          "$tool" verify --print-certs "$apk" > cert.txt
+          actual=$(awk '/^Signer #[0-9]+ certificate SHA-256 digest:/ {print $NF}' cert.txt)
+          [[ "$actual" == "$EXPECTED" ]] || { echo 'Certificate mismatch'; exit 1; }
+          [[ $(stat -c %s "$apk") -le 33554432 ]]
+          sha256sum "$apk" > "$apk.sha256"
+          echo "digest=$(cut -d' ' -f1 "$apk.sha256")" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: Dshgallery-${{ needs.build.outputs.code }}-${{ github.run_attempt }}
+          path: |
+            DSH-Gallery-*.apk
+            DSH-Gallery-*.apk.sha256
+          if-no-files-found: error
+          retention-days: 7
+  publish:
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
+    needs: [build, sign]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            android/releases
+            android/ci
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: Dshgallery-${{ needs.build.outputs.code }}-${{ github.run_attempt }}
+          path: signed
+      - name: Publish a new version only
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CODE: ${{ needs.build.outputs.code }}
+          EXPECTED_DIGEST: ${{ needs.sign.outputs.digest }}
+        run: bash android/ci/publish.sh

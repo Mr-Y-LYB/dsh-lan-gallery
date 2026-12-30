@@ -1,0 +1,82 @@
+package cn.dsh.gallery;
+
+import java.io.*;
+import java.net.*;
+import java.nio.charset.StandardCharsets;
+import org.json.*;
+
+public final class UpdateTest {
+  static JSONObject entry(String tag) throws Exception {
+    return new JSONObject().put("tag_name",tag).put("draft",false).put("prerelease",false)
+        .put("body","<b>example</b>").put("assets",new JSONArray().put(
+            new JSONObject().put("name","DSH-Gallery-android.apk").put("state","uploaded").put("size",10)));
+  }
+  static final class Fake extends HttpURLConnection {
+    final byte[] bytes;
+    boolean closed;
+    Fake(int status, byte[] data) throws Exception {
+      super(new URL(Updates.FEED)); responseCode=status; bytes=data;
+    }
+    String location;
+    public String getHeaderField(String name) {return "Location".equals(name)?location:null;}
+    public void connect() {}
+    public void disconnect(){closed=true;}
+    public boolean usingProxy(){return false;}
+    public int getResponseCode() {return responseCode;}
+    public InputStream getInputStream() {return new ByteArrayInputStream(bytes);}
+  }
+  static JSONObject check(Fake f) throws Exception {
+    try {
+      return Updates.check(new Wire.Call(),50106,url->{
+        assert url.equals("https://api.github.com/repos/Mr-Y-LYB/dsh-lan-gallery/releases?per_page=30");
+        return f;
+      });
+    } finally {
+      assert f.closed && !f.getInstanceFollowRedirects() && !f.getDoOutput();
+      assert f.getRequestProperty("Authorization")==null && f.getRequestProperty("Cookie")==null;
+      assert f.getConnectTimeout()>0 && f.getReadTimeout()>0;
+    }
+  }
+  public static void main(String[] args) throws Exception {
+    JSONArray list=new JSONArray().put(entry("v9.5.2")).put(entry("android-60000").put("draft",true))
+        .put(entry("android-70000").put("prerelease",true)).put(entry("android-80000").put("assets",new JSONArray()));
+    assert Updates.select(list,50106).getString("state").equals("empty");
+    list.put(entry("android-50106"));
+    assert Updates.select(list,50106).getString("state").equals("current");
+    list.put(entry("android-50108")).put(entry("android-50107"));
+    JSONObject result=check(new Fake(200,list.toString().getBytes(StandardCharsets.UTF_8)));
+    assert result.getString("state").equals("new") && result.getLong("code")==50108;
+    for (Fake f : new Fake[]{new Fake(429,new byte[0]),new Fake(302,new byte[0]),
+        new Fake(200,new byte[Updates.LIMIT+1]), new Fake(200,new byte[0])}) {
+      try {check(f); throw new AssertionError("invalid feed");}
+      catch(IOException|JSONException|Wire.RemoteError expected) {}
+    }
+    String[] cert={"A"};
+    assert Updates.accepts("app",2,cert,"app",3,cert,3);
+    assert !Updates.accepts("app",2,cert,"oldApp",3,cert,3);
+    assert !Updates.accepts("app",2,cert,"app",3,new String[]{"B"},3);
+    assert !Updates.accepts("app",2,cert,"app",2,cert,2);
+    assert !Updates.accepts("app",2,cert,"app",1,cert,1);
+    assert !Updates.accepts("app",2,cert,"app",3,cert,4);
+    Fake redirect=new Fake(302,new byte[0]);
+    Fake apk=new Fake(200,new byte[]{1,2,3});
+    Wire.Transport transport=url->{
+      if (url.equals("https://github.com/Mr-Y-LYB/dsh-lan-gallery/releases/download/android-50108/DSH-Gallery-android.apk"))
+        return redirect;
+      if (url.equals("https://release-assets.githubusercontent.com/test")) return apk;
+      throw new AssertionError("unexpected request");
+    };
+    for (String bad:new String[]{"http://release-assets.githubusercontent.com/a","https://example.com",
+        "https://github.com@objects.githubusercontent.com/a","https://release-assets.githubusercontent.com:9999/test"}) {
+      redirect.location=bad;
+      try {Updates.download(new Wire.Call(),result,transport,new ByteArrayOutputStream());throw new AssertionError();}
+      catch(IOException expected) {}
+    }
+    redirect.location="https://release-assets.githubusercontent.com/test";
+    ByteArrayOutputStream copy=new ByteArrayOutputStream();
+    Updates.download(new Wire.Call(),result,transport,copy);
+    assert java.util.Arrays.equals(copy.toByteArray(),apk.bytes);
+    System.out.println("PASS update host, protocol, payload, package, version, signers, downgrade rejection");
+    System.out.println("PASS update feed, version ordering, APK filter, redirect, rate limit, size and parse failures");
+  }
+}
