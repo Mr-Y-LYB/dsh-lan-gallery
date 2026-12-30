@@ -118,7 +118,9 @@ with tempfile.TemporaryDirectory() as td:
   find("已取消安装|系统未完成安装")
   assert "versionCode=50301 " in sh("dumpsys","package",pkg)
   print("PASS system cancellation retains 50301")
-  tap("重试更新")
+  # A resumed WebView may expose the original accessible action name until
+  # it gets focus again. Both labels are the same primary install action.
+  tap("^(重试更新|立即更新)$")
   tap("^Update$|^Install$|^安装$|^更新$","packageinstaller",25)
   for i in range(35):
    if "versionCode=50302 " in sh("dumpsys","package",pkg):break
