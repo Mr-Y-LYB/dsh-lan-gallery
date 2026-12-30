@@ -6,7 +6,7 @@ import {createInterface} from "node:readline/promises";
 const src=realpathSync(fileURLToPath(new URL("../",import.meta.url)));
 const code=["lib/remote.js","lib/comfy.js"];
 const known={"lib/comfy.js": ["cb0f0551584ee534df251f311070cd1971f40a5d6c5c1ad33f4f261d851326a6", "9d0f5bc7562de66157bb1e94fdf57ac2f2166b5c7d0c9080e716812aec59b322"], "lib/remote.js": ["10fe212c054f264c391f77cb4791a806924a2e9a2faed6454fa89178d33fca7b", "723559de79f3f5188a7978c1c33f3bcfef94fdb9e6f66f46875e01396f9b969a"]};
-const release={"lib/comfy.js": ["c9fdfb1d42f8fc6a91e7070a7ee3b3b26bf79acf714f8f12e2ed1f5295f5b097", "c9fdfb1d42f8fc6a91e7070a7ee3b3b26bf79acf714f8f12e2ed1f5295f5b097"], "lib/remote.js": ["7e8a7a5c9c1c5a353013ab2e84deec10d9ec5c217095fd74b18f8fbb69c03145", "665626b64ae888c648771522c0a7b7ecee4c7273bf3e69eb6080fcc4325a6f52"]};
+const release={"lib/comfy.js": ["f1f411b4015635f6c493d8022f1625238d0ce1d85faba96b251dec25cb000cfd", "f1f411b4015635f6c493d8022f1625238d0ce1d85faba96b251dec25cb000cfd"], "lib/remote.js": ["7e8a7a5c9c1c5a353013ab2e84deec10d9ec5c217095fd74b18f8fbb69c03145", "665626b64ae888c648771522c0a7b7ecee4c7273bf3e69eb6080fcc4325a6f52"]};
 function upgradeRemote(old,base){
   // Keep the preview's server initialization and gallery optimizations.
   function region(text){

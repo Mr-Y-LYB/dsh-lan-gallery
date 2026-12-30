@@ -1,6 +1,6 @@
-# Dshgallery v0.5.3 长提示词扩展（候选版）
+# Dshgallery v0.5.3 长提示词与进度扩展（候选版）
 
-仅在需要手机自动发现工作流或发送长提示词时安装。保留已有的 0.5.2-preview.1 看图优化。需要 Node.js 20 以上和内容匹配的 0.5.0、0.5.1 或 0.5.2-preview.1 插件。本工具更新 lib/comfy.js 和 lib/remote.js 的请求读取逻辑，不改配置、配对或图库。
+仅在需要手机自动发现工作流、发送长提示词或查看节点进度时安装。保留已有的 0.5.2-preview.1 看图优化。需要 Node.js 20 以上和内容匹配的 0.5.0、0.5.1 或 0.5.2-preview.1 插件。本工具更新 lib/comfy.js 和 lib/remote.js 的请求读取逻辑，不改配置、配对或图库。
 
 1. 退出电脑端 Harness。解压到新目录，双击 tools/setup-workflows.cmd。将已安装的 dsh-lan-gallery 插件目录拖入窗口并回车。目标目录内须有 package.json、lib 和 backend。核对路径，输入 y 确认。若版本或文件校验失败，请勿强行覆盖。
 2. 启动 ComfyUI 和 Harness。沿用当前 Windows 帐号下的 %USERPROFILE%\.dsh\comfy-go.json。若原先没有这个文件，先用文本编辑器创建 UTF-8 JSON，填写自己信任的工作流路径，再重启 Harness。示例中的名称和路径需自行替换。
@@ -27,3 +27,9 @@
 ## 合成回归
 
 在此分支根目录运行 node test/comfy.mjs。用配套手机源码执行 bash android/test/run.sh 准备 android/build/android-json.jar，再在本分支运行 node test/long.mjs /配套手机仓库/android。只使用临时配置、环回地址和模拟 ComfyUI。
+
+## 实时进度
+
+建议在支持内置 WebSocket 的 Node.js 22.4+ 环境运行 Harness。手机仍通过加密通道查询自己的任务。电脑扩展连接本机 127.0.0.1:8188 的 ComfyUI 事件服务，仅处理本次已提交任务编号的节点状态，忽略预览帧、未标明来源的消息和无关任务。无需对外开放 ComfyUI。
+
+缺少 WebSocket、节点不发步数、事件流重连或数据过期时退回队列与历史查询。进度和估时仅代表当前节点，切换节点或阶段后重新计算。停止等待不会中断电脑上其他任务，也不会撤回已接收的任务。电脑服务重启后，先查看 ComfyUI 队列再决定是否重试。

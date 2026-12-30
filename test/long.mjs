@@ -14,7 +14,7 @@ const graph={1:{class_type:"CLIPTextEncode",inputs:{text:"text"}},2:{class_type:
 3:{class_type:"KSampler",inputs:{seed:42,positive:["1",0],negative:["2",0]}},4:{class_type:"SaveImage",inputs:{}}};
 const config=join(d,"map.json"),template=join(d,"trusted.json");
 await writeFile(config,JSON.stringify({turbo:template}));await writeFile(template,JSON.stringify(graph));
-const key=newKey(),draw=drawing(config,{}), seen=[], ops=[];
+const key=newKey(),draw=drawing(config,{},null), seen=[], ops=[];
 const server=encryptedServer(key,()=>assert.fail(),async input=>{
   ops.push(input.op);
   return draw(input);
@@ -87,7 +87,7 @@ try{
  const last={...piece,index:1,data:data.subarray(8192).toString("base64url")},finish={op:"finish",task,sid};
  await send({...offer,size:1048577},400);await send({...offer,size:12},400);
  await send(last,400);await send(finish,400);await send({...piece,sid:newKey()},400);
- await send(piece,400,drawing(config,{}));await send(piece);await send(piece);
+ await send(piece,400,drawing(config,{},null));await send(piece);await send(piece);
  assert.equal((await send(offer)).next,1);
  await send({...piece,data:Buffer.alloc(8192).toString("base64url")},400);
  await send({...last,data:"a"},400);await send(last);

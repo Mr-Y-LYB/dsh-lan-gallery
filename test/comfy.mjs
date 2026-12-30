@@ -15,7 +15,21 @@ await writeFile(file,JSON.stringify(graph));
 await writeFile(config,JSON.stringify({turbo:file}));
 const key=newKey(),task=newKey();
 const url="https://fixture.trycloudflare.com";
-const server=encryptedServer(key,()=>assert.fail("unexpected gallery call"),drawing(config,{}));
+let socket,clientId,running=false;
+class Events {
+  constructor(url){
+    socket=this;
+    const parsed=new URL(url);
+    assert.equal(parsed.origin,"ws://127.0.0.1:8188");
+    clientId=parsed.searchParams.get("clientId");
+    this.readyState=1;
+  }
+  close(){}
+  emit(type,prompt_id,fields={}){
+    this.onmessage({data:JSON.stringify({type,data:{prompt_id,node:"2",...fields}})});
+  }
+}
+const server=encryptedServer(key,()=>assert.fail("unexpected gallery call"),drawing(config,{},Events));
 await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
 const address="http://127.0.0.1:"+server.address().port;
 const native=fetch;
@@ -36,17 +50,18 @@ globalThis.fetch=async(path,options)=>{
   }
   if(path==="http://127.0.0.1:8188/prompt"){
     count++;
-    const {prompt}=JSON.parse(options.body);
+    const {prompt,client_id}=JSON.parse(options.body);
+    assert.equal(client_id,clientId);
     assert.equal(prompt[1].inputs.text,expected);
     if(prompt[5])assert.equal(prompt[5].inputs.text,"不要改动");
     assert.deepEqual(prompt[2].inputs,{...graph[2].inputs,seed:0});
     assert.deepEqual(prompt[3].inputs,{...graph[3].inputs,seed:1});
     assert.deepEqual(prompt[4],graph[4]);
-    return Response.json({prompt_id:"example"});
+    return Response.json({prompt_id:"example"+count});
   }
   if(path.endsWith("/system_stats"))return Response.json({});
-  if(path.endsWith("/history/example"))return Response.json({});
-  if(path.endsWith("/queue"))return Response.json({queue_pending:[[1,"example"]],queue_running:[]});
+  if(path.includes("/history/example"))return Response.json({});
+  if(path.endsWith("/queue"))return Response.json(running?{queue_pending:[],queue_running:[[1,"example1"],[2,"example2"]]}:{queue_pending:[[1,"example1"]],queue_running:[]});
   assert.fail("unexpected URL");
 };
 try{
@@ -83,6 +98,37 @@ try{
   await writeFile(config,JSON.stringify({}));
   await assert.rejects(request({...dynamic,task:newKey()}),/未配置/);
   assert.equal(count,2);
+  assert.equal(data.progress,1);
+  running=true;
+  const status=(id=task)=>request({op:"status",task:id});
+  const step=(id,value,max=10)=>socket.emit("progress",id,{value,max});
+  step(undefined,7);step("other-client",7);step("example1",22);
+  assert.deepEqual(await status(),{state:"running"});
+  step("example1",1);step("example2",6,8);
+  assert.equal((await status()).eta,undefined);
+  await new Promise(ok=>setTimeout(ok,910));
+  step("example1",3);
+  const snapshot=await status();
+  assert.equal(snapshot.value,3);assert.equal(snapshot.max,10);assert(snapshot.eta>=3);
+  assert.deepEqual(await status(dynamic.task),{state:"running",phase:"steps",value:6,max:8});
+  socket.emit("executing","example1",{node:"3"});
+  assert.deepEqual(await status(),{state:"running",phase:"executing"});
+  socket.emit("executed","example1",{node:"4"});
+  assert.equal((await status()).phase,"saving");
+  const old=socket;
+  socket.onclose();
+  assert.deepEqual(await status(),{state:"running"});
+  await new Promise(ok=>setTimeout(ok,2600));
+  await status();assert.notEqual(old,socket);
+  old.emit("progress","example1",{value:2,max:10});
+  assert.deepEqual(await status(),{state:"running"});
+  step("example1",7);assert.equal((await status()).value,7);
+  socket.emit("execution_interrupted","example1");
+  await assert.rejects(status(),/取消/);
+  socket.emit("execution_error","example2");
+  await assert.rejects(status(dynamic.task),/执行失败/);
+  assert.equal(count,2);
+  console.log("PASS encrypted multi-task isolation, measured ETA, new node reset, save, reconnect, cancellation, failure");
   console.log("PASS encrypted catalog, empty, private path, unsupported, revoked, positive pair, exact long prompt");
   assert.equal((await native(address+"/v1",{method:"POST",body:JSON.stringify(input)})).status,404);
   console.log("PASS encrypted request, lost acknowledgment, single enqueue, queue, input restrictions");
