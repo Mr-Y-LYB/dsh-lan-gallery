@@ -1,4 +1,4 @@
-name: Dshgallery upgrade verification
+name: Dshgallery signed 50200 to 50300 smoke test
 on:
   workflow_dispatch:
   push:
@@ -50,23 +50,42 @@ jobs:
           adb -s emulator-5554 shell getprop sys.boot_completed | grep -q 1 || { tail -40 "$RUNNER_TEMP/avd.log"; exit 1; }
           adb -s emulator-5554 shell cmd connectivity airplane-mode enable
           adb -s emulator-5554 shell input keyevent 82
-      - name: Fetch the verified previous source tree (50200)
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          ref: 77a9fe02a88baf08c7e777576768cc9a3a8a2fea
-          path: baseline
-          persist-credentials: false
-      - name: Install, open launcher and verify retained state after upgrade
-        working-directory: android
+      - name: Install both public release assets, confirm identity and launch after in-place upgrade
         env:
           ANDROID_SERIAL: emulator-5554
-          DSH_DISPOSABLE_AVD: 'yes'
         run: |
-          python3 -m venv "$RUNNER_TEMP/test-venv"
-          source "$RUNNER_TEMP/test-venv/bin/activate"
-          python -m pip install PyYAML==6.0.2
-          bash build.sh unsigned
-          bash ../baseline/android/build.sh unsigned
-          BASELINE_APK="$PWD/../baseline/android/build/unsigned.apk" python -u test/upgrade.py
+          set -euo pipefail
+          pkg=cn.dsh.gallery.mobile
+          test "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" = 1
+          test -z "$(adb shell pm list packages "$pkg")"
+          for code in 50200 50300; do
+            apk="DSH-Gallery-$code.apk"
+            curl -fLsS --retry 2 "https://github.com/Mr-Y-LYB/dsh-lan-gallery/releases/download/android-$code/$apk" -o "$apk"
+            if [[ "$code" == 50200 ]]; then
+              sha=997e799c08d7a2531733f01a12b01c2fe78e5c552707e249110b7f84476e73d7
+            else
+              sha=d9072a2c79b55974f33ad8fb2169f84bccc20d731692122ea914b64046088965
+            fi
+            echo "$sha  $apk" | sha256sum -c -
+            "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$apk" > cert
+            grep -Fx 'Signer #1 certificate SHA-256 digest: 648bb80e18d3a07da6873abe88086b79202ffa8669cc06931bc000a4970f510d' cert
+            if [[ "$code" == 50200 ]]; then adb install "$apk"; else adb install -r "$apk"; fi
+            adb shell dumpsys package "$pkg" > "$code.info"
+            grep -F "versionCode=$code " "$code.info"
+            grep -E '^    (userId|firstInstallTime)=' "$code.info" > "$code.state"
+            test -s "$code.state"
+            adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n "$pkg/cn.dsh.gallery.MainActivity" | tee "$code.launch"
+            grep 'Status: ok' "$code.launch"
+            for i in {1..12}; do
+              adb shell uiautomator dump /sdcard/view.xml >/dev/null || continue
+              adb exec-out cat /sdcard/view.xml > view.xml
+              if grep -q '配对电脑' view.xml; then break; fi
+              sleep 1
+            done
+            grep -q '配对电脑' view.xml
+            adb shell am force-stop "$pkg"
+          done
+          diff -u 50200.state 50300.state
+          echo 'PASS official APK signatures, retained installation identity and both launcher WebViews'
       - if: always()
         run: '"$ANDROID_HOME/platform-tools/adb" -s emulator-5554 emu kill || true'
