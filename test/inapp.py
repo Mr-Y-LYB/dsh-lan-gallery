@@ -31,7 +31,7 @@ def back():sh("input","keyevent",4)
 def error():
  diag(dump())
  print([l[:180] for l in sh("dumpsys","jobscheduler").splitlines() if pkg in l][-15:])
- print([l[:240] for l in sh("logcat","-d","-t","2500").splitlines() if re.search("PackageInstaller|PackageManager.*gallery|AndroidRuntime|UpdateJob|INSTALL_FAILED",l)][-25:])
+ print([l[:240] for l in sh("logcat","-d","-t","2500").splitlines() if re.search("PackageInstaller|PackageManager.*gallery|FATAL EXCEPTION|UpdateJob|INSTALL_FAILED",l)][-25:])
 try:
  launch()
  find('发现新版本',timeout=36);diag(dump())
@@ -47,11 +47,12 @@ try:
  tap("Allow from this source|允许来自此来源|switch_widget","settings")
  time.sleep(1);back()
  print("Installation source state",sh("cmd","appops","get",pkg,"REQUEST_INSTALL_PACKAGES"))
- assert any(x=="自动安装更新" and k=="true" for x,b,p,c,k in dump())
- for i in range(60):
+ assert "allow" in sh("cmd","appops","get",pkg,"REQUEST_INSTALL_PACKAGES")
+ for i in range(45):
   if "更新已验证" in sh("dumpsys","notification","--noredact"):break
   if "未能下载" in sh("dumpsys","notification","--noredact"):break
   time.sleep(1)
+ print([x[:130] for x in sh("dumpsys","notification","--noredact").splitlines() if "更新" in x][-8:])
  sh("cmd","statusbar","expand-notifications")
  tap("更新已验证","systemui")
  tap("^Update$|^Install$|^安装$|^更新$","packageinstaller",25)
