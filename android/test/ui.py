@@ -207,7 +207,7 @@ with sync_playwright() as pw:
     expect(prompt.get_by_role("alert")).to_contain_text("授权")
     p.evaluate("window.authorized=true")
     click("重试更新")
-    expect(prompt).to_contain_text("确认安装")
+    expect(prompt).to_contain_text("请在系统中确认安装")
     assert count("/update/install")==1
     click("稍后")
     expect(prompt).to_have_count(0)

@@ -1,4 +1,4 @@
-# Dshgallery · Android v0.5.3
+# Dshgallery · Android v0.5.3.1
 
 基于 [dsh-lan-gallery 0.5.1](https://github.com/Mr-Y-LYB/dsh-lan-gallery/tree/299ce1f04429d62138b1a3ec3e90998f8ec382e8) 开发。该提交与旧版索引固定的 `f3d3050` 仅有索引差异。Android 源码位于 `android/`，正式包名固定为 `cn.dsh.gallery.mobile`。手机无需 DSH Go，可和原插件共存。电脑继续使用原有 Windows / DeepSeek Harness 图库服务、工作流和目录配置。
 
@@ -10,9 +10,16 @@
 
 ## Android 版本
 
-手机桌面、安装器、应用内和更新通知的显示名统一为 **Dshgallery**。版本 v0.5.3，内部版本号 50300。未配对时仅「图库」中部按钮可打开配对框。「生图」显示说明，「设备」保留状态和设置。配对后可管理连接、同步、重连和解除配对。版本与更新面板显示检查结果、授权和任务调度状态，更新历史逐条展开。
+手机桌面、安装器、应用内和更新通知的显示名统一为 **Dshgallery**。版本 v0.5.3.1，内部版本号 50301。未配对时仅「图库」中部按钮可打开配对框。「生图」显示说明，「设备」保留状态和设置。配对后可管理连接、同步、重连和解除配对。版本与更新面板显示检查结果、授权和任务调度状态，更新历史逐条展开。
 
 保留原应用。50108 的调试私钥不在可用云端工作目录中。默认本地预览包 cn.dsh.gallery.preview 可单独安装，不会直接使用旧版的私有配对和离线原图。请在新应用中重新配对。不要为试装清除旧版数据或卸载旧版。电脑端可以继续沿用 0.5.0 或 0.5.1。
+
+## 应用内更新
+
+- v0.5.3.1 为维护候选。打开或回到应用时检测到新版，提示中仅保留版本、更新要点、稍后和立即更新。手动入口位于「设备 → 版本与更新」。
+- 点击「立即更新」时，如果 Android 提示允许安装此来源的应用，请自行决定是否授权。授权后会下载并校验同应用、同签名、版本更高的安装包，再交给系统确认。此操作不会开启自动安装，也不要求通知权限。拒绝或中断后可以重试。
+- v0.5.2 和 v0.5.3 旧包只有发布页链接和自动安装设置。若系统通知确认不可用，可从 GitHub Releases 下载正式 APK 后直接覆盖。不要卸载或清除数据。预览版无法覆盖正式版。
+- 验证用的 test/android/UpdateFlow.py 仅在空白 Android 模拟器上运行。它在临时副本中创建一对预览 APK，将更新连接指向本地 HTTPS 测试服务。测试证书只存在于临时副本。普通构建继续使用 GitHub 和 Android 系统信任链。
 
 ## 稳定签名与更新
 
@@ -87,7 +94,7 @@ Linux 或 WSL，JDK 17 / 21、Android SDK Platform 35、Build Tools 35.0.0、bas
 cd android
 ./build.sh
 # 可选，在自己的测试设备上安装
-adb install -r build/DSH-Gallery-50300-preview.apk
+adb install -r build/DSH-Gallery-50301-preview.apk
 ```
 
 构建通过 aapt2、javac、D8、zipalign 和 apksigner 完成，密钥初次在 `build/debug.jks` 本地生成。此包用调试证书签名，未开启 WebView 远程调试。源码包不包含签名私钥。自行重编译签名会不同，无法直接覆盖本次试装包。卸载会清除配对和离线缓存，请先导出所需图片。正式分发前需建立独立发布签名。
@@ -102,7 +109,7 @@ bash test/run.sh
 
 `test/fixture.mjs` 使用上层仓库实际的 encryptedServer 和随机测试密钥。Java 客户端替换的只有底层连接。测试包含断线、重启、校验失败和清理。`test/ui.py` 加载应用入口，用合成图和模拟 Android 接口运行移动交互。原插件的 mobile、stream、comfy、viewer 测试单独执行。
 
-附加验证可使用 Node.js 22+ 和已安装 Pillow 的 Python 执行 `bash test/plugin.sh`。它会在新的临时 HOME 中生成一张随机 PNG 并运行另外八组原插件测试，不读取实际用户图库。构建后运行 `python test/check_apk.py build/DSH-Gallery-50300-preview.apk "$ANDROID_HOME/build-tools/35.0.0/aapt"` 可校验 APK 入口、SDK 版本、权限和所有本地资源。
+附加验证可使用 Node.js 22+ 和已安装 Pillow 的 Python 执行 `bash test/plugin.sh`。它会在新的临时 HOME 中生成一张随机 PNG 并运行另外八组原插件测试，不读取实际用户图库。构建后运行 `python test/check_apk.py build/DSH-Gallery-50301-preview.apk "$ANDROID_HOME/build-tools/35.0.0/aapt"` 可校验 APK 入口、SDK 版本、权限和所有本地资源。
 
 
 ## 界面与无障碍回归
@@ -121,7 +128,7 @@ bash test/run.sh
 # 在 android 目录内，沿用前述 SDK 配置
 ./build.sh
 test/android/build-probe.sh
-adb install -r build/DSH-Gallery-50300-preview.apk
+adb install -r build/DSH-Gallery-50301-preview.apk
 adb install -r build/probe.apk
 adb shell am instrument -w cn.dsh.gallery.probe/.Probe
 # 确认打印 PASS complete，再检查常规启动

@@ -723,7 +723,7 @@ public final class Probe extends Instrumentation {
           expect("document.querySelector('.updates-row')", "device settings");
           eval("document.querySelector('.updates-row').click()");
           expect("document.querySelector('.updates .check-now')", "update controls");
-          expect("/^v[0-9]+[.][0-9]+[.][0-9]+$/.test(document.querySelector('.build-line small').textContent)",
+          expect("/^v[0-9]+[.][0-9]+[.][0-9]+(?:[.][0-9]+)?$/.test(document.querySelector('.build-line small').textContent)",
               "public version in the update panel");
           capture(false,"updates");
           runOnMainSync(() -> activity.onBackPressed());

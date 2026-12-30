@@ -239,7 +239,7 @@ public final class UpdateJob extends JobService {
             status==PackageInstaller.STATUS_FAILURE_STORAGE?"空间不足，请清理后重试":
             status==PackageInstaller.STATUS_FAILURE_BLOCKED?"系统阻止了安装，请检查安装权限":
             "系统未完成安装，请重试";
-        if(manual && foreground!=null)prefs(c).edit().putString("status",message).apply();
+        if(manual)prefs(c).edit().putString("status",message).apply();
         else report(c,message,null);
       }
       if(foreground!=null)foreground.installChanged();

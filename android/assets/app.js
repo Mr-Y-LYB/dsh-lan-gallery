@@ -169,13 +169,14 @@ function updateItems(notes) {
     .filter(x=>/^(?:[•*-]|\d+\.)\s*/.test(x))
     .map(x=>x.replace(/^(?:[•*-]|\d+\.)\s*/,"").replace(/\*\*/g,"").trim())
     .filter(x=>x && x.length<=96 && !/https?:|www\.|\.apk|github|sha-?256|[0-9a-f]{16}|[0-9]{5,}|校验文件|索引地址|下载地址|[\[\]<>#\u202a-\u202e]/i.test(x));
-  return lines.length?lines.slice(0,4):["优化应用体验与稳定性。"];
+  return lines.length?lines.slice(0,4):["此版本未提供简短更新说明。"];
 }
 function InstallNow({offer,compact,close}) {
   const [stage,status]=useState("");
   const [error,warn]=useState("");
   const task=useRef(null);
   const last=useRef(0);
+  const submitted=useRef(false);
   useEffect(()=>{
     let live=true;
     async function refresh(){
@@ -183,14 +184,17 @@ function InstallNow({offer,compact,close}) {
       try{
         const state=await request("/update/config");
         if(live && token===last.current && state.message){
-          status("");warn(state.message);
+          submitted.current=false;status("");warn(state.message);
         }
       }catch(_){}
     }
+    const resume=()=>{if(submitted.current)refresh()};
+    window.addEventListener("foreground",resume);
     window.addEventListener("installstatus",refresh);
     return ()=>{
       live=false;
       if(task.current)task.current.abort();
+      window.removeEventListener("foreground",resume);
       window.removeEventListener("installstatus",refresh);
     };
   },[]);
@@ -199,15 +203,17 @@ function InstallNow({offer,compact,close}) {
     const attempt=new AbortController();
     const token=++last.current;
     task.current=attempt;
+    submitted.current=false;
     warn("");
     try{
       status("正在确认安装权限…");
       const config=await request("/update/authorize",{signal:attempt.signal});
       if(!config.allowed)throw Error("尚未允许安装，请授权后重试");
       status("正在下载并验证更新…");
+      submitted.current=true;
       await request("/update/install",{signal:attempt.signal,data:{code:offer.code}});
       if(token===last.current)status("请在系统中确认安装");
-    }catch(e){if(!attempt.signal.aborted){status("");warn(e.message);}}
+    }catch(e){submitted.current=false;if(!attempt.signal.aborted){status("");warn(e.message);}}
     finally{task.current=null;}
   }
   const busy=!!stage && stage!=="请在系统中确认安装";

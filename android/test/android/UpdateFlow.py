@@ -37,7 +37,7 @@ def back():sh("input","keyevent",4)
 def error():
  diag(dump())
  print([l[:180] for l in sh("dumpsys","jobscheduler").splitlines() if pkg in l][-15:])
- print([l[:240] for l in sh("logcat","-d","-t","2500").splitlines() if re.search("PackageInstaller|PackageManager.*gallery|AndroidRuntime|UpdateJob|INSTALL_FAILED",l)][-25:])
+ print([l[:240] for l in sh("logcat","-d","-t","2500").splitlines() if re.search("PackageInstaller|PackageManager.*gallery|FATAL EXCEPTION|UpdateJob|INSTALL_FAILED|SSLHandshake",l)][-25:])
 
 def run(*args,cwd=None):
  sp.run(args,cwd=cwd,check=True,stdout=sp.DEVNULL)
@@ -61,7 +61,7 @@ class HTTPS(http.server.BaseHTTPRequestHandler):
   self.wfile.write(data)
 assert os.getenv('ANDROID_SERIAL','').startswith("emulator-")
 assert not sh("pm","list","packages",pkg)
-assert sh('cmd','connectivity','airplane-mode')=='enabled'
+assert sh("settings","get","global","airplane_mode_on")=="1"
 root=Path(__file__).resolve().parents[2]
 with tempfile.TemporaryDirectory() as td:
  d=Path(td)
@@ -123,6 +123,7 @@ with tempfile.TemporaryDirectory() as td:
   assert "versionCode=50302 " in sh("dumpsys","package",pkg)
   launch();find("配对电脑");tap("^设备$");tap("版本与更新",scroll=True)
   find("v0.5.3.2")
+  find("自动安装更新",scroll=True)
   assert any(x=="自动安装更新" and k=="false" for x,b,p,c,k in dump())
   print("PASS foreground install, real PackageInstaller, matching signer, entry point and no auto opt-in")
  except:
