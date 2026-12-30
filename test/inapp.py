@@ -13,7 +13,7 @@ def dump():
   return [(n.get('text') or n.get('content-desc') or n.get("resource-id") or '',n.get("bounds"),n.get("package"),n.get("clickable"),n.get("checked")) for n in root.iter('node')]
  except Exception:return []
 def diag(nodes):
- print([(x[:42],b,p.split('.')[-1],c,k) for x,b,p,c,k in nodes if x and 'systemui' not in p][:32])
+ print([(x[:42],b,p.split('.')[-1],c,k) for x,b,p,c,k in nodes if x and ('systemui' not in p or '更新' in x or 'DSH' in x)][:32])
 def swipe():sh('input','swipe',530,1500,530,690,400)
 def find(q,who=pkg,timeout=18,scroll=False):
  end=time.time()+timeout;nodes=[]
@@ -46,7 +46,8 @@ try:
  tap("允许安装此来源",scroll=True)
  tap("Allow from this source|允许来自此来源|switch_widget","settings")
  time.sleep(1);back()
- find("已开启|系统可能要求",scroll=True)
+ print("Installation source state",sh("cmd","appops","get",pkg,"REQUEST_INSTALL_PACKAGES"))
+ assert any(x=="自动安装更新" and k=="true" for x,b,p,c,k in dump())
  for i in range(60):
   if "更新已验证" in sh("dumpsys","notification","--noredact"):break
   if "未能下载" in sh("dumpsys","notification","--noredact"):break
