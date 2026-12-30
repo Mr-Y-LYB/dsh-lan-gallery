@@ -19,7 +19,7 @@ const server=encryptedServer(key,()=>assert.fail("unexpected gallery call"),draw
 await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
 const address="http://127.0.0.1:"+server.address().port;
 const native=fetch;
-let count=0,lost=true;
+let count=0,lost=true,expected="青色茶杯";
 globalThis.fetch=async(path,options)=>{
   if(path.startsWith("https://ntfy.sh/")){
     const secret=createHmac("sha256",Buffer.from(key,"hex")).update("dsh-gallery/v1/address").digest();
@@ -37,12 +37,14 @@ globalThis.fetch=async(path,options)=>{
   if(path==="http://127.0.0.1:8188/prompt"){
     count++;
     const {prompt}=JSON.parse(options.body);
-    assert.equal(prompt[1].inputs.text,"青色茶杯");
-    assert.deepEqual(prompt[2].inputs,{seed:0,steps:8});
-    assert.deepEqual(prompt[3].inputs,{seed:1,steps:4});
+    assert.equal(prompt[1].inputs.text,expected);
+    if(prompt[5])assert.equal(prompt[5].inputs.text,"不要改动");
+    assert.deepEqual(prompt[2].inputs,{...graph[2].inputs,seed:0});
+    assert.deepEqual(prompt[3].inputs,{...graph[3].inputs,seed:1});
     assert.deepEqual(prompt[4],graph[4]);
     return Response.json({prompt_id:"example"});
   }
+  if(path.endsWith("/system_stats"))return Response.json({});
   if(path.endsWith("/history/example"))return Response.json({});
   if(path.endsWith("/queue"))return Response.json({queue_pending:[[1,"example"]],queue_running:[]});
   assert.fail("unexpected URL");
@@ -57,6 +59,31 @@ try{
   await assert.rejects(request({...input,task:newKey(),prompt:" "}),/提示词/);
   await assert.rejects(request({op:"original",task:newKey()}),/已过期/);
   assert.equal(count,1);
+  assert.deepEqual(await request({op:"ping"}),{state:"online"});
+  const list=()=>request({op:"ping",catalog:true});
+  await writeFile(config,JSON.stringify({}));
+  assert.deepEqual((await list()).workflows,[]);
+  graph[5]=node("CLIPTextEncode",{text:"不要改动"});
+  for(const i of [2,3]){
+    graph[i].inputs.positive=["1",0];
+    graph[i].inputs.negative=["5",0];
+  }
+  await writeFile(file,JSON.stringify(graph));
+  await writeFile(config,JSON.stringify({"漫画插画":file,bad:join(dir,"absent.json"),"/hidden":file}));
+  const data=await list();
+  assert.equal(data.unavailable,2);
+  assert.equal(data.workflows.length,1);
+  assert.equal(data.workflows[0].label,"漫画插画");
+  assert(!JSON.stringify(data).includes(dir));
+  assert.equal(count,1);
+  const dynamic={...input,workflow:data.workflows[0].id,task:newKey()};
+  expected="山水🙂".repeat(750)+" END";
+  await request({...dynamic,prompt:expected});
+  assert.equal(count,2);
+  await writeFile(config,JSON.stringify({}));
+  await assert.rejects(request({...dynamic,task:newKey()}),/未配置/);
+  assert.equal(count,2);
+  console.log("PASS encrypted catalog, empty, private path, unsupported, revoked, positive pair, exact long prompt");
   assert.equal((await native(address+"/v1",{method:"POST",body:JSON.stringify(input)})).status,404);
   console.log("PASS encrypted request, lost acknowledgment, single enqueue, queue, input restrictions");
 }finally{
