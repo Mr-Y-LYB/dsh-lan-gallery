@@ -1657,3 +1657,24 @@ nav [aria-current] .power {stroke-dasharray:11}
   .lg-root .lg-view.details .lg-meta.open {height:var(--drag-size,76%)}
   .lg-root .lg-view .lg-meta .sheet-grip {font-size:0;gap:0}
 }
+
+.studio .job-track,.studio .result {
+  padding:16px;border-radius:22px;background:var(--sheet);color:var(--fg);
+  margin:12px 0 18px;overflow-wrap:anywhere;scroll-margin-top:12px;
+}
+.studio .job-track {background:var(--tint);color:var(--ink)}
+.studio .job-row{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;justify-content:space-between}
+.studio .job-detail{font-size:.9rem;line-height:1.5;font-variant-numeric:tabular-nums}
+.studio .job-track-line{height:8px;overflow:hidden;border-radius:8px;background:var(--sheet);margin:12px 0}
+.job-track-line i{display:block;width:100%;height:100%;transform-origin:left;background:var(--accent);border-radius:8px}
+:root[data-motion=full] .job-track-line i{transition:transform .26s ease-out}
+.job-track-line:not([aria-valuenow]) i{width:33%}
+@media(prefers-reduced-motion:no-preference){
+  :root[data-motion=full] .job-track-line:not([aria-valuenow]) i{animation:processing 1.4s ease-in-out infinite alternate}
+}
+@keyframes processing{from{transform:translateX(0)}to{transform:translateX(202%)}}
+:root[data-motion=reduce] .job-track-line:not([aria-valuenow]) i{width:100%;opacity:.25}
+.studio .result button{margin:4px 6px 4px 0}
+.studio .result p:last-child{font-size:.9rem;color:var(--muted);line-height:1.55}
+.studio .studio-grid>div{min-width:0}
+.studio .studio-grid .note{scroll-margin-top:14px}

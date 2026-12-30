@@ -45,13 +45,16 @@ window.Phone={systemDark(){return matchMedia("(prefers-color-scheme:dark)").matc
     if(path.startsWith("/save/")||path==="/original")r={message:"已保存至 "+(localStorage.tree||"Download/DSH Gallery")};
     if(path==="/draw"&&data.op==="ping"){
       const names=["自然光","人像","A 模板","B 模板","细节控制","动作控制"];
-      r={state:"online",workflows:names.map((label,i)=>({label,id:"wf_"+ids[i]}))};
+      r={state:"online",progress:1,workflows:names.map((label,i)=>({label,id:"wf_"+ids[i]}))};
       if(window.discovery==="legacy")delete r.workflows;else r.upload={version:1,part:8192,max:1048576,negative:true};
       if(window.discovery==="empty")r.workflows=[];
       if(window.discovery==="error")error="无法连接 ComfyUI";
     }
     if(path==="/draw"&&data.op==="submit"&&window.failFirst){window.failFirst=false;error="连接中断"}
     if(path==="/draw"&&data.op==="status")r={state:"done",width:640,height:480,seed:0,preview:"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lJ0AAAAASUVORK5CYII="};
+    if(path==="/draw" && data.op==="status" && window.timeline?.length){
+      r=window.timeline.shift();error=r.error||"";
+    }
     reply(id,error,r);
   },15)
 }};

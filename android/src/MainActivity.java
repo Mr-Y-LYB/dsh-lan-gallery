@@ -308,7 +308,8 @@ public final class MainActivity extends Activity {
           ++privacyEpoch;
           getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
           // Wait for a window traversal before permitting React to mount the viewer.
-          view.postOnAnimation(() -> view.postOnAnimation(() -> {
+          WebView source=view;
+          source.postOnAnimation(() -> source.postOnAnimation(() -> {
             if (calls.remove(id,call)) respond(call,id,"",null);
           }));
         });

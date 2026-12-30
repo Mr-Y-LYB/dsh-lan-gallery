@@ -193,7 +193,7 @@ function UpdateSheet({version, initial, close, closing}) {
   const newer=result && result.state==="new";
   const [expanded,expand]=useState("");
   const logs=[
-    ["v0.5.3","长提示词与分片续传","支持 1 MiB 任务和独立负面提示词，需配套电脑扩展。修复生图原图保存，仅看图详情限制截屏和录屏。"],
+    ["v0.5.3","长提示词与分片续传","配套电脑扩展支持 1 MiB 任务、负面提示词和节点进度。修复生图原图保存，仅看图详情限制截屏和录屏。"],
     ["v0.5.2","新版图标、可拖动参数面板与工作流发现","改善主题与点击反馈。支持完整编辑和复制长提示词，自动读取电脑已授权的工作流。"],
     ["v0.5.1","独立图库与生图","支持加密配对、离线原图、预览与参数并行加载、导出目录和更新检测。"]
   ];
@@ -418,6 +418,13 @@ function Studio({ visible, paired, photos, setDrawing, draft }) {
     [note, say] = useState(""),
     [result, show] = useState(null);
   const [saving, setSaving] = useState(false);
+  const [steps,setSteps]=useState(null);
+  const tracker=useRef(),output=useRef();
+  useEffect(()=>{
+    if (!visible) return;
+    const panel=busy?tracker.current:result?output.current:null;
+    if(panel) panel.scrollIntoView({block:"start"});
+  },[busy,result,visible]);
   const current = useRef();
   useEffect(() => {
     if (!draft || current.current) return;
@@ -450,7 +457,7 @@ function Studio({ visible, paired, photos, setDrawing, draft }) {
       const notice=legacy?"电脑已连接 · 旧版插件，请手动选择已配置的模板":
         (ids.length?"已连接 · "+ids.length+" 个已授权工作流":"已连接 · 暂无可用工作流，请检查电脑端 comfy-go.json")+
         (skipped?" · "+skipped+" 项未加载":"");
-      setCatalog({items,state:legacy?"legacy":"ready",notice,extended:data.upload && data.upload.version===1 && data.upload.part===8192 && data.upload.max>=1048576});
+      setCatalog({items,live:data.progress===1,state:legacy?"legacy":"ready",notice,extended:data.upload && data.upload.version===1 && data.upload.part===8192 && data.upload.max>=1048576});
     }catch(e){
       if(scan.current===c && !c.signal.aborted)setCatalog({items:{},state:"error",notice:e.message+" · 可重试或手动选择旧版模板"});
     }finally{if(scan.current===c)scan.current=null}
@@ -476,21 +483,39 @@ function Studio({ visible, paired, photos, setDrawing, draft }) {
       signal = control.signal;
     current.current = control;
     const timer = setTimeout(() => control.abort(), 900000);
+    setSteps(null);
     working(true);
     setDrawing(true);
     say("正在连接电脑…");
     show(null);
     const send = (data) => request("/draw", { data: { ...data, task }, signal,
       progress:data.op==="submit"?pct=>say("正在加密上传 · "+pct+"%"):undefined });
-    retryTask.current={task,encoded};
-    let submitted=false;
+    let submitted=!!(retrying && retryTask.current.submitted);
+    retryTask.current={task,encoded,submitted};
     try {
-      await send(submission);
+      if(!submitted)await send(submission);
       submitted=true;
+      retryTask.current.submitted=true;
       say("已提交到 ComfyUI");
+      let failures=0;
+      const delay=ms=>new Promise(resolve=>{
+        const done=()=>{clearTimeout(timer);signal.removeEventListener("abort",done);resolve()};
+        const timer=setTimeout(done,ms);
+        signal.addEventListener("abort",done,{once:true});
+      });
       while (!signal.aborted) {
-        await new Promise((resolve) => setTimeout(resolve, 3500));
-        const r = await send({ op: "status" });
+        await delay(failures?Math.min(8000,1000*2**failures):catalog.live?950:3500);
+        if(signal.aborted)break;
+        let r;
+        try {
+          r=await send({op:"status"});
+          failures=0;
+        } catch(e){
+          setSteps(null);
+          if(signal.aborted || !/连接|网络|中断|暂不可用/.test(e.message) || ++failures>3)throw e;
+          say("连接中断，正在恢复任务状态…");
+          continue;
+        }
         if (r.state === "done") {
           retryTask.current=null;
           show({ ...r, task, prompt, workflow });
@@ -498,14 +523,15 @@ function Studio({ visible, paired, photos, setDrawing, draft }) {
           photos(false);
           return;
         }
-        say(
-          r.state === "queued"
-            ? "排队中 · 第 " + r.position + " 位"
-            : r.state === "running"
-              ? "正在生成…"
-              : "正在确认结果…",
-        );
+        const measured=r.state==="running" && r.phase==="steps" && Number.isSafeInteger(r.value) &&
+          Number.isSafeInteger(r.max) && r.value>=0 && r.value<=r.max && r.max>0;
+        setSteps(measured?r:null);
+        say(r.state==="queued" ? "排队中 · 第 "+r.position+" 位" :
+          r.state!=="running" ? "正在确认结果…" :
+          measured ? "当前节点进度" : r.phase==="saving" ? "正在保存结果…" :
+          r.phase==="preparing" ? "正在准备工作流…" : "正在生成…");
       }
+      if(signal.aborted)throw Error("已停止");
     } catch (e) {
       if(!signal.aborted && !/连接|网络|中断|分片未确认|已停止/.test(e.message))retryTask.current=null;
       say(signal.aborted ? (submitted?"已停止等待，已提交的电脑任务仍会继续。":"已停止传输。若电脑已接收，重试会沿用同一任务。") : e.message);
@@ -539,6 +565,18 @@ function Studio({ visible, paired, photos, setDrawing, draft }) {
       h("h1", null, "生图"),
       paired && button("刷新工作流",[symbol(glyphs.refresh),"刷新"],()=>{if(!scan.current)discover()},"tonal discover"+(catalog.state==="loading"?" lg-working":"")),
     ),
+    busy && h("section",{ref:tracker,className:"job-track","aria-label":"生图进度"},
+      h("div",{className:"job-row"},
+        h("strong",{role:"status"},note),
+        act("停止等待",()=>current.current?.abort(),"tonal")),
+      h("div",{className:"job-track-line",role:"progressbar","aria-label":steps?"当前节点进度":"生图状态",
+          "aria-valuemin":0,"aria-valuemax":steps?steps.max:100,"aria-valuenow":steps?steps.value:undefined,
+          "aria-valuetext":steps?steps.value+" / "+steps.max:note},
+        h("i",{style:steps?{transform:"scaleX("+steps.value/steps.max+")"}:undefined})),
+      h("div",{className:"job-row job-detail"},
+        h("span",null,steps?steps.value+" / "+steps.max+" · "+Math.floor(steps.value/steps.max*100)+"%":workflows[workflow]),
+        steps && h("span",null,Number.isSafeInteger(steps.eta)&&steps.eta>0&&steps.eta<86400?
+          "本阶段约剩 "+(steps.eta>=90?Math.ceil(steps.eta/60)+" 分钟":steps.eta+" 秒"):"本阶段用时待估"))),
     !paired
       ? h(
           "article",
@@ -596,19 +634,16 @@ function Studio({ visible, paired, photos, setDrawing, draft }) {
               }),
             ),
             invalid && h("p", { role:"alert", className: "danger" }, "请输入 0 至 2147483647 的整数"),
-            busy
-              ? act("停止等待", () => current.current.abort(), "tonal wide")
-              : act(retrying?"重试同一任务":"开始生成", generate, "filled wide", saving || invalid || !prompt.trim() || tooLarge || needsExtension || !ready),
+            !busy && act(retrying?"重试同一任务":"开始生成", generate, "filled wide", saving || invalid || !prompt.trim() || tooLarge || needsExtension || !ready),
             h("p", { className: "help" }, catalog.extended?"支持加密分片 · 每个任务最多 1 MiB，包含正负提示词和任务信息。":"旧电脑仅支持 12 KiB 加密请求，部分版本限 1600 字。长提示词请更新电脑扩展。"),
           ),
           h(
             "div",
             null,
-            note &&
+            !busy && note &&
               h(
                 "p",
-                { role: "status", className: "note" },
-                busy && h("i", { className: "lg-spinner" }),
+                { role: "status", className: "note", ref:output },
                 note,
               ),
             result &&

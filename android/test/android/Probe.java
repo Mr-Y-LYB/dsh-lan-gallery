@@ -8,6 +8,8 @@ import android.net.Uri;
 import android.os.*;
 import android.provider.MediaStore;
 import android.view.*;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.provider.DocumentsContract;
 import android.webkit.*;
 import java.io.*;
 import java.lang.reflect.*;
@@ -225,7 +227,7 @@ public final class Probe extends Instrumentation {
   private byte[] original;
   private Object wire;
   private volatile String generatedTask;
-  private volatile int requests,parts;
+  private volatile int requests,parts,polls,submittedCount;
   private final class Synthetic extends java.net.HttpURLConnection {
     ByteArrayOutputStream payload=new ByteArrayOutputStream();
     Synthetic() throws Exception {super(new java.net.URL("https://gallery.invalid/v1"));}
@@ -240,6 +242,7 @@ public final class Probe extends Instrumentation {
         org.json.JSONObject req=new org.json.JSONObject(new String(
             (byte[])call(wire,"crypt","request",payload.toByteArray(),false),"UTF-8"));
         String path=req.getString("path"),type="application/json";
+        int code=200;
         String text="{}";
         String img=android.util.Base64.encodeToString(original,android.util.Base64.NO_WRAP);
         if(path.equals("/feed")||path.equals("/list")){
@@ -248,9 +251,19 @@ public final class Probe extends Instrumentation {
         }else if(path.equals("/draw")){
           org.json.JSONObject input=req.getJSONObject("input");
           String op=input.getString("op");
-          if(op.equals("ping")) text="{\"state\":\"online\"}";
-          else if(op.equals("submit")) generatedTask=input.getString("task");
-          else if(op.equals("status")) text="{\"state\":\"done\",\"width\":60,\"height\":50,\"seed\":0,\"preview\":\""+img+"\"}";
+          if(op.equals("ping")) text="{\"state\":\"online\",\"progress\":1}";
+          else if(op.equals("submit")) {generatedTask=input.getString("task");submittedCount++;}
+          else if(op.equals("status")&&generatedTask.equals(input.getString("task"))){
+            switch(++polls){
+              case 1: text="{\"state\":\"queued\",\"position\":2}";break;
+              case 2: code=400;text="{\"error\":\"连接中断\"}";break;
+              case 3: case 4: text="{\"state\":\"running\",\"phase\":\"steps\",\"value\":4,\"max\":8,\"eta\":9}";break;
+              case 5: text="{\"state\":\"running\",\"phase\":\"saving\"}";break;
+              case 7: code=400;text="{\"error\":\"工作流执行失败\"}";break;
+              case 8: case 9: case 10: text="{\"state\":\"running\"}";break;
+              default: text="{\"state\":\"done\",\"width\":60,\"height\":50,\"seed\":0,\"preview\":\""+img+"\"}";
+            }
+          }
           else if(op.equals("original") && generatedTask.equals(input.getString("task"))){
             type="image/png";
             requests++;
@@ -259,7 +272,7 @@ public final class Probe extends Instrumentation {
           type="image/png"; parts++;
         }else if(path.startsWith("/j/"))text="{\"prompt\":\"synthetic\"}";
         ByteArrayOutputStream reply=new ByteArrayOutputStream();
-        reply.write(("{\"status\":200,\"type\":\""+type+"\"}\n").getBytes("UTF-8"));
+        reply.write(("{\"status\":"+code+",\"type\":\""+type+"\"}\n").getBytes("UTF-8"));
         reply.write(type.equals("image/png") ? original : text.getBytes("UTF-8"));
         return new ByteArrayInputStream((byte[])call(wire,"crypt","reply/"+req.getString("id"),reply.toByteArray(),true));
       }catch(Exception e){throw new IOException(e);}
@@ -288,6 +301,63 @@ public final class Probe extends Instrumentation {
         }finally{cr.delete(row,null,null);}
       }
     }
+  }
+
+  private boolean clickSystem(String label) throws Exception {
+    for(int n=0;n<24;n++){
+      Thread.sleep(250);
+      AccessibilityNodeInfo root=getUiAutomation().getRootInActiveWindow();
+      if(root==null || !String.valueOf(root.getPackageName()).endsWith(".documentsui"))continue;
+      for(AccessibilityNodeInfo button:root.findAccessibilityNodeInfosByText(label)){
+        if(!label.equalsIgnoreCase(String.valueOf(button.getText())))continue;
+        while(button!=null&&!button.isClickable())button=button.getParent();
+        if(button!=null&&button.isEnabled()&&button.performAction(AccessibilityNodeInfo.ACTION_CLICK))return true;
+      }
+    }
+    return false;
+  }
+
+  // Empty CI emulator only. Use DocumentsUI's normal folder grant, never shell grants.
+  private void customFolder() throws Exception {
+    eval("window.picked=null;request('/storage/choose').then(v=>window.picked=v).catch(()=>window.picked={})");
+    if(!clickSystem("Pictures") || !clickSystem("Use this folder") || !clickSystem("Allow")){
+      note("SKIP system picker layout unsupported, no custom-folder assertion");
+      getUiAutomation().performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK);
+      Thread.sleep(500);
+      AccessibilityNodeInfo root=getUiAutomation().getRootInActiveWindow();
+      if(root!=null&&String.valueOf(root.getPackageName()).endsWith(".documentsui"))
+        getUiAutomation().performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK);
+      return;
+    }
+    expect("window.picked && picked.custom && !picked.warning","system SAF grant");
+    ContentResolver resolver=getTargetContext().getContentResolver();
+    UriPermission perm=resolver.getPersistedUriPermissions().get(0);
+    check(perm.isReadPermission()&&perm.isWritePermission(),"persisted RW grant");
+    Uri tree=perm.getUri();
+    eval("document.querySelector('.result button').click()");
+    expect("document.querySelector('.note')?.innerText.includes('已保存至 Pictures')","result saved to SAF");
+    Uri children=DocumentsContract.buildChildDocumentsUriUsingTree(tree,DocumentsContract.getTreeDocumentId(tree));
+    boolean found=false;
+    try(Cursor c=resolver.query(children,new String[]{"document_id","_display_name"},null,null,null)){
+      while(c!=null&&c.moveToNext()){
+        if(!c.getString(1).startsWith("Comfy-"+generatedTask+"-"))continue;
+        Uri file=DocumentsContract.buildDocumentUriUsingTree(tree,c.getString(0));
+        try(InputStream in=resolver.openInputStream(file)){
+          byte[] data=new byte[original.length];
+          new DataInputStream(in).readFully(data);
+          check(in.read()==-1 && Arrays.equals(data,original),"SAF bytes");
+          found=true;
+        }finally{DocumentsContract.deleteDocument(resolver,file);}
+      }
+    }
+    check(found,"SAF output missing");
+    resolver.releasePersistableUriPermission(tree,Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+    eval("document.querySelector('.result button').click()");
+    expect("document.querySelector('.note')?.innerText.includes('授权已失效')","revoked SAF grant");
+    verifyFiles("Comfy-"+generatedTask,0);
+    eval("request('/storage/default').then(v=>window.resetFolder=!v.custom)");
+    expect("window.resetFolder","reset folder");
+    note("PASS system SAF, persisted RW permission, exact image, revoke, no silent fallback");
   }
 
   private void saveFromUi() throws Exception {
@@ -325,7 +395,10 @@ public final class Probe extends Instrumentation {
         "t.dispatchEvent(new Event('input',{bubbles:true}));})()");
     expect("Array.from(document.querySelectorAll('.studio button')).some(b=>b.innerText.includes('开始生成')&&!b.disabled)","ready to generate");
     eval("Array.from(document.querySelectorAll('.studio button')).find(b=>b.innerText.includes('开始生成')).click()");
+    expect("document.querySelector('.job-track')?.innerText.includes('正在恢复')","status reconnect");
+    expect("document.querySelector('.job-track')?.innerText.includes('约剩 9 秒') && document.querySelector('[role=progressbar]').getAttribute('aria-valuenow')==='4'","node progress and ETA");
     expect("document.querySelector('.result img')","generation result");
+    check(submittedCount==1,"no resubmit on reconnect");
     capture(false,"generation result");
     for(int i=1;i<=2;i++){
       eval("document.querySelector('.result button').click()");
@@ -336,11 +409,30 @@ public final class Probe extends Instrumentation {
     }
     verifyFiles("Comfy-"+generatedTask,2);
     note("PASS generated originals, duplicate names, correct MediaStore path, MIME, decoded pixels and bytes");
+    customFolder();
+    String start="Array.from(document.querySelectorAll('.studio button')).find(b=>b.innerText.includes('开始生成')).click()";
+    eval(start);
+    expect("document.querySelector('.note')?.innerText.includes('工作流执行失败') && !document.querySelector('.job-track')","failed job clears progress");
+    eval(start);
+    expect("document.querySelector('.job-track')?.innerText.includes('正在生成')","unknown progress");
+    eval("document.querySelector('.job-track button').click()");
+    expect("document.querySelector('.note')?.innerText.includes('已停止等待') && !document.querySelector('.job-track')","stop waiting");
+    eval("Array.from(document.querySelectorAll('.studio button')).find(b=>b.innerText.includes('重试同一任务')).click()");
+    expect("document.querySelector('.result img')","resume polling");
+    check(submittedCount==3,"retry must not submit accepted task");
     eval("document.querySelectorAll('nav button')[0].click()");
     expect("document.querySelector('.lg-cell').offsetWidth>0","return to gallery");
     eval("document.querySelector('.lg-cell').click()");
     expect("document.querySelector('.lg-stage img').alt.includes('原图')","cached full image");
     capture(true,"detail");
+    runOnMainSync(()->activity.moveTaskToBack(true));
+    Thread.sleep(700);
+    Intent resume=getTargetContext().getPackageManager().getLaunchIntentForPackage(getTargetContext().getPackageName());
+    resume.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+    getTargetContext().startActivity(resume);
+    Thread.sleep(900);
+    expect("!document.hidden && document.querySelector('.lg-view')","resumed viewer");
+    capture(true,"after resume");
     eval("document.querySelector('.lg-stage').click()");
     expect("document.querySelector('.lg-view.immersive')","fullscreen");
     capture(true,"fullscreen");
@@ -359,6 +451,10 @@ public final class Probe extends Instrumentation {
     runOnMainSync(()->activity.onBackPressed());
     expect("!document.querySelector('.lg-view')","close viewer");
     capture(false,"back to gallery");
+    runOnMainSync(()->activity.finish());
+    waitForIdleSync();
+    open();
+    capture(false,"fresh Activity");
   }
 
   private void storage() throws Exception {
