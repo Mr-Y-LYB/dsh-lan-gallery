@@ -38,6 +38,10 @@ try:
  tap("关闭版本与更新");tap("^设备$");tap("版本与更新",scroll=True);tap("检查更新")
  find("发现新版本")
  print("PASS startup and manual check. Now using real automatic installation control")
+ tap("管理更新通知",scroll=True)
+ tap("switch_widget|Show notifications|All Dshgallery notifications","settings")
+ time.sleep(.7);back()
+ find("允许更新通知",scroll=True)
  tap("自动安装更新",scroll=True)
  find("Allow from this source|允许来自此来源|switch_widget","settings")
  back()
@@ -48,6 +52,17 @@ try:
  time.sleep(1);back()
  print("Installation source state",sh("cmd","appops","get",pkg,"REQUEST_INSTALL_PACKAGES"))
  assert "allow" in sh("cmd","appops","get",pkg,"REQUEST_INSTALL_PACKAGES")
+ time.sleep(9)
+ assert "versionCode=50200 " in sh("dumpsys","package",pkg)
+ assert "更新已验证" not in sh("dumpsys","notification","--noredact")
+ sh("am","force-stop",pkg);launch()
+ find("发现新版本")
+ find("请允许通知|更新未完成|未能下载或验证更新",scroll=True)
+ print("PASS notification off blocks automatic confirmation. Re-enable and retry")
+ tap("允许更新通知",scroll=True)
+ tap("switch_widget|Show notifications|All Dshgallery notifications","settings")
+ time.sleep(.7);back()
+ find("管理更新通知",scroll=True)
  for i in range(45):
   if "更新已验证" in sh("dumpsys","notification","--noredact"):break
   if "未能下载" in sh("dumpsys","notification","--noredact"):break
