@@ -20,7 +20,7 @@ const link=(bytes)=>150+Math.ceil(bytes*8/6000);
 const loss=300; // deterministic stall for a retransmission, same absolute offset for both clients
 const time=(ms)=>ms+loss;
 window.trace={};
-window.Phone={systemDark:()=>false,tint(){},privacy(){},reduceMotion:()=>false,
+window.Phone={systemDark:()=>false,tint(){},viewerClosed(){},reduceMotion:()=>false,
  cancel(id){(timers.get(id)||[]).forEach(clearTimeout)},
  send(id,path){
   const later=(fn,ms)=>{const a=timers.get(id)||[];a.push(setTimeout(fn,ms));timers.set(id,a)};

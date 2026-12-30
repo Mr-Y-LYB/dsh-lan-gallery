@@ -4,7 +4,7 @@ from urllib.parse import urlparse
 
 mock = """
 window.calls=[];
-window.Phone={systemDark(){return matchMedia("(prefers-color-scheme:dark)").matches},privacy(){},tint(){},cancel(){},send(id,path,value){
+window.Phone={systemDark(){return matchMedia("(prefers-color-scheme:dark)").matches},viewerClosed(){},tint(){},cancel(){},send(id,path,value){
   const data=JSON.parse(value);
   const items=Array.from({length:12},(_,n)=>({mtime:1700000000-3600*n,bytes:1024,id:n.toString(16).padStart(32,"0")}));
   const ids=items.map(i=>i.id);

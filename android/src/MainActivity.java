@@ -91,7 +91,6 @@ public final class MainActivity extends Activity {
     UpdateJob.schedule(this,false);
     pairFile = new File(getNoBackupFilesDir(), "pair");
     cache = new File(getNoBackupFilesDir(), "images");
-    getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
     getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
     try {
       view = new WebView(this);
@@ -196,6 +195,8 @@ public final class MainActivity extends Activity {
       if (v.getParent() instanceof ViewGroup) ((ViewGroup) v.getParent()).removeView(v);
       v.destroy();
       view = null;
+      ++privacyEpoch;
+      getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
       if (!isFinishing() && !destroyed) {
         android.widget.Button retry = new android.widget.Button(MainActivity.this);
         styleRecovery(retry);
@@ -282,6 +283,9 @@ public final class MainActivity extends Activity {
         });
   }
 
+  // Main thread only. A stale visual-state callback cannot unlock a newer viewer.
+  private long privacyEpoch;
+
   final class Bridge {
     @JavascriptInterface
     public void cancel(int id) {
@@ -298,6 +302,18 @@ public final class MainActivity extends Activity {
         return;
       }
       if (calls.putIfAbsent(id, call) != null) return;
+      if (path.equals("/protect")) {
+        runOnUiThread(() -> {
+          if (!call.active() || view==null) { calls.remove(id,call); return; }
+          ++privacyEpoch;
+          getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+          // Wait for a window traversal before permitting React to mount the viewer.
+          view.postOnAnimation(() -> view.postOnAnimation(() -> {
+            if (calls.remove(id,call)) respond(call,id,"",null);
+          }));
+        });
+        return;
+      }
       if (path.equals("/update/enable") || path.equals("/update/notify") || path.equals("/update/background")) {
         runOnUiThread(()->{
           try {
@@ -369,16 +385,24 @@ public final class MainActivity extends Activity {
       }
     }
 
-    // The unpaired landing page is public. Pairing fields, gallery and results stay protected.
     @JavascriptInterface
-    public void privacy(boolean enteringCode) {
-      runOnUiThread(
-          () -> {
-            if (destroyed || !trusted) return;
-            if (enteringCode || gallery != null)
-              getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-            else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
-          });
+    public void viewerClosed() {
+      int owner=page;
+      runOnUiThread(() -> {
+        if (destroyed || !trusted || page!=owner || view==null) return;
+        long epoch=++privacyEpoch;
+        if ((getWindow().getAttributes().flags & WindowManager.LayoutParams.FLAG_SECURE)==0) return;
+        // Drop the flag only after the non-viewer frame has replaced the protected pixels.
+        view.postVisualStateCallback(epoch,new WebView.VisualStateCallback() {
+          public void onComplete(long id) {
+            if(view==null || destroyed || epoch!=privacyEpoch) return;
+            view.postOnAnimation(() -> {
+              if(!destroyed && trusted && page==owner && epoch==privacyEpoch)
+                getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            });
+          }
+        });
+      });
     }
 
     @JavascriptInterface
@@ -516,21 +540,32 @@ public final class MainActivity extends Activity {
     }
     if (path.matches("/save/" + ID))
       return save(g.original(path.substring(6)), "Gallery-" + path.substring(6), call);
-    if (path.equals("/draw") || path.equals("/original")) {
+    // The result card sends only a task ID. Never accept a filename, URL or operation from it.
+    if (path.equals("/original")) {
+      String task=input.optString("task","");
+      if (!task.matches(ID)) throw new RemoteError("任务编号无效，请从图库保存原图");
+      Reply r;
+      try {
+        r=g.wire.request(call,"/draw",new JSONObject().put("op","original").put("task",task));
+      } catch (RemoteError remote) {
+        throw remote;
+      } catch (IOException unavailable) {
+        throw new RemoteError("未取到原图，请检查电脑连接后重试，或到图库保存");
+      }
+      android.graphics.BitmapFactory.Options info=new android.graphics.BitmapFactory.Options();
+      info.inJustDecodeBounds=true;
+      android.graphics.BitmapFactory.decodeByteArray(r.data,0,r.data.length,info);
+      // Older hosts advertise PNG even for other supported output formats.
+      if (!r.type.matches("image/(png|jpeg|webp)") || info.outWidth<=0 || info.outHeight<=0
+          || info.outMimeType==null || !info.outMimeType.matches("image/(png|jpeg|webp)"))
+        throw new RemoteError("原图格式异常，请重试或从图库保存");
+      call.check();
+      if (gallery!=g) throw new RemoteError("连接已更改，请重新打开图库");
+      return save(new Gallery.Image(info.outMimeType,new ByteArrayInputStream(r.data)), "Comfy-"+task,call);
+    }
+    if (path.equals("/draw")) {
       String op = input.getString("op");
       if (!op.equals("ping") && !input.getString("task").matches(ID)) throw new IOException();
-      if (path.equals("/original")) {
-        Reply r =
-            g.wire.request(
-                call,
-                "/draw",
-                new JSONObject().put("op", "original").put("task", input.getString("task")));
-        if (!"image/png".equals(r.type)) throw new IOException();
-        return save(
-            new Gallery.Image(r.type, new ByteArrayInputStream(r.data)),
-            "Comfy-" + input.getString("task"),
-            call);
-      }
       if (!op.matches("ping|status|submit")) throw new IOException();
       if (op.equals("submit")) {
         call.uploading=pct->runOnUiThread(()->{

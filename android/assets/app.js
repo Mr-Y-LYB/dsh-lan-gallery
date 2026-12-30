@@ -193,7 +193,7 @@ function UpdateSheet({version, initial, close, closing}) {
   const newer=result && result.state==="new";
   const [expanded,expand]=useState("");
   const logs=[
-    ["v0.5.3","长提示词与分片续传","同步更新电脑端工作流扩展后可提交最多 1 MiB 的任务，支持独立负面提示词。"],
+    ["v0.5.3","长提示词与分片续传","支持 1 MiB 任务和独立负面提示词，需配套电脑扩展。修复生图原图保存，仅看图详情限制截屏和录屏。"],
     ["v0.5.2","新版图标、可拖动参数面板与工作流发现","改善主题与点击反馈。支持完整编辑和复制长提示词，自动读取电脑已授权的工作流。"],
     ["v0.5.1","独立图库与生图","支持加密配对、离线原图、预览与参数并行加载、导出目录和更新检测。"]
   ];
@@ -517,7 +517,9 @@ function Studio({ visible, paired, photos, setDrawing, draft }) {
     }
   }
   async function save() {
+    if (saving) return;
     setSaving(true);
+    say("正在获取并保存原图…");
     try {
       say((await request("/original", { data: { task: result.task } })).message);
     } catch (e) {
@@ -899,9 +901,34 @@ function Panel() {
   const [saved, setSaved] = useState(new Set());
   const items = React.useMemo(() => (only ? all.filter((x) => saved.has(x.id)) : all), [all, only, saved]);
   const activeIndex = items.findIndex((item) => item.id === active);
-  useEffect(() => {
-    Phone.privacy(connecting || !device || device.paired);
-  }, [connecting, device && device.paired]);
+  const entering=useRef(null);
+  function cancelEntry() {
+    if (entering.current) {
+      entering.current=null;
+      Phone.viewerClosed();
+    }
+  }
+  React.useLayoutEffect(()=>{
+    if (!active) Phone.viewerClosed();
+  },[active]);
+  React.useLayoutEffect(()=>{if(tab!==0 || modal) cancelEntry()},[tab,modal]);
+  async function enterPhoto(cell,id) {
+    const ticket={};
+    entering.current=ticket;
+    try {
+      await request("/protect");
+      if (entering.current!==ticket) return;
+      if (!cell.isConnected || !cell.offsetWidth) return cancelEntry();
+      lastCell.current=cell;
+      entering.current=null;
+      openAt(id);
+    } catch {
+      if(entering.current===ticket) {
+        cancelEntry();
+        setError("未能开启看图保护，请重试");
+      }
+    }
+  }
   const needsPair = device && !device.source && !device.paired;
   function closeSettings() {
     setRevoke(false);
@@ -1541,7 +1568,8 @@ function Panel() {
   const mode = compact ? "放大缩略图" : "紧凑网格";
   useEffect(() => {
     window.goBack = () => {
-      if (modal) dismiss();
+      if (entering.current) cancelEntry();
+      else if (modal) dismiss();
       else if (immersive) setImmersive(false);
       else if (metaOpen) setLevel(n=>n-1);
       else if (active) openAt(null);
@@ -1658,7 +1686,7 @@ function Panel() {
                             className: canLoad ? "lg-cell" : "lg-cell waiting",
                             key: item.id,
                             "data-photo": item.id,
-                            onClick: (e) => { lastCell.current=e.currentTarget; openAt(item.id); },
+                            onClick: (e) => enterPhoto(e.currentTarget,item.id),
                             "aria-label": label + " " + time + " 查看大图" + (saved.has(item.id) ? "，已离线" : ""),
                           },
                           canLoad &&

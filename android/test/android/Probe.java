@@ -157,12 +157,7 @@ public final class Probe extends Instrumentation {
     expect("window.invalidRejected", "invalid pairing rejected locally");
     eval("document.querySelector('.welcome button').click()");
     expect("document.querySelector('input[type=password]')", "pair dialog");
-    runOnMainSync(
-        () -> check(
-            (activity.getWindow().getAttributes().flags & WindowManager.LayoutParams.FLAG_SECURE)
-                != 0,
-            "pair code window not protected"));
-    note("PASS secure pairing window");
+    capture(false,"pair dialog");
     Method repository=Class.forName("cn.dsh.gallery.ExportDocuments").getDeclaredMethod("repository");
     repository.setAccessible(true);
     Intent target=(Intent)repository.invoke(null);
@@ -200,6 +195,170 @@ public final class Probe extends Instrumentation {
     }
     eval("window.goBack()");
     expect("document.querySelector('.welcome').offsetWidth>0", "gallery tab");
+  }
+
+  private void capture(boolean secure, String screen) throws Exception {
+    Thread.sleep(700);
+    runOnMainSync(()->check(((activity.getWindow().getAttributes().flags
+        & WindowManager.LayoutParams.FLAG_SECURE)!=0)==secure,"flag: "+screen));
+    Bitmap frame=getUiAutomation().takeScreenshot();
+    boolean visible=false;
+    if(frame!=null){
+      for(int y=frame.getHeight()/4;y<frame.getHeight()*3/4;y+=15)
+        for(int x=frame.getWidth()/4;x<frame.getWidth()*3/4;x+=15)
+          if((frame.getPixel(x,y)&0xffffff)!=0) visible=true;
+      frame.recycle();
+    }
+    check(visible!=secure,"screenshot: "+screen);
+    note("PASS screenshot "+screen+" protected="+secure);
+  }
+
+  private static void setField(Object object,String name,Object value) throws Exception {
+    Field f=object.getClass().getDeclaredField(name);
+    f.setAccessible(true);
+    f.set(object,value);
+  }
+
+  // Only the instrumented process sees the fake transport. Exercise the production
+  // JS, dispatch, encryption, offline part cache, Android image decoder and storage.
+  private final String photoId="1234567890abcdef1234567890abcdef";
+  private byte[] original;
+  private Object wire;
+  private volatile String generatedTask;
+  private volatile int requests,parts;
+  private final class Synthetic extends java.net.HttpURLConnection {
+    ByteArrayOutputStream payload=new ByteArrayOutputStream();
+    Synthetic() throws Exception {super(new java.net.URL("https://gallery.invalid/v1"));}
+    public void connect(){}
+    public void disconnect(){}
+    public boolean usingProxy(){return false;}
+    public int getResponseCode(){return 200;}
+    public String getContentType(){return "application/octet-stream";}
+    public OutputStream getOutputStream(){return payload;}
+    public InputStream getInputStream() throws IOException {
+      try {
+        org.json.JSONObject req=new org.json.JSONObject(new String(
+            (byte[])call(wire,"crypt","request",payload.toByteArray(),false),"UTF-8"));
+        String path=req.getString("path"),type="application/json";
+        String text="{}";
+        String img=android.util.Base64.encodeToString(original,android.util.Base64.NO_WRAP);
+        if(path.equals("/feed")||path.equals("/list")){
+          text="{\"items\":[{\"id\":\""+photoId+"\",\"bytes\":"+original.length+
+              ",\"mtime\":1700000000}],\"tiles\":{\""+photoId+"\":\""+img+"\"}}";
+        }else if(path.equals("/draw")){
+          org.json.JSONObject input=req.getJSONObject("input");
+          String op=input.getString("op");
+          if(op.equals("ping")) text="{\"state\":\"online\"}";
+          else if(op.equals("submit")) generatedTask=input.getString("task");
+          else if(op.equals("status")) text="{\"state\":\"done\",\"width\":60,\"height\":50,\"seed\":0,\"preview\":\""+img+"\"}";
+          else if(op.equals("original") && generatedTask.equals(input.getString("task"))){
+            type="image/png";
+            requests++;
+          }else throw new AssertionError("unexpected draw");
+        }else if(path.startsWith("/part/")){
+          type="image/png"; parts++;
+        }else if(path.startsWith("/j/"))text="{\"prompt\":\"synthetic\"}";
+        ByteArrayOutputStream reply=new ByteArrayOutputStream();
+        reply.write(("{\"status\":200,\"type\":\""+type+"\"}\n").getBytes("UTF-8"));
+        reply.write(type.equals("image/png") ? original : text.getBytes("UTF-8"));
+        return new ByteArrayInputStream((byte[])call(wire,"crypt","reply/"+req.getString("id"),reply.toByteArray(),true));
+      }catch(Exception e){throw new IOException(e);}
+    }
+  }
+
+  private void verifyFiles(String prefix,int expected) throws Exception {
+    ContentResolver cr=getTargetContext().getContentResolver();
+    Uri root=MediaStore.Downloads.EXTERNAL_CONTENT_URI;
+    Set<String> names=new HashSet<>();
+    try(Cursor c=cr.query(root,new String[]{"_id","_display_name","is_pending","mime_type","relative_path"},
+        "_display_name LIKE ?",new String[]{prefix+"-%"},null)){
+      check(c!=null && c.getCount()==expected,"published file count "+expected);
+      while(c.moveToNext()){
+        String name=c.getString(1);
+        check(names.add(name) && name.endsWith(".png") && c.getInt(2)==0 &&
+            "image/png".equals(c.getString(3)) && "Download/DSH Gallery/".equals(c.getString(4)),"download metadata");
+        Uri row=ContentUris.withAppendedId(root,c.getLong(0));
+        try(InputStream stream=cr.openInputStream(row)){
+          byte[] bytes=new byte[original.length];
+          new DataInputStream(stream).readFully(bytes);
+          check(Arrays.equals(bytes,original) && stream.read()==-1,"original bytes");
+          Bitmap decoded=android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.length);
+          check(decoded!=null && decoded.getWidth()==60 && decoded.getHeight()==50,"decodable export");
+          decoded.recycle();
+        }finally{cr.delete(row,null,null);}
+      }
+    }
+  }
+
+  private void saveFromUi() throws Exception {
+    runOnMainSync(()->activity.onBackPressed());
+    expect("document.querySelector('.welcome').offsetWidth>0","home");
+    eval("document.querySelector('.welcome button').click()");
+    expect("document.querySelector('input[type=password]')","pairing");
+    capture(false,"pairing");
+    eval("window.goBack()");
+    expect("!document.querySelector('[role=dialog]')","pairing closed");
+    Bitmap bitmap=Bitmap.createBitmap(60,50,Bitmap.Config.ARGB_8888);
+    bitmap.eraseColor(0xff22a88a);
+    ByteArrayOutputStream out=new ByteArrayOutputStream();
+    bitmap.compress(Bitmap.CompressFormat.PNG,100,out);
+    original=out.toByteArray();
+    Class<?> transport=Class.forName("cn.dsh.gallery.Wire$Transport");
+    Object fake=Proxy.newProxyInstance(transport.getClassLoader(),new Class<?>[]{transport},
+        (obj,method,args)->new Synthetic());
+    Constructor<?> ctor=Class.forName("cn.dsh.gallery.Wire").getDeclaredConstructor(byte[].class,transport);
+    ctor.setAccessible(true);
+    byte[] ephemeral=new byte[16];new SecureRandom().nextBytes(ephemeral);
+    wire=ctor.newInstance(ephemeral,fake);
+    setField(wire,"address","https://gallery.invalid");
+    setField(wire,"checked",System.currentTimeMillis());
+    Constructor<?> gallery=Class.forName("cn.dsh.gallery.Gallery").getDeclaredConstructor(wire.getClass(),File.class);
+    gallery.setAccessible(true);
+    setField(activity,"gallery",gallery.newInstance(wire,getTargetContext().getCacheDir()));
+    eval("window.dispatchEvent(new Event('focus'))");
+    expect("document.querySelector('.lg-cell')","synthetic encrypted feed");
+    capture(false,"paired gallery");
+    eval("document.querySelectorAll('nav button')[1].click()");
+    expect("document.querySelector('.studio textarea')","studio prompt");
+    eval("(()=>{const t=document.querySelector('.studio textarea');"+
+        "Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(t,'synthetic');"+
+        "t.dispatchEvent(new Event('input',{bubbles:true}));})()");
+    expect("Array.from(document.querySelectorAll('.studio button')).some(b=>b.innerText.includes('开始生成')&&!b.disabled)","ready to generate");
+    eval("Array.from(document.querySelectorAll('.studio button')).find(b=>b.innerText.includes('开始生成')).click()");
+    expect("document.querySelector('.result img')","generation result");
+    capture(false,"generation result");
+    for(int i=1;i<=2;i++){
+      eval("document.querySelector('.result button').click()");
+      Thread.sleep(850);
+      expect("document.querySelector('.note').innerText.includes('已保存至') && !document.querySelector('.result button').disabled",
+          "result card saved from UI");
+      check(requests==i,"exactly one original request per save");
+    }
+    verifyFiles("Comfy-"+generatedTask,2);
+    note("PASS generated originals, duplicate names, correct MediaStore path, MIME, decoded pixels and bytes");
+    eval("document.querySelectorAll('nav button')[0].click()");
+    expect("document.querySelector('.lg-cell').offsetWidth>0","return to gallery");
+    eval("document.querySelector('.lg-cell').click()");
+    expect("document.querySelector('.lg-stage img').alt.includes('原图')","cached full image");
+    capture(true,"detail");
+    eval("document.querySelector('.lg-stage').click()");
+    expect("document.querySelector('.lg-view.immersive')","fullscreen");
+    capture(true,"fullscreen");
+    runOnMainSync(()->activity.onBackPressed());
+    expect("!document.querySelector('.lg-view.immersive')","back to detail");
+    eval("document.querySelector('button[aria-label=\"生成参数\"]').click()");
+    expect("document.querySelector('.lg-info')","metadata");
+    capture(true,"parameters");
+    runOnMainSync(()->activity.onBackPressed());
+    expect("!document.querySelector('.lg-info')","close parameters");
+    eval("document.querySelector('button[aria-label=\"保存原图\"]').click()");
+    expect("document.querySelector('.lg-view').innerText.includes('已保存至')","gallery export");
+    check(parts==1,"offline export reused original");
+    verifyFiles("Gallery-"+photoId,1);
+    note("PASS cached gallery original, single part fetched, byte-identical export");
+    runOnMainSync(()->activity.onBackPressed());
+    expect("!document.querySelector('.lg-view')","close viewer");
+    capture(false,"back to gallery");
   }
 
   private void storage() throws Exception {
@@ -309,8 +468,11 @@ public final class Probe extends Instrumentation {
           expect("document.querySelector('.updates .check-now')", "update controls");
           expect("/^v[0-9]+[.][0-9]+[.][0-9]+$/.test(document.querySelector('.build-line small').textContent)",
               "public version in the update panel");
+          capture(false,"updates");
           runOnMainSync(() -> activity.onBackPressed());
           expect("!document.querySelector('.updates')", "back dismisses update panel");
+          capture(false,"device");
+          saveFromUi();
         }
         result.putString("stream", "\nPASS upgrade " + stage + "\n");
         finish(Activity.RESULT_OK, result);
