@@ -14,7 +14,7 @@ with sync_playwright() as pw:
     p.wait_for_timeout(300)
     p.evaluate("""() => {
      let old=Phone.send.bind(Phone);
-     Phone.send=(id,path,value)=>path==='/updates'?setTimeout(()=>reply(id,'',{state:'current'}),700):old(id,path,value);
+     Phone.send=(id,path,value)=>{if(path==='/updates'){window.completeCheck=()=>{window.completeCheck=null;reply(id,'',{state:'current'})};return;}return old(id,path,value);};
     }""")
     p.get_by_role("button",name="检查更新",exact=True).click()
     expect(p.locator(".jelly-toast")).to_contain_text("正在检查")
@@ -22,6 +22,8 @@ with sync_playwright() as pw:
     for _ in range(8):
         frames.append(Image.open(BytesIO(p.screenshot())).convert("RGB"))
         p.wait_for_timeout(55)
+    p.wait_for_function("typeof window.completeCheck==='function'")
+    p.evaluate("window.completeCheck()")
     expect(p.locator(".jelly-toast")).to_contain_text("已是最新版本")
     assert p.locator(".jelly-toast").count()==1
     for _ in range(3):
@@ -36,6 +38,8 @@ with sync_playwright() as pw:
     p.get_by_role("button",name="检查更新",exact=True).click()
     expect(p.locator(".jelly-toast")).to_contain_text("正在检查")
     assert p.locator(".jelly-toast").evaluate("el=>el.getAnimations({subtree:true}).length===0")
+    p.wait_for_function("typeof window.completeCheck==='function'")
+    p.evaluate("window.completeCheck()")
     expect(p.locator(".jelly-toast")).to_contain_text("已是最新版本")
     assert not p.locator(".lg-push").count()
     print("Jelly feedback: immediate pending, single replaced result, dark and reduced motion PASS")

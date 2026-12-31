@@ -13,12 +13,18 @@ window.Phone={systemDark(){return matchMedia("(prefers-color-scheme:dark)").matc
   calls.push([path,data]);
   if(path==="/update/install"&&window.mockTransfer){
     const emit=(source,phase,bytes,total,speed)=>window.dispatchEvent(new CustomEvent("updateprogress",{detail:{code:data.code,source,phase,bytes,total,speed}}));
-    setTimeout(()=>emit("mirror","connecting",0,200000,0),25);
-    setTimeout(()=>emit("mirror","downloading",70000,200000,51000),250);
-    setTimeout(()=>emit("github","connecting",0,200000,0),1100);
-    setTimeout(()=>emit("github","downloading",170000,200000,80000),1500);
-    setTimeout(()=>emit("github","verifying",200000,200000,0),2200);
-    setTimeout(()=>reply(id,"",{ok:true}),2900);
+    // Drive each native event upon test acknowledgement so a busy runner
+    // cannot skip a short-lived phase between DOM observations.
+    const phases=[
+      ()=>emit("mirror","connecting",0,200000,0),
+      ()=>emit("mirror","downloading",70000,200000,51000),
+      ()=>emit("github","connecting",0,200000,0),
+      ()=>emit("github","downloading",170000,200000,80000),
+      ()=>emit("github","verifying",200000,200000,0),
+      ()=>reply(id,"",{ok:true})
+    ];
+    window.nextTransfer=()=>{if(phases.length)phases.shift()()};
+    window.nextTransfer();
     return;
   }
   setTimeout(()=>{
@@ -34,7 +40,7 @@ window.Phone={systemDark(){return matchMedia("(prefers-color-scheme:dark)").matc
     if(path==="/update/schedule"&&window.scheduleFixture){
       const result={auto:true,allowed:true,notify:true,scheduled:window.scheduleFixture==="success",restricted:false,
         scheduleReason:window.scheduleFixture==="success"?"":"系统暂未接受后台任务，请稍后重试"};
-      return setTimeout(()=>reply(id,"",result),500);
+      window.completeSchedule=()=>{window.completeSchedule=null;reply(id,"",result)};return;
     }
     if(path.startsWith("/update/")){
       if(path==="/update/enable")localStorage.install="yes";
