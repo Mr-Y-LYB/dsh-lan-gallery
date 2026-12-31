@@ -11,7 +11,7 @@ const base={latent_image:["3",0],positive:["6",0],negative:["2",0],seed:7,steps:
 const graph={1:node("CLIPTextEncode",{text:"private"}),2:node("CLIPTextEncode",{text:"private"}),
   3:node("EmptyLatentImage",{width:864,height:1152,batch_size:1}),4:node("KSampler",base),
   5:node("KSampler",{...base,latent_image:["4",0],steps:4}),6:node("ConditioningKrea2Rebalance",{conditioning:["1",0],multiplier:1}),
-  7:node("SaveImage",{filename_prefix:"private"}),8:node("VisualLoRALoader",{lora_data:"private"})};
+  7:node("SaveImage",{filename_prefix:"nested/private"}),8:node("VisualLoRALoader",{lora_data:"private"})};
 const edit=structuredClone(graph);
 edit[3]=node("VAEEncode",{pixels:["9",0]});edit[9]=node("LoadImage",{image:"private"});
 await writeFile(file,JSON.stringify(graph));
@@ -94,6 +94,8 @@ try{
   assert.deepEqual(prompt[4].inputs,{...base,seed:0,steps:10,cfg:2,sampler_name:"heun",scheduler:"simple"});
   assert.deepEqual(prompt[5].inputs,{...graph[5].inputs,seed:1});
   assert.deepEqual(prompt[6],graph[6]);assert.deepEqual(prompt[8],graph[8]);
+  assert.match(prompt[7].inputs.filename_prefix,/^nested\/private__dsh_[a-f0-9]{32}$/);
+  assert.equal(JSON.parse(await readFile(file,"utf8"))[7].inputs.filename_prefix,"nested/private");
   resolve();assert.equal((await settled(task)).state,"running");
   socket.progress("unrelated");assert.equal((await claim(task)).node,undefined);
   socket.progress(id);assert.equal((await claim(task)).node,"4");
@@ -122,6 +124,8 @@ try{
   await req(late);
   assert.equal((await settled(late.task)).state,"running");
   draw=service();await req(late);assert.equal(posts.length,2);
+  assert.match(posts[1].prompt[7].inputs.filename_prefix,/^nested\/private__dsh_[a-f0-9]{32}$/);
+  assert.notEqual(posts[1].prompt[7].inputs.filename_prefix,prompt[7].inputs.filename_prefix);
   finish("older-server");assert.equal((await claim(late.task)).state,"done");
   mode="rejected";const bad=newKey();
   await req({...input,task:bad});assert.equal((await settled(bad)).code,"rejected");

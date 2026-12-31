@@ -56,7 +56,8 @@ globalThis.fetch=async(path,options)=>{
     if(prompt[5])assert.equal(prompt[5].inputs.text,"不要改动");
     assert.deepEqual(prompt[2].inputs,{...graph[2].inputs,seed:0});
     assert.deepEqual(prompt[3].inputs,{...graph[3].inputs,seed:1});
-    assert.deepEqual(prompt[4],graph[4]);
+    assert.equal(prompt[4].class_type,graph[4].class_type);
+    assert.match(prompt[4].inputs.filename_prefix,/^kept__dsh_[a-f0-9]{32}$/);
     return Response.json({prompt_id:"example"+count});
   }
   if(path.endsWith("/system_stats"))return Response.json({});

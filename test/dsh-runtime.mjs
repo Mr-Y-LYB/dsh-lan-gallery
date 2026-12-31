@@ -19,7 +19,8 @@ class Fixture extends LlmAdapter{
   requests.push(options.messages.map(m=>m.role));
   if(++calls===6||calls===8){
    const call={type:"tool-call",name:"qwen_generate_image",id:"fixture-qwen-"+calls,arguments:"{}"};
-   assert.equal(options.tools.some(t=>t.name===call.name),calls===8,"Qwen hidden during phone turn, visible on desktop");
+   assert(options.tools.some(t=>t.name===call.name),"Native tools remain visible in phone and desktop turns");
+   assert(!options.tools.some(t=>t.name.startsWith("dshgallery_")),"no Dshgallery agent tools injected");
    yield {type:"block-start",index:0,blockType:"tool-call"};
    yield {type:"tool-call-delta",index:0,id:call.id,name:call.name,argumentsDelta:call.arguments};
    yield {type:"block-end",index:0,block:call};
@@ -52,8 +53,7 @@ try{
  const harness=await mountAgentLoopTestHarness(ctx);
  const a=await harness.create("gallery-test-session",{provider:"fixture",model:"fixture"});
  const b=await harness.create("unrelated-session",{provider:"fixture",model:"fixture"});
- const bridge=conversationBridge(ctx);
- bridge.bindLocalRoute(ctx);
+ const bridge=conversationBridge(ctx,{legacyReadOnly:true});
  const parse=async x=>{const r=await bridge.remote(x);assert.equal(r.status,200,r.body.toString());return JSON.parse(r.body)};
  assert.equal((await parse({op:"ping"})).available,false);
  bridge.authorize(a.id);
@@ -77,13 +77,12 @@ try{
  assert.equal(toolRuns,1,"native permission gate blocks tool invocation");
  assert(third.messages.some(m=>m.text==="工具执行失败"));
  deny=false;
- await parse({op:"submit",grant,task:newKey(),text:"local workflow only"});
+ await parse({op:"submit",grant,task:newKey(),text:"native synthetic route probe"});
  await a.whenIdle();
- assert.equal(qwenRuns,0,"phone-origin Qwen tool did not execute");
+ assert.equal(qwenRuns,1,"native synthetic tool executes unchanged during phone turn");
  b.followup(createUserMessage({content:[{type:"text",text:"desktop synthetic probe"}],source:{kind:"user"}}));
  await b.whenIdle();
- assert.equal(qwenRuns,1,"unrelated desktop fully retains its native Qwen tool");
- bridge.clearLocalRoutes();
- console.log("PASS real scoped mobile local-only tool restriction and unrelated desktop isolation");
+ assert.equal(qwenRuns,2,"desktop native tool behavior unchanged");
+ console.log("PASS real native tool parity, no Dshgallery agent tool injection, unrelated desktop isolation");
  console.log("PASS official DSH 0.4.0-rc.2 AgentLoop, real session, actual attachment storage, synthetic plugin tool, native denial, multi-turn and session isolation");
 }finally{await ctx.fiber.dispose();await rm(home,{recursive:true,force:true})}
