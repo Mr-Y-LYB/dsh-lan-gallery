@@ -1844,10 +1844,28 @@ nav [aria-current] .prompt-nav-star{transform-origin:20px 4px;animation:glint .3
 .studio .resolution-actions{justify-content:flex-end}
 .studio .resolution-editor .help,.studio .resolution-editor .danger{margin:0;font-size:.75rem;line-height:1.5}
 .studio .resolution-unavailable{margin:7px 0 0;font-size:.75rem}
-.studio .studio-prompt-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:6px}
+/* Use the same settings row as resolution, not the browser's disclosure marker. */
+.studio .sampling-card{margin:10px 0 4px;background:var(--surface);border-radius:16px;min-width:0;overflow:hidden}
+.lg-root .studio .sampling-summary{min-height:52px;box-sizing:border-box;list-style:none;cursor:pointer;user-select:none}
+.studio .sampling-summary::-webkit-details-marker{display:none}
+.studio .sampling-summary::marker{content:""}
+.studio .sampling-summary .resolution-label{font-size:.875rem;font-weight:500}
+.studio .sampling-summary .resolution-value{font-size:.8125rem;color:var(--muted)}
+.studio .sampling-card[open] .sampling-summary>svg:last-child{transform:rotate(90deg)}
+.studio .sampling-editor{display:grid;gap:8px;padding:4px 12px 12px;border-top:1px solid var(--line)}
+.studio .sampling-card:not([open]) .sampling-editor{display:none}
+.studio .sampling-editor label{display:grid;gap:4px;margin:0;font-size:.8125rem;min-width:0}
+.studio .sampling-editor input:not([type=checkbox]),.studio .sampling-editor select{width:100%;min-width:0;min-height:48px;box-sizing:border-box;font:inherit;color:var(--fg);background:var(--sheet);border:1px solid var(--line);border-radius:12px;padding:8px 10px;margin:0}
+.studio .sampling-editor .help{font-size:.75rem;margin:0;color:var(--muted)}
+.studio .sampling-editor button{justify-self:end;min-height:48px;margin:0}
+@media(prefers-reduced-motion:reduce){.studio .sampling-summary>svg:last-child{transition:none!important}}
+:root[data-motion=reduce] .studio .sampling-summary>svg:last-child{transition:none!important}
+
+.studio .studio-prompt-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:9px 0 10px}
 .studio .studio-prompt-head label{margin:0}
-.lg-root .studio .clear-prompt{min-height:48px;min-width:48px;display:flex;align-items:center;gap:4px;padding:6px 8px;background:transparent;color:var(--accent);font-size:.8125rem}
+.lg-root .studio .clear-prompt{min-height:48px;min-width:48px;display:flex;align-items:center;gap:4px;padding:6px 10px;background:transparent;border:1px solid transparent;color:var(--accent);font-size:.8125rem}
 .studio .clear-prompt svg{width:17px;height:17px}
+.lg-root .studio .clear-prompt:disabled{color:var(--muted);background:transparent;border-color:transparent;opacity:.65}
 .studio .studio-prompt-field{display:grid;gap:6px;min-width:0}
 .studio .studio-prompt-field textarea{width:100%;box-sizing:border-box;margin:0}
 
@@ -2064,3 +2082,26 @@ nav [aria-current] .prompt-nav-star{transform-origin:20px 4px;animation:glint .3
 @media(prefers-reduced-motion:reduce){.chat-message.outgoing .chat-bubble{animation:none!important}}
 :root[data-motion=reduce] .chat-message.outgoing .chat-bubble{animation:none!important}
 .chat-message.outgoing .chat-bubble{animation-delay:var(--entry-delay,0ms)}
+
+/* The DSH workspace keeps the conversation and image results in separate panes. */
+.chat-view-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;flex:none;padding:3px;background:var(--surface);border-radius:15px;min-width:0}
+.lg-root .chat-view-tabs button{min-width:0;min-height:48px;padding:0 6px;display:flex;justify-content:center;align-items:center;gap:6px;border-radius:12px;background:transparent;color:var(--muted);font-size:.84rem;font-weight:550}
+.lg-root .chat-view-tabs button[aria-pressed=true]{background:var(--sheet);color:var(--accent);box-shadow:0 1px 4px #0000000c;font-weight:650}
+.chat-view-tabs svg{width:19px;height:19px;flex:none}
+.chat-result-count{min-width:22px;padding:2px 5px;line-height:16px;border-radius:12px;background:var(--tint);color:var(--ink);font-size:.72rem;font-variant-numeric:tabular-nums}
+.chat-result-live{display:block;width:7px;height:7px;border-radius:50%;background:var(--accent);flex:none}
+.chat-results-pane{min-height:0;min-width:0;flex:1;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:8px 2px 12px;display:flex;flex-direction:column}
+.chat-results-pane[hidden],.chat-transcript[hidden],.chat-composer[hidden]{display:none!important}
+.chat-results-pane .chat-draw-jobs{margin:0;gap:10px;align-items:start}
+.chat-results-pane .chat-draw-title{grid-column:1/-1;padding:2px 6px 4px}
+.chat-results-pane .chat-draw-preview img{margin-inline:auto;max-height:280px}
+.chat-results-pane .chat-draw-batch .chat-draw-preview img{max-height:200px}
+.chat-results-pane .chat-draw-preview small{text-align:center}
+.chat-results-pane .chat-draw-batch{grid-column:1/-1}
+.chat-results-pane .chat-draw-job:not([data-state=done]){grid-column:1/-1}
+.chat-results-empty{display:flex;flex-direction:column;align-items:center}
+.chat-preview-action .lg-spinner,.tile-loading .lg-spinner{width:17px;height:17px;border-color:var(--line);border-top-color:var(--accent)}
+.tile-loading{display:grid;place-items:center}
+@media(min-width:360px){.chat-results-pane .chat-draw-jobs[data-grid=true]{grid-template-columns:repeat(2,minmax(0,1fr))}.chat-results-pane .chat-draw-jobs[data-grid=true]>.chat-draw-job[data-state=done] .chat-draw-heading{display:grid;grid-template-columns:20px minmax(0,1fr);gap:3px 6px}.chat-results-pane .chat-draw-jobs[data-grid=true]>.chat-draw-job[data-state=done] .chat-draw-heading small{grid-column:2}}
+@media(max-height:600px){.chat-results-pane{height:0;flex:1 0 160px;overscroll-behavior-y:auto}}
+.chat-results-note{grid-column:1/-1;color:var(--muted);font-size:.73rem;line-height:1.4;margin:-5px 6px 0}

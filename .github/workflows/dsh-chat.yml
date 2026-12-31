@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main, 'android/v*']
-    paths: ['lib/chat.js', 'lib/index.js', 'lib/remote.js', 'lib/comfy.js', 'lib/draw-*.js', 'lib/generation.js', 'test/dsh-runtime.mjs', 'test/draw-runtime.mjs', 'test/remote-parity.mjs', 'test/draw-review.mjs', '.github/workflows/dsh-chat.yml']
+    paths: ['lib/chat.js', 'lib/index.js', 'lib/remote.js', 'lib/comfy.js', 'lib/draw-*.js', 'lib/generation.js', 'test/dsh-runtime.mjs', 'test/draw-runtime.mjs', 'test/remote-parity.mjs', 'test/draw-review.mjs', 'test/gallery-prompts.mjs', 'test/gallery-loopback.mjs', '.github/workflows/dsh-chat.yml']
 permissions:
   contents: read
 jobs:
@@ -34,3 +34,4 @@ jobs:
           node test/draw-runtime.mjs
           node test/remote-parity.mjs
           node test/draw-review.mjs
+          node test/gallery-prompts.mjs --backend-only

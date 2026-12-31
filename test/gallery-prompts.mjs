@@ -4,7 +4,7 @@ import {createServer} from "node:http";
 import {once} from "node:events";
 import {spawn,execFileSync} from "node:child_process";
 import {createCipheriv,createHmac,randomBytes} from "node:crypto";
-import {mkdtemp,mkdir,writeFile,readFile,rm,utimes,unlink,symlink,readdir} from "node:fs/promises";
+import {mkdtemp,mkdir,writeFile,readFile,rm,utimes,unlink,symlink,readdir,chmod} from "node:fs/promises";
 import {join,resolve,delimiter} from "node:path";
 import {tmpdir} from "node:os";
 import {encryptedServer,newKey,phone} from "../lib/remote.js";
@@ -16,7 +16,8 @@ register("./gallery-loopback.mjs",import.meta.url);
 const {apply}=await import("../lib/index.js");
 const home=await mkdtemp(join(tmpdir(),"gallery-prompt-"));
 process.env.HOME=process.env.USERPROFILE=home;
-const android=resolve(process.argv[2]||"android");
+const backendOnly=process.argv.includes("--backend-only");
+const android=resolve(process.argv[2]&&!backendOnly?process.argv[2]:"android");
 const output=join(home,"output"),db=join(home,"jobs"),state=join(home,".dsh");
 const file=name=>join(output,name);
 const positive="  synthetic-🌙\n两个阶段\t\"引号\" "+ "x".repeat(112)+"  ",negative="fixture-negative";
@@ -36,6 +37,18 @@ const turbo={
 };
 const pair={...turbo,3:node("CLIPTextEncode",{text:negative})};
 const longGraph={...pair,1:node("CLIPTextEncode",{text:long})};
+const multi={...turbo,
+  8:node("SaveImage",{images:["7",0],filename_prefix:"final"}),
+  10:node("VAEDecode",{samples:["5",0]}),
+  11:node("SaveImage",{images:["10",0],filename_prefix:"base"})
+};
+const recoded={...multi,6:node("KSampler",{...multi[6].inputs,latent_image:["12",0]}),
+  12:node("VAEEncode",{pixels:["10",0]})};
+const detailer={...pair,8:node("SaveImage",{images:["10",0]}),
+  10:node("FaceDetailer",{image:["7",0]})};
+const scaled={...multi,8:node("SaveImage",{images:["12",0],filename_prefix:"scaled"}),
+  12:node("ImageScaleBy",{image:["13",0]}),13:node("ImageUpscaleWithModel",{image:["7",0]})};
+const nonfinite=JSON.stringify({...pair,1:node("CLIPTextEncode",{text:"NaN and Infinity are literal prompt words"}),5:node("KSampler",{...pair[5].inputs,unused:"REPLACE_TOKEN"})}).replace('"REPLACE_TOKEN"',"NaN");
 const files={
   "turbo.png":turbo,"pair.png":pair,"long.png":longGraph,
   "pair.webp":pair,"legacy.png":null,"stale.png":null,
@@ -45,7 +58,11 @@ const files={
   "mixed.png":{...turbo,2:node("ConditioningCombine",{conditioning_1:["1",0],conditioning_2:["9",0]})},
   "linked.png":{...turbo,1:node("CLIPTextEncode",{text:["9",0]})},
   "same.png":{...turbo,3:node("ConditioningKrea2Rebalance",{conditioning:["1",0]})},
-  "new.png":pair,"wrong.png":null,"replace.png":pair
+  "new.png":pair,"wrong.png":null,"replace.png":pair,
+  "base_00001_.png":multi,"final_00002_.png":multi,"recoded/final_00003_.png":recoded,
+  "ambiguous_00001_.png":{...multi,8:node("SaveImage",{images:["7",0],filename_prefix:"ambiguous"}),11:node("SaveImage",{images:["10",0],filename_prefix:"ambiguous"})},
+  "detail.png":detailer,"detail-wrong.png":detailer,
+  "scaled_00001_.png":scaled,"nonfinite.png":nonfinite
 };
 let server,proxy,handler,pairedReader,ready;
 const native=fetch,logs=[];
@@ -68,6 +85,7 @@ import json,sys,os
 from PIL import Image,PngImagePlugin
 os.chdir(sys.argv[1])
 for name,g in json.load(sys.stdin).items():
+    os.makedirs(os.path.dirname(name) or ".",exist_ok=True)
     im=Image.new("RGB",(8,8),"green")
     text=g if isinstance(g,str) else json.dumps(g,ensure_ascii=name!="long.png")
     if name.endswith("webp"):
@@ -89,6 +107,11 @@ for name,g in json.load(sys.stdin).items():
     await writeFile(path,JSON.stringify({external_path:name==="wrong.png"?"/not/this/image":file(name),
       prompt:name==="legacy.png"?"legal legacy":"UNRELATED_OLD",negative_prompt:name==="legacy.png"?"old negative":"UNRELATED_NEG",seed:12345,cfg:1}));
     if(name==="stale.png")await utimes(path,10,10);
+  }
+  for(const [i,name] of ["detail.png","detail-wrong.png"].entries()){
+    const dir=join(db,(50+i).toString().padStart(32,"0"));await mkdir(dir);
+    await writeFile(join(dir,"job.json"),JSON.stringify({external_path:file(name),prompt:i===0?positive:"UNRELATED_WRONG",negative_prompt:negative,seed:12345,steps:8,cfg:1,scheduler:"normal"}));
+    await wait(10);await chmod(file(name),0o600); // ctime changes without altering saved image bytes
   }
   globalThis.startGalleryFixture=(key,reader)=>{
     pairedReader=reader;
@@ -128,6 +151,16 @@ for name,g in json.load(sys.stdin).items():
     const d=await read(route(name));assert(!("prompt" in d||"negative_prompt" in d),name);
   }
   assert(!("negative_prompt" in await read(route("same.png"))));
+  const base=await read(route("base_00001_.png")),final=await read(route("final_00002_.png")),recodedMeta=await read(route("recoded/final_00003_.png"));
+  assert.deepEqual(base.stage_steps,[8]);assert.equal(base.prompt,positive);
+  assert.deepEqual(final.stage_steps,[8,4]);assert.equal(final.prompt,positive);
+  assert.deepEqual(recodedMeta.stage_steps,[8,4]);assert.equal(recodedMeta.prompt,positive);
+  assert.deepEqual(await read(route("ambiguous_00001_.png")),{});
+  const detail=await read(route("detail.png"));assert.equal(detail.prompt,positive);assert.equal(detail.negative_prompt,negative);assert.equal(detail.steps,8);
+  assert.deepEqual(await read(route("detail-wrong.png")),{});
+  const scale=await read(route("scaled_00001_.png"));assert.deepEqual(scale.stage_steps,[8,4]);assert.equal(scale.prompt,positive);
+  const legacyNumber=await read(route("nonfinite.png"));assert.equal(legacyNumber.prompt,"NaN and Infinity are literal prompt words");assert.deepEqual(legacyNumber.stage_steps,[8,4]);
+  console.log("PASS exact/moved output prefix, separate base/final samplers, re-encode chain, ambiguous save denial and graph-verified legacy recovery");
   const legacy=await read(route("legacy.png"));
   assert.equal(legacy.prompt,"legal legacy");assert.equal(legacy.negative_prompt,"old negative");
   await unlink(file("replace.png"));await symlink(file("pair.png"),file("replace.png"));
@@ -177,15 +210,17 @@ for name,g in json.load(sys.stdin).items():
     largest=Math.max(largest,data.length);res.end(data);
   });
   proxy.listen(0,"127.0.0.1");await once(proxy,"listening");
-  const jar=join(android,"build/android-json.jar");
-  await java(["-m","jdk.compiler/com.sun.tools.javac.Main","-encoding","UTF-8","-cp",jar,"-d",home,
-    join(android,"src/Wire.java"),join(android,"src/Gallery.java"),join(android,"../test/GalleryPromptClient.java")]);
-  await java(["-ea","-cp",home+delimiter+jar,"cn.dsh.gallery.GalleryPromptClient",key,String(proxy.address().port),join(home,"cache"),id("long.png")]);
-  assert(largest>1048576);
+  if(!backendOnly){
+    const jar=join(android,"build/android-json.jar");
+    await java(["-m","jdk.compiler/com.sun.tools.javac.Main","-encoding","UTF-8","-cp",jar,"-d",home,
+      join(android,"src/Wire.java"),join(android,"src/Gallery.java"),join(android,"../test/GalleryPromptClient.java")]);
+    await java(["-ea","-cp",home+delimiter+jar,"cn.dsh.gallery.GalleryPromptClient",key,String(proxy.address().port),join(home,"cache"),id("long.png")]);
+    assert(largest>1048576);
+  }
   await local("/disconnect","POST");
   assert.equal((await pairedReader("GET",raw)).status,404);
   await assert.rejects(send("GET",raw));
-  console.log("PASS encrypted response > 1 MiB and revoked pairing");
+  console.log(backendOnly?"PASS revoked pairing":"PASS encrypted response > 1 MiB and revoked pairing");
 }finally{
   globalThis.fetch=native;delete globalThis.startGalleryFixture;
   server?.close();proxy?.close();await rm(home,{recursive:true,force:true,maxRetries:5,retryDelay:100});

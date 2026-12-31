@@ -11,7 +11,8 @@ Phone.send=(id,path,value)=>{
  if(path==="/draw"&&data.op==="ping"){
   calls.push([path,data]);
   const workflows=rows.map(([label,width,height],n)=>({id:"wf_"+n.toString(16).padStart(32,"0"),label,
-    ...(window.resMode==="new"&&n!==5?{resolution:{width,height,min:64,max:4096,step:8,maxPixels:4194304}}:{})}));
+    ...(window.resMode==="new"&&n!==5?{resolution:{width,height,min:64,max:4096,step:8,maxPixels:4194304}}:{}),
+    ...(window.resMode==="new"?{controls:{stages:[8,4],negative_prompt:true,cfg:{min:0,max:12,default:1},steps:{min:1,max:150,default:8},scheduler:{choices:["simple","normal"],default:"normal"}}}:{})}));
   return setTimeout(()=>reply(id,"",{state:"online",progress:1,workflows,upload:{version:1,part:8192,max:1048576},
       ...(window.resMode==="new"?{resolutionControl:1}:{})}),10);
  }
@@ -27,6 +28,23 @@ with sync_playwright() as pw:
  def btn(name):return p.get_by_role("button",name=name,exact=True)
  btn("生图").click()
  expect(btn("基础分辨率")).to_have_attribute("aria-expanded","false")
+ sampling=p.locator(".sampling-card summary")
+ expect(sampling).to_contain_text("基础采样参数")
+ expect(sampling).to_contain_text("8+4 步")
+ assert sampling.evaluate("e=>e.offsetHeight>=48&&getComputedStyle(e).listStyleType==='none'")
+ assert p.locator(".sampling-card").evaluate("e=>!e.open")
+ def check_clear_gap():
+  assert p.evaluate("""()=>{const b=document.querySelector('.clear-prompt').getBoundingClientRect(),t=document.querySelector('#studioPrompt').getBoundingClientRect();return t.top-b.bottom>=8&&b.height>=48}""")
+ check_clear_gap()
+ p.screenshot(path="build/studio-60200-layout-light.png")
+ sampling.click()
+ expect(p.get_by_label("CFG",exact=True)).to_be_visible()
+ p.get_by_label("CFG",exact=True).fill("2")
+ btn("恢复采样默认值").click()
+ expect(p.get_by_label("CFG",exact=True)).to_have_value("")
+ sampling.click()
+ assert p.locator(".sampling-card").evaluate("e=>!e.open")
+ print("PASS matching sampling disclosure, effective 48dp target and prompt-clear spacing")
  btn("基础分辨率").click()
  expect(p.get_by_label("宽度",exact=True)).to_have_value("864")
  expect(p.get_by_label("高度",exact=True)).to_have_value("1152")
@@ -88,6 +106,8 @@ with sync_playwright() as pw:
  expect(p.get_by_label("宽度",exact=True)).to_have_value("768")
  for width in (320,390,800):
   p.set_viewport_size({"width":width,"height":844})
+  check_clear_gap()
+  assert sampling.evaluate("e=>e.scrollWidth<=e.clientWidth+1&&e.offsetHeight>=48")
   assert p.locator(".resolution-card").evaluate("e=>e.scrollWidth<=e.clientWidth+1")
   assert p.locator(".resolution-card button:visible").evaluate_all("els=>els.every(e=>e.offsetWidth>=48&&e.offsetHeight>=48)")
  p.set_viewport_size({"width":390,"height":844})

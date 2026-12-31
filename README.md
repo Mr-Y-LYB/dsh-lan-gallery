@@ -8,7 +8,7 @@
 <p align="center">
   <a href="https://github.com/Mr-Y-LYB/dsh-lan-gallery/releases/tag/android-60101"><img src="https://img.shields.io/badge/Android-v0.6.1-116D66?style=flat&amp;logo=android&amp;logoColor=white&amp;labelColor=193748" alt="Android 正式版 v0.6.1"></a>
   <a href="android/AndroidManifest.xml"><img src="https://img.shields.io/badge/Android-10%2B-0768B3?style=flat&amp;labelColor=193748" alt="最低 Android 10"></a>
-  <a href="https://raw.githubusercontent.com/Mr-Y-LYB/dsh-lan-gallery/main/index.json"><img src="https://img.shields.io/github/package-json/v/Mr-Y-LYB/dsh-lan-gallery/main?label=DSH&amp;color=0768B3&amp;labelColor=193748" alt="DSH 插件 v0.6.1"></a>
+  <a href="https://raw.githubusercontent.com/Mr-Y-LYB/dsh-lan-gallery/main/index.json"><img src="https://img.shields.io/github/package-json/v/Mr-Y-LYB/dsh-lan-gallery/main?label=DSH&amp;color=0768B3&amp;labelColor=193748" alt="DSH 插件 v0.6.2"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/Mr-Y-LYB/dsh-lan-gallery?label=License&amp;color=116D66&amp;labelColor=193748" alt="MIT 许可证"></a>
   <a href="https://github.com/Mr-Y-LYB/dsh-lan-gallery/actions/workflows/android.yml"><img src="https://img.shields.io/github/actions/workflow/status/Mr-Y-LYB/dsh-lan-gallery/android.yml?branch=main&amp;label=Android%20CI&amp;labelColor=193748" alt="Android 主分支构建状态"></a>
 </p>
@@ -30,8 +30,8 @@ Android 10 及以上可[直接下载 APK](https://github.com/Mr-Y-LYB/dsh-lan-ga
 
 [正式发布页](https://github.com/Mr-Y-LYB/dsh-lan-gallery/releases/tag/android-60101) · [APK 校验文件](https://github.com/Mr-Y-LYB/dsh-lan-gallery/releases/download/android-60101/DSH-Gallery-60101.apk.sha256) · [CDN 备用下载](https://cdn.jsdelivr.net/gh/Mr-Y-LYB/dsh-lan-gallery@android-mirror/DSH-Gallery-60101.apk) · [Android 使用说明](android/README.md)
 
-**电脑端与 DSH Go 插件 · v0.6.1**<br>
-电脑需要运行 DeepSeek Harness 和「电脑图库」插件。已安装的兼容插件仍能看图。要使用手机的「电脑 DSH」会话联动，请将电脑插件更新到 v0.6.1，并使用兼容的 DSH Agent 接口。原工作流发现、长提示词、进度和基础分辨率控制继续保留。使用目录链接或手工预览版时，请先看[迁移和回滚](docs/plugin.md#备份迁移与回滚)。想在 DSH Go 里使用生图面板、图库和会话工具，也可以在它的网页界面打开「插件 → 发现」，添加以下自定义索引。插件与独立应用分别更新，版本号无需相同。
+**电脑端与 DSH Go 插件 · v0.6.2**<br>
+电脑需要运行 DeepSeek Harness 和「电脑图库」插件。已安装的兼容插件仍能看图。要使用手机的「电脑 DSH」会话联动，请将电脑插件更新到 v0.6.2，并使用兼容的 DSH Agent 接口。原工作流发现、长提示词、进度和基础分辨率控制继续保留。使用目录链接或手工预览版时，请先看[迁移和回滚](docs/plugin.md#备份迁移与回滚)。想在 DSH Go 里使用生图面板、图库和会话工具，也可以在它的网页界面打开「插件 → 发现」，添加以下自定义索引。插件与独立应用分别更新，版本号无需相同。
 
 ~~~text
 https://raw.githubusercontent.com/Mr-Y-LYB/dsh-lan-gallery/main/index.json
@@ -39,7 +39,16 @@ https://raw.githubusercontent.com/Mr-Y-LYB/dsh-lan-gallery/main/index.json
 
 [插件安装说明](docs/plugin.md#安装和升级) · [查看索引](https://raw.githubusercontent.com/Mr-Y-LYB/dsh-lan-gallery/main/index.json) · [下载索引锁定的插件源码](https://github.com/Mr-Y-LYB/dsh-lan-gallery/archive/61544bfe7fe9406fc3645f1537fa4c2f2274a287.zip)
 
-## 本次更新 · Android / 电脑插件 v0.6.1
+## 本次更新 · Android / 电脑插件 v0.6.2
+
+- 修复多保存节点导致部分历史图片的生成参数与完整提示词缺失；按唯一的实际输出路径识别对应采样阶段。
+- 兼容可确认的图像缩放、放大、重新编码链及旧输出中的非有限数值；仅在内嵌图能验证时恢复旧任务记录。
+- 手机「电脑 DSH」新增独立「生图结果」栏目，集中展示任务进度与图片，聊天不再堆图；保留草稿、原图自动入图库。精简预览加载反馈，统一生图页采样参数卡片和清空按钮间距。
+- 不修改原图、不猜测未知数据。手机与电脑插件建议同步更新到 v0.6.2。
+
+<p align="center"><a href="docs/images/chat-results-062.png"><img width="72%" src="docs/images/chat-results-062.png" alt="对话与独立生图结果（合成图片示意）"></a></p>
+
+## 上一版 · Android / 电脑插件 v0.6.1
 
 - 手机「电脑 DSH」原样发送到已授权的电脑会话，使用原生工具、上下文与审批；不改写草稿或强制切换生图方式。
 - 可选的 Dshgallery 本机工具支持 2–8 张显式批量任务，核验已配置工作流的模型、有效 LoRA、采样参数（未知项目不猜测）；已受理任务按原编号查询。
