@@ -61,7 +61,7 @@ with sync_playwright() as pw:
     expect(p.get_by_label("可编辑结果")).to_have_value("优化结果：黄昏山脉")
     assert p.evaluate("promptCalls.filter(([x])=>x==='/prompt/rewrite').at(-1)[1].style")=="krea"
     button("参考图").click()
-    expect(p.get_by_label("初始提示词")).to_have_count(0)
+    expect(p.get_by_label("初始提示词")).to_be_hidden()
     p.get_by_role("button",name="选择参考图",exact=False).click()
     expect(p.get_by_alt_text("已选择的参考图")).to_be_visible()
     button("优化提示词").click()

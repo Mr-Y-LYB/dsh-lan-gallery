@@ -582,15 +582,41 @@ function PromptModes({mode,select,busy}){
 function PromptAssistant({ visible, busy, apply }) {
   const [settings,setSettings]=useState(false);
   const [cfg,setCfg]=useState(null),[key,setKey]=useState("");
-  const [mode,setMode]=useState("text"),[prompt,write]=useState("");
+  const [mode,setMode]=useState("text"),[hasText,setHasText]=useState(false);
+  // Native text editing stays in the existing textarea. Keep only tiny state flags
+  // in React, so long prompt/guide edits never reconcile the whole workspace.
+  const inputBuffer=useRef(""),resultBuffer=useRef(""),guideBuffer=useRef(""),guideField=useRef(null);
+  const resultCount=useRef(null),resultSequence=useRef(0);
+  const sourceField=useRef(null),resultField=useRef(null);
+  const attachSource=useCallback(node=>{sourceField.current=node;if(node)node.value=inputBuffer.current;},[]);
+  const attachResult=useCallback(node=>{resultField.current=node;if(node)node.value=resultBuffer.current;},[]);
+  const attachGuide=useCallback(node=>{guideField.current=node;if(node)node.value=guideBuffer.current;},[]);
+  const [hasResultText,setHasResultText]=useState(false);
   const [style,setStyle]=useState(()=>localStorage.promptStyle==="general"?"general":"krea");
-  const [image,setImage]=useState(null),[result,setResult]=useState("");
+  const [image,setImage]=useState(null),[result,setResult]=useState(0);
   const [note,setNote]=useState(""),[working,setWorking]=useState(false);
   const [confirmReset,setConfirmReset]=useState(false);
   const active=useRef(null),resultRef=useRef(null);
   useEffect(()=>()=>{active.current?.abort();request("/prompt/clear-image").catch(()=>{})},[]);
-  useEffect(()=>{if(visible&&!cfg&&!active.current)action("/prompt/config",{},setCfg);},[visible]);
-  useEffect(()=>{if(result&&visible&&resultRef.current)resultRef.current.scrollIntoView({block:"nearest"});},[!!result,visible]);
+  useEffect(()=>{if(visible&&!cfg&&!active.current)action("/prompt/config",{},setConfig);},[visible]);
+  useEffect(()=>{if(result&&resultRef.current?.offsetWidth)resultRef.current.scrollIntoView({block:"nearest"});},[result]);
+  const setConfig=r=>{guideBuffer.current=r.guide||"";if(guideField.current)guideField.current.value=guideBuffer.current;setCfg(r);};
+  function inputChanged(value){
+    inputBuffer.current=value;
+    const nonempty=!!value.trim();
+    if(nonempty!==hasText)setHasText(nonempty);
+  }
+  function resultChanged(value){
+    resultBuffer.current=value;
+    const nonempty=!!value.trim();
+    if(nonempty!==hasResultText)setHasResultText(nonempty);
+    if(resultCount.current)resultCount.current.textContent=value.length+" 字符";
+  }
+  function acceptResult(value){
+    resultBuffer.current=value;
+    setHasResultText(!!value.trim());
+    setResult(++resultSequence.current);
+  }
   async function action(path,data={},done=()=>{}) {
     if(active.current)return;
     const c=active.current=new AbortController();
@@ -605,34 +631,34 @@ function PromptAssistant({ visible, busy, apply }) {
     catch(e){setNote(e.message);if(rewriting)showToast(e.message,c.signal.aborted?"ok":"error","prompt-api");}
     finally{if(active.current===c){active.current=null;setWorking(false);}}
   }
-  function openSettings(){setKey("");action("/prompt/config",{},r=>{setCfg(r);setSettings(true)})}
+  function openSettings(){setKey("");action("/prompt/config",{},r=>{setConfig(r);setSettings(true)})}
   const edit=(name,value)=>setCfg(old=>({...old,[name]:value}));
   const needText=mode!=="image",needImage=mode!=="text";
-  const canRun=cfg?.configured && (!needText||prompt.trim()) && (!needImage||image) && !working;
+  const canRun=cfg?.configured && (!needText||hasText) && (!needImage||image) && !working;
   const configuredHost=()=>{try{return new URL(cfg.url).host}catch{return "所配置的服务"}};
   const changeStyle=v=>{setStyle(v);localStorage.promptStyle=v};
   return h("div",{className:"page studio prompt-page"},
     h("header",{className:"prompt-page-head"},
       h("div",null,h("h1",null,"提示词"),h("p",null,"把灵感整理成可直接生图的提示词")),
       h("button",{className:"tonal prompt-settings-button","aria-label":"API 设置",disabled:working,onClick:openSettings},symbol("M4 7h16M4 17h16M8 4v6m8 4v6"))),
-    !cfg&&!working&&h("button",{className:"tonal",onClick:()=>action("/prompt/config",{},setCfg)},"重新读取配置"),
+    !cfg&&!working&&h("button",{className:"tonal",onClick:()=>action("/prompt/config",{},setConfig)},"重新读取配置"),
     !cfg&&!working&&note.includes("无法解密")&&h("div",{className:"prompt-actions"},
       h("button",{className:"tonal",onClick:()=>setConfirmReset(!confirmReset)},confirmReset?"取消":"清除不可读配置"),
-      confirmReset&&h("button",{className:"tonal",onClick:()=>action("/prompt/reset",{},r=>{setCfg(r);setConfirmReset(false);setSettings(true)})},"确认清除")),
+      confirmReset&&h("button",{className:"tonal",onClick:()=>action("/prompt/reset",{},r=>{setConfig(r);setConfirmReset(false);setSettings(true)})},"确认清除")),
     settings&&cfg?h("section",{className:"prompt-card prompt-settings"},
-        h("div",{className:"prompt-toolbar"},h("h2",null,"API 与生图总纲"),h("button",{className:"tonal","aria-label":"关闭 API 设置",disabled:working,onClick:()=>{setKey("");action("/prompt/config",{},r=>{setCfg(r);setSettings(false)})}},symbol(glyphs.close))),
+        h("div",{className:"prompt-toolbar"},h("h2",null,"API 与生图总纲"),h("button",{className:"tonal","aria-label":"关闭 API 设置",disabled:working,onClick:()=>{setKey("");action("/prompt/config",{},r=>{setConfig(r);setSettings(false)})}},symbol(glyphs.close))),
         h("p",{className:"help"},"兼容 OpenAI Chat Completions。参考图需视觉模型；仅使用 HTTPS。Key 加密留在手机，调用可能产生服务商费用。"),
         h("label",null,"API 地址",h("input",{type:"url",value:cfg.url,disabled:working,onChange:e=>edit("url",e.target.value),placeholder:"https://api.example.com/v1",autoCapitalize:"none",autoComplete:"off"})),
         h("label",null,"模型名称",h("input",{value:cfg.model,disabled:working,onChange:e=>edit("model",e.target.value),placeholder:"服务商提供的模型 ID",autoComplete:"off"})),
         h("label",null,"API Key",h("input",{type:"password",value:key,disabled:working,onChange:e=>setKey(e.target.value),placeholder:cfg.configured?"已保存，留空沿用原 Key":"输入 API Key",autoComplete:"off",spellCheck:false})),
-        h("label",null,"生图总纲（Markdown / 文本）",h("textarea",{rows:7,value:cfg.guide,disabled:working,onChange:e=>edit("guide",e.target.value)})),
+        h("label",null,"生图总纲（Markdown / 文本）",h("textarea",{ref:attachGuide,rows:7,spellCheck:false,autoCorrect:"off",disabled:working,onChange:e=>{guideBuffer.current=e.target.value}})),
         h("p",{className:"help"},"支持最大 256 KiB 文本，可先精简历史配置和不必要的个人信息。"),
-        h("div",{className:"prompt-actions"},h("button",{className:"tonal",disabled:working,onClick:()=>action("/prompt/choose-guide",{},r=>{if(typeof r.guide==="string")edit("guide",r.guide)})},"导入 .md"),
-          h("button",{className:"filled",disabled:working||!cfg.url.trim()||!cfg.model.trim(),onClick:()=>action("/prompt/save",{url:cfg.url,model:cfg.model,key,guide:cfg.guide},r=>{setCfg(r);setKey("");setNote("配置已加密保存");setSettings(false)})},"保存配置")),
+        h("div",{className:"prompt-actions"},h("button",{className:"tonal",disabled:working,onClick:()=>action("/prompt/choose-guide",{},r=>{if(typeof r.guide==="string"){guideBuffer.current=r.guide;if(guideField.current)guideField.current.value=r.guide}})},"导入 .md"),
+          h("button",{className:"filled",disabled:working||!cfg.url.trim()||!cfg.model.trim(),onClick:()=>action("/prompt/save",{url:cfg.url,model:cfg.model,key,guide:guideBuffer.current},r=>{setConfig(r);setKey("");setNote("配置已加密保存");setSettings(false)})},"保存配置")),
         cfg.configured&&h("div",{className:"prompt-actions"},
           h("button",{className:"tonal",disabled:working,onClick:()=>action("/prompt/test",{},r=>setNote(r.message))},"测试已保存连接"),
           h("button",{className:"tonal",disabled:working,onClick:()=>setConfirmReset(!confirmReset)},confirmReset?"取消清除":"清除配置"),
-          confirmReset&&h("button",{className:"tonal",disabled:working,onClick:()=>action("/prompt/reset",{},r=>{setCfg(r);setKey("");setImage(null);setConfirmReset(false);setNote("配置已清除")})},"确认清除")))
+          confirmReset&&h("button",{className:"tonal",disabled:working,onClick:()=>action("/prompt/reset",{},r=>{setConfig(r);setKey("");setImage(null);setConfirmReset(false);setNote("配置已清除")})},"确认清除")))
     :h(React.Fragment,null,
       h("section",{className:"prompt-model-card"},h("span",{className:"prompt-model-icon"},symbol(icons.draw)),
         h("div",null,h("strong",null,cfg?.configured?cfg.model:"尚未配置模型"),h("small",null,cfg?.configured?"API 已配置 · "+configuredHost():"配置 API 后即可优化，无需连接电脑")),
@@ -647,28 +673,30 @@ function PromptAssistant({ visible, busy, apply }) {
         h("p",{className:"help"},style==="krea"?"细致自然语言 · 构图锁、人物、穿搭、场景、光线和质感":"尊重原始意图，按画面需要补充细节")),
       h("section",{className:"prompt-card prompt-input-card"},
         h("h2",null,"输入素材"),
-        needText&&h("label",null,"初始提示词",h("textarea",{rows:6,value:prompt,disabled:working,onChange:e=>write(e.target.value),placeholder:"比如：雨夜街道，手机直闪，人物倚在窗边…"})),
+        h("label",{hidden:!needText},"初始提示词",h("textarea",{ref:attachSource,rows:6,spellCheck:false,autoCorrect:"off",disabled:working,onChange:e=>inputChanged(e.target.value),placeholder:"比如：雨夜街道，手机直闪，人物倚在窗边…"})),
         needImage&&h("button",{className:"prompt-image-drop",disabled:working,onClick:()=>action("/prompt/choose-image",{},r=>{if(r.token)setImage(r)})},
           image?.preview?h("img",{alt:"已选择的参考图",src:"data:image/jpeg;base64,"+image.preview}):symbol(icons.photos),
           h("span",null,image?"更换参考图":"选择参考图",h("small",null,image?image.width+" × "+image.height+" · "+Math.ceil(image.bytes/1024)+" KiB":"从手机选择一张图片"))),
         needImage&&image&&h("button",{className:"tonal",disabled:working,onClick:()=>action("/prompt/clear-image",{},()=>setImage(null))},"移除参考图"),
         cfg?.configured&&h("p",{className:"help privacy-note"},symbol("M4 11V8a8 8 0 0 1 16 0v3M4 11h16v10H4ZM12 15v2"),"仅在点击优化时发送"+(needText?"初稿":"")+(needImage?(needText?"、参考图":"参考图"):"")+"和总纲至 "+configuredHost()+"。"),
         h("div",{className:"prompt-actions primary-action"},
-          h("button",{className:"filled",disabled:!canRun,onClick:()=>action("/prompt/rewrite",{prompt:needText?prompt:"",token:needImage?(image?.token||""):"",style},r=>setResult(r.text))},
+          h("button",{className:"filled",disabled:!canRun,onClick:()=>action("/prompt/rewrite",{prompt:needText?inputBuffer.current:"",token:needImage?(image?.token||""):"",style},r=>acceptResult(r.text))},
             symbol(icons.draw),working?"处理中…":"优化提示词"),
           working&&h("button",{className:"tonal",onClick:()=>active.current?.abort()},"取消"))),
       result&&h("section",{className:"prompt-card prompt-result",ref:resultRef},
-        h("div",{className:"prompt-toolbar"},h("h2",null,"优化结果"),h("span",{className:"help"},result.length+" 字符")),
-        h("label",null,"可编辑结果",h("textarea",{rows:12,value:result,disabled:working,onChange:e=>setResult(e.target.value)})),
+        h("div",{className:"prompt-toolbar"},h("h2",null,"优化结果"),h("span",{className:"help",ref:resultCount},resultBuffer.current.length+" 字符")),
+        h("label",null,"可编辑结果",h("textarea",{key:result,ref:attachResult,rows:12,spellCheck:false,autoCorrect:"off",disabled:working,onChange:e=>resultChanged(e.target.value)})),
         h("div",{className:"prompt-actions primary-action"},
-          h("button",{className:"filled",disabled:working||busy||!result.trim(),onClick:()=>{apply(result);showToast("已带入生图提示词")}},symbol(glyphs.check),"用于生图"),
-          h("button",{className:"tonal",disabled:working,onClick:async()=>{try{await navigator.clipboard.writeText(result);setNote("已复制");showToast("已复制提示词")}catch{setNote("复制失败，请长按选择文本")}}},"复制结果")),
+          h("button",{className:"filled",disabled:working||busy||!hasResultText,onClick:()=>{apply(resultBuffer.current);showToast("已带入生图提示词")}},symbol(glyphs.check),"用于生图"),
+          h("button",{className:"tonal",disabled:working,onClick:async()=>{try{await navigator.clipboard.writeText(resultBuffer.current);setNote("已复制");showToast("已复制提示词")}catch{setNote("复制失败，请长按选择文本")}}},"复制结果")),
         busy&&h("p",{className:"help"},"电脑正在生图，完成后可应用结果。"))),
     note&&h("p",{className:"prompt-note",role:"status","aria-live":"polite"},note),
     working&&settings&&h("p",{role:"status",className:"help"},"正在处理…"),
     working&&settings&&h("button",{className:"tonal",onClick:()=>active.current?.abort()},"取消")
   );
 }
+
+const MemoPromptAssistant=React.memo(PromptAssistant);
 
 function Studio({ visible, paired, photos, setDrawing, draft }) {
   const [workflow, select] = useState("turbo"),
@@ -1040,6 +1068,9 @@ function Panel() {
   const [theme, changeTheme] = useState(() => themes.includes(localStorage.appearance) ? localStorage.appearance : themes[0]);
   const [revoke, setRevoke] = useState(false),
     [draft, reuse] = useState(null);
+  const applyPrompt=useCallback(prompt=>{reuse({prompt,promptOnly:true});go(1)},[]);
+  const promptOpened=useRef(false);
+  if(tab===3)promptOpened.current=true;
   React.useLayoutEffect(() => {
     localStorage.appearance = theme;
     const media = matchMedia("(prefers-color-scheme: dark)");
@@ -2093,8 +2124,8 @@ function Panel() {
         },
       }),
     ),
-    h("div",{className:"pane",hidden:tab!==3 || !!active},
-      h(PromptAssistant,{visible:tab===3,busy:drawing,apply:prompt=>{reuse({prompt,promptOnly:true});go(1)}})),
+    h("div",{className:"pane prompt-pane",hidden:tab!==3 || !!active},
+      h(MemoPromptAssistant,{visible:promptOpened.current,busy:drawing,apply:applyPrompt})),
     tab === 2 &&
       h(
         "div",

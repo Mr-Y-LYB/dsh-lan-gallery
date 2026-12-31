@@ -7,6 +7,10 @@ on:
       - .github/workflows/android-upgrade.yml
       - android/test/upgrade.py
       - android/test/android/**
+      - android/assets/app.js
+      - android/assets/app.css
+      - android/src/**
+      - android/AndroidManifest.xml
 permissions:
   contents: read
 jobs:

@@ -1811,3 +1811,14 @@ nav [aria-current] .power {stroke-dasharray:11}
 @keyframes prompt-stack-slide{from{transform:translate(-2px,2px);opacity:.45}to{transform:none;opacity:1}}
 nav [aria-current] .prompt-nav-lines{stroke-dasharray:32;animation:prompt-write .30s var(--ease)}
 nav [aria-current] .prompt-nav-star{transform-origin:20px 4px;animation:glint .32s var(--ease)}
+.prompt-page .prompt-card label[hidden]{display:none!important}
+.prompt-page textarea{contain:layout paint}
+/* Off-screen output does not force layout or rasterization during mode changes. */
+@supports(content-visibility:auto){
+  .prompt-page .prompt-result{content-visibility:auto;contain-intrinsic-size:auto 420px}
+}
+/* Large editors stay mounted, and switching the prompt pane needs only a brief
+   fade instead of transforming the entire text surface. Nav focus and icon
+   feedback are still driven by the same four-tab navigation. */
+.lg-root .pane.prompt-pane:not([hidden]){animation:prompt-pane-fade 140ms var(--ease) both}
+@keyframes prompt-pane-fade{from{opacity:.74}to{opacity:1}}
