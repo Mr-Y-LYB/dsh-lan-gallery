@@ -27,7 +27,7 @@ class Events{
   close(){}
   progress(prompt_id){this.onmessage({data:JSON.stringify({type:"progress",data:{node:"4",value:6,max:8,prompt_id}})})}
 }
-const service=(scope=key)=>drawing(config,{scope,generatedDir:dir,pythonPath:process.env.GALLERY_PYTHON||"python3"},Events);
+const service=(scope=key,historicalOnly=false)=>drawing(config,{scope,historicalOnly,generatedDir:dir,pythonPath:process.env.GALLERY_PYTHON||"python3"},Events);
 let draw=service(),resolve,mode="delayed",offline=false,cleared=false;
 const server=encryptedServer(key,()=>assert.fail(),x=>draw(x));
 await new Promise(ok=>server.listen(0,"127.0.0.1",ok));
@@ -137,6 +137,15 @@ try{
   draw=service();assert.equal((await claim(other)).state,"cancelled");
   assert.deepEqual(cancelled,["/api/jobs/"+posts.at(-1).prompt_id+"/cancel"]);
   await rename(join(dir,filename),join(dir,"moved.png"));
+  draw=service(key,true);
+  const archived=await claim(task);
+  assert.equal(archived.state,"failed");assert.equal(archived.code,"result_unavailable");assert.equal(archived.completed,true);
+  draw=service();assert.equal((await claim(task)).state,"checking","live studio keeps existing recovery semantics");
+  await writeFile(join(dir,filename),Buffer.concat([bytes,Buffer.from([0])]));
+  draw=service(key,true);const replaced=await claim(task);assert.equal(replaced.state,"failed");assert.equal(replaced.completed,true);
+  await rm(join(dir,filename));assert.equal(await readFile(join(dir,"lan-gallery-jobs",(await readdir(join(dir,"lan-gallery-jobs")))[0],task+".json"),"utf8"),record);
+  assert.equal(posts.length,4);draw=service();
+  console.log("PASS missing and replaced originals end historical wait, live studio unaffected, ledger retained, no resubmission");
   await symlink(join(dir,"moved.png"),join(dir,filename));
   await req({op:"original",task},400);
   await req({...input,task:newKey(),workflow:ref.id,width:undefined,height:undefined,reference_task:task},400);

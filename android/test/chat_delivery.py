@@ -16,7 +16,7 @@ Phone.send=(id,path,value)=>{
  if(d.op==="new_session"){grant="b".repeat(32);session="fresh"}
  if(d.op==="fork_session"){grant="c".repeat(32);session="fork"}
  return reply(id,"",{available:true,session,grant,status:"idle",cursor:7,stream:"",management:{create:true,fork:true,models:true,model},
-  delivered:session!=="fresh"?ids.map((id,seq)=>({id,seq:seq+1,turn:0})):[],jobs:[],
+  delivered:session!=="fresh"?ids.map((id,seq)=>({id,seq:seq+1,turn:0})):[],jobs:session!=="fresh"?[1,2,3].map(n=>({source:"dshgallery",task:("f"+n).padStart(32,"f"),state:"failed",code:"result_unavailable",completed:true})):[],
   messages:session!=="fresh"?[{role:"assistant",id:7,text:"五张风景已交付"}]:[]});
 };
 """
@@ -39,6 +39,13 @@ with sync_playwright() as pw:
     expect(p.get_by_role("region",name="生图结果列表")).to_be_visible()
     expect(p.locator(".chat-native-image img")).to_have_count(5)
     expect(p.get_by_text("最近交付")).to_be_visible()
+    expect(p.get_by_role("button",name="查看已隐藏的失效记录（3 项）")).to_be_visible()
+    expect(p.locator(".chat-draw-job")).to_have_count(0)
+    p.get_by_role("button",name="查看已隐藏的失效记录（3 项）").tap()
+    expect(p.get_by_text("原图已不可用",exact=True)).to_have_count(3)
+    expect(p.locator(".chat-draw-job [role=progressbar]")).to_have_count(0)
+    p.get_by_role("button",name="隐藏失效记录").tap()
+    expect(p.locator(".chat-draw-job")).to_have_count(0)
     assert p.locator(".chat-transcript img").count()==0
     p.screenshot(path="build/chat-native-delivery.png")
     p.get_by_role("button",name="对话",exact=True).tap()

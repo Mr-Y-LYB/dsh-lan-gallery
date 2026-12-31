@@ -340,6 +340,7 @@ function UpdateSheet({version, initial, close, closing, compact}) {
       h("ul",{id:"offerNotes"},...updateItems(result.notes).map((x,i)=>h("li",{key:i},x))),
       h(InstallNow,{key:result.code,offer:result,compact:true,close})));
   const logs=[
+    ["v0.6.5","失效历史结果收纳","已完成但原图不可用的历史任务结束等待，默认折叠。"],
     ["v0.6.4","长任务、原生会话及输入法修正","修复消息关联和微信输入法；新增原生上下文继承，电脑 DSH 纯远控。"],
     ["v0.6.3","电脑会话与更新可靠性","新建真实电脑会话、选择模型、同步电脑原生交付图片。比较更新源并延后前台自动安装。"],
     ["v0.6.2","独立生图结果与参数兼容","电脑 DSH 对话和生图结果分栏，加载预览使用简洁动效。修复多保存节点、重新编码和放大工作流中历史图的提示词与生成参数读取。需同步更新电脑插件。"],
@@ -353,6 +354,7 @@ function UpdateSheet({version, initial, close, closing, compact}) {
     ["v0.5.1","独立图库与生图","支持加密配对、离线原图、预览与参数并行加载、导出目录和更新检测。"]
   ];
   const currentNotes={
+    "v0.6.5":["历史生图已完成但原图被删除、移动或替换时，不再无限等待。","默认收纳失效记录，允许查看或隐藏，不删除原图、聊天和任务历史。","电脑 DSH 仍为纯远控，独立生图不受影响。"],
     "v0.6.4":["修复 DSH 长任务生图消息关联和任务恢复。","电脑 DSH 原样中继，不注入生图工具，不改变原有插件与渠道。","新增原生会话分支，明确选择继承上下文或新建空会话。","优化微信输入法重新进入会话时的输入连接。"],
     "v0.6.3":["电脑 DSH 新建真实会话并选择已授权模型。","同步电脑会话实际交付的图库图片。","比较更新清单，防止旧缓存误判；自动安装在退到后台后进行。"],
     "v0.6.2":["独立生图结果栏目，切换保留草稿。","优化采样卡片、清空按钮和预览加载。","修复历史原图多保存节点生成参数缺失。"],
@@ -728,7 +730,7 @@ function ChatDrawJob({job,grant,auto,waiting=false,settled}){
   useEffect(()=>()=>{active.current?.abort();active.current=null},[grant,task,state]);
   useEffect(()=>{if(auto&&state==="done"&&!preview)load()},[auto,state,load]);
   const measured=state==="running"&&phase==="steps"&&Number.isSafeInteger(job.value)&&Number.isSafeInteger(job.max)&&job.max>0&&job.value>=0&&job.value<=job.max;
-  const label=state==="done"?"生成完成":state==="failed"?(job.submitted===false?"未提交":"生成失败"):state==="cancelled"?"已取消":
+  const label=state==="done"?"生成完成":state==="failed"?(job.completed&&code==="result_unavailable"?"原图已不可用":job.submitted===false?"未提交":"生成失败"):state==="cancelled"?"已取消":
     state==="accepted"?"已受理":state==="queued"?(Number.isSafeInteger(job.position)&&job.position>0?"排队中 · 第 "+job.position+" 位":"排队中"):
     state==="checking"?(code==="offline"?"连接中断，等待恢复":code==="result_unavailable"?"等待结果可用":"正在核实原任务"):
     phase==="saving"?"正在保存结果":phase==="preparing"?"正在准备工作流":measured?"当前节点进度":"正在生成";
@@ -741,6 +743,7 @@ function ChatDrawJob({job,grant,auto,waiting=false,settled}){
     measured&&h("small",{className:"chat-draw-detail"},job.value+" / "+job.max+" · "+Math.floor(job.value/job.max*100)+"%",
       Number.isSafeInteger(job.eta)&&job.eta>0&&job.eta<86400?" · 本阶段约剩 "+(job.eta>=90?Math.ceil(job.eta/60)+" 分钟":job.eta+" 秒"):""),
     state==="checking"&&h("small",{className:"chat-draw-detail"},"原任务保留，不会重复提交。"),
+    state==="failed"&&job.completed&&code==="result_unavailable"&&h("small",{className:"chat-draw-detail"},"原任务已结束，图片已移动、删除或变更。"),
     state==="done"&&!waiting&&(preview?h("div",{className:"chat-draw-preview"},
       h("img",{src:"data:image/jpeg;base64,"+preview.data,alt:"生成结果预览",
         style:{width:Math.max(24,Math.min(280,Math.round(228*preview.width/preview.height)))+"px"}}),
@@ -751,10 +754,11 @@ function ChatDrawJob({job,grant,auto,waiting=false,settled}){
 function ChatDrawBatch({rows,grant,autoTasks,settled}){
   const count=rows[0].count,finished=rows.filter(j=>chatJobTerminal.has(j.state)).length;
   const complete=finished===count,done=rows.filter(j=>j.state==="done");
-  const failed=rows.filter(j=>j.state==="failed").length;
+  const unavailable=rows.filter(j=>j.state==="failed"&&j.completed&&j.code==="result_unavailable").length;
+  const failed=rows.filter(j=>j.state==="failed").length-unavailable;
   return h("section",{className:"chat-draw-batch","data-complete":complete,"aria-label":"批量生图"},
     h("div",{className:"chat-draw-batch-title"},productIcon("image"),h("strong",{role:"status"},complete?
-      "本批已结束 · 成功 "+done.length+" · 失败 "+failed+" · 取消 "+(count-done.length-failed):
+      "本批已结束 · 成功 "+done.length+" · 失败 "+failed+" · 取消 "+(count-done.length-failed-unavailable)+(unavailable?" · 原图不可用 "+unavailable:" "):
       "批量生图 · 已结束 "+finished+" / "+count+" · 全部结束后展示结果")),
     h("div",{className:"chat-draw-batch-grid"},...rows.map(job=>h(ChatDrawJob,{key:job.task,job,grant,waiting:!complete,settled,auto:autoTasks.includes(job.task)}))));
 }
@@ -809,13 +813,17 @@ function ChatDrawJobs({units,grant,visible,delivered=[]}){
   // This pane is not mounted before the user opens it. Keep the previews only
   // in the current grant and limit automatic preview requests across all jobs.
   const [loaded,setLoaded]=useState([]);
+  const [showUnavailable,setShowUnavailable]=useState(false);
   const settled=useCallback(task=>setLoaded(old=>old.includes(task)?old:[...old,task]),[]);
-  const valid=units.flat(),shown=[...units].reverse();
+  const isUnavailable=j=>j.state==="failed"&&j.completed&&j.code==="result_unavailable";
+  const hidden=units.filter(rows=>rows.every(isUnavailable));
+  const visibleUnits=showUnavailable?units:units.filter(rows=>!rows.every(isUnavailable));
+  const valid=visibleUnits.flat(),shown=[...visibleUnits].reverse();
   const ready=shown.filter(rows=>rows.every(j=>chatJobTerminal.has(j.state))).flat().filter(j=>j.state==="done");
   const autoTasks=visible?ready.filter(j=>!loaded.includes(j.task)).slice(0,2).map(j=>j.task):[];
-  if(!valid.length&&!delivered.length)return h("div",{className:"chat-empty chat-results-empty"},h("span",{className:"chat-empty-art"},productIcon("image")),
+  if(!valid.length&&!delivered.length&&!hidden.length)return h("div",{className:"chat-empty chat-results-empty"},h("span",{className:"chat-empty-art"},productIcon("image")),
     h("h2",null,"还没有生图结果"),h("p",null,"当前授权会话的生图任务会在这里显示，原图仍会自动保存至图库。"));
-  return h(React.Fragment,null,delivered.length>0&&h(ChatDelivered,{rows:delivered,visible}),valid.length>0&&h("section",{className:"chat-draw-jobs","aria-label":"Dshgallery 本地生图任务","data-grid":shown.filter(r=>r.length===1&&r[0].state==="done").length>1},
+  return h(React.Fragment,null,delivered.length>0&&h(ChatDelivered,{rows:delivered,visible}),hidden.length>0&&h("button",{className:"tonal",onClick:()=>setShowUnavailable(v=>!v),"aria-expanded":showUnavailable},showUnavailable?"隐藏失效记录":"查看已隐藏的失效记录（"+hidden.flat().length+" 项）"),valid.length>0&&h("section",{className:"chat-draw-jobs","aria-label":"Dshgallery 本地生图任务","data-grid":shown.filter(r=>r.length===1&&r[0].state==="done").length>1},
     h("div",{className:"chat-draw-title"},h("span",null,"本机生图"),h("small",null,valid.filter(j=>j.state==="done").length+" 张完成 · "+valid.length+" 项")),
     ready.length>0&&h("p",{className:"chat-results-note"},"原图已自动入图库"),
     ...shown.map(rows=>rows.length>1?h(ChatDrawBatch,{key:grant+rows[0].task,rows,grant,autoTasks,settled}):
