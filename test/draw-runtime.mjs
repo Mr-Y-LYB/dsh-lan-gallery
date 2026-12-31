@@ -13,7 +13,10 @@ import sharp from "sharp";
 
 const dir=await mkdtemp(join(tmpdir(),"draw-agent-")),file=join(dir,"graph.json"),config=join(dir,"config.json");
 const graph={1:{class_type:"CLIPTextEncode",inputs:{text:"placeholder"}},
-  2:{class_type:"KSampler",inputs:{seed:4,steps:8}},3:{class_type:"SaveImage",inputs:{}}};
+  2:{class_type:"KSampler",inputs:{seed:4,steps:8,positive:["1",0],negative:["4",0]}},
+  3:{class_type:"SaveImage",inputs:{images:["5",0]}},
+  4:{class_type:"CLIPTextEncode",inputs:{text:"placeholder"}},
+  5:{class_type:"VAEDecode",inputs:{samples:["2",0]}}};
 await writeFile(file,JSON.stringify(graph));
 await writeFile(config,JSON.stringify({turbo:file}));
 await sharp({create:{width:64,height:72,channels:3,background:"#336699"}}).png().toFile(join(dir,"output.png"));
@@ -22,6 +25,9 @@ let submits=0,done=false,deny=false,op,params={},server;
 globalThis.fetch=async(url,options)=>{
   if(!url.startsWith("http://127.0.0.1:8188"))return native(url,options);
   if(url.endsWith("/prompt")){
+    const {prompt}=JSON.parse(options.body);
+    assert.equal(prompt[1].inputs.text,"PRIVATE_PROMPT");
+    assert.equal(prompt[4].inputs.text,"PRIVATE_NEGATIVE");
     submits++;
     return Response.json({prompt_id:"runtime"});
   }
@@ -87,7 +93,7 @@ try{
   }
   await authorize(a);
   await turn("workflows",{});
-  const args={workflow:"turbo",prompt:"PRIVATE_PROMPT",steps:7};
+  const args={workflow:"turbo",prompt:"PRIVATE_PROMPT",negative_prompt:"PRIVATE_NEGATIVE",steps:7};
   deny=true;await turn("submit",args,true);assert.equal(submits,0);
   deny=false;
   const first=await turn("submit",args);
@@ -98,6 +104,8 @@ try{
   const last=await turn("status",{task});
   assert.deepEqual(last.jobs[0].result,{task});
   assert.equal((await req({op:"draw_result",task})).width,64);
+  const toolResults=a.session.snapshotEvents(0,a.session.seq).filter(e=>e.type==="tool/result");
+  assert(toolResults.length>=4&&!JSON.stringify(toolResults).includes("PRIVATE"));
   const old=grant;
   await authorize(b);
   await req({op:"draw_result",grant:old,task},409);

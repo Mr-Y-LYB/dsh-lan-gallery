@@ -3,12 +3,15 @@ import os
 from playwright.sync_api import sync_playwright, expect
 from ui_fixture import mock, serve
 
-fixture = """
+fixture = r"""
 sessionStorage.paired=1;
+window.fullText="  合成🌙\n".repeat(12000)+"完整结尾  ";
+window.negative="第一行\n第二行";
+Object.defineProperty(navigator,"clipboard",{value:{writeText:async text=>{window.copiedText=text}}});
 const orig=Phone.send.bind(Phone);
 Phone.send=(id,path,value)=>{
  const d=JSON.parse(value);
- if(path.startsWith("/j/"))return reply(id,"",window.missing?{}:{workflow:"turbo",model:"test.safetensors",steps:8,stage_steps:[8,4],seed:"18446744073709551614",cfg:1.5});
+ if(path.startsWith("/j/"))return reply(id,"",window.missing?{}:{prompt:fullText,negative_prompt:negative,workflow:"turbo",model:"test.safetensors",steps:8,stage_steps:[8,4],seed:"18446744073709551614",cfg:1.5});
  if(path!=="/draw")return orig(id,path,value);
  calls.push([path,d]);
  if(d.op==="ping")return reply(id,"",{state:"online",jobs:2,progress:1,
@@ -60,6 +63,15 @@ with sync_playwright() as pw:
     button("图库").click()
     p.locator(".lg-cell").first.click()
     button("生成参数").click()
+    expect(button("复制提示词")).to_be_visible()
+    assert p.evaluate('document.querySelector(".prompt-block p").textContent===fullText')
+    button("复制提示词").click()
+    p.wait_for_function("window.copiedText===fullText")
+    button("复制参数").click()
+    p.wait_for_function('window.copiedText.startsWith(fullText+"\\n\\nNegative: "+negative)')
+    p.locator("summary").filter(has_text="负面提示词").click()
+    assert p.evaluate('document.querySelector(".lg-info details[open] p").textContent===negative')
+    print("PASS full long prompt rendering, exact clipboard payloads, multiline negative")
     p.locator("summary").filter(has_text="尺寸与采样").click()
     for value in ["turbo","test.safetensors","8 + 4","18446744073709551614"]:
         expect(p.locator(".lg-facts")).to_contain_text(value)
@@ -67,6 +79,7 @@ with sync_playwright() as pw:
     button("下一张").click()
     button("生成参数").click()
     expect(p.locator(".lg-info")).to_contain_text("生成参数未知")
+    expect(button("复制提示词")).to_have_count(0)
     print("PASS viewer generation details, stage counts, model, exact seed and explicit unknown")
     b.close()
     print("PASS Studio controls, fetch failed, WebView reload, same-ID claim with zero resubmits, node and scoped cancel")

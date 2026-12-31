@@ -18,6 +18,7 @@ node test/fixture.mjs
 for suite in mobile stream comfy viewer resolution chat draw-jobs generation; do node "../test/$suite.mjs"; done
 node ../test/long.mjs "$PWD"
 node ../test/chatwire.mjs "$PWD"
+node ../test/gallery-prompts.mjs "$PWD"
 python test/ui.py
 python test/prompt_ui.py
 python test/chat_ui.py
