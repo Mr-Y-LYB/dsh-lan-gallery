@@ -283,7 +283,7 @@ function UpdateSheet({version, initial, close, closing, compact}) {
       if(id===serial.current)configure(data);
       const message=data.restricted?"系统限制后台运行，请打开应用设置":
         data.scheduled?"后台检查已安排":data.scheduleReason||"系统暂未接受后台检查，请稍后重试";
-      setScheduleHint(message);
+      if(id===serial.current)setScheduleHint(message);
       showToast(message,data.scheduled&&!data.restricted?"ok":"error","schedule-retry");
     }catch(e){
       setScheduleHint(e.message||"重新安排后台检查失败");
@@ -292,6 +292,7 @@ function UpdateSheet({version, initial, close, closing, compact}) {
   }
   async function preferences(path="/update/config") {
     const id=++serial.current;
+    setScheduleHint("");
     setAuthorizing(true);
     try {
       const info=await request(path);
