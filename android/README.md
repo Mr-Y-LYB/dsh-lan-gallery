@@ -60,7 +60,7 @@ bash build.sh release
 
 ## 首次连接
 
-1. 在 Android 10 或更高版本、系统 WebView 已更新的手机上安装试装 APK，打开「Dshgallery」。
+1. 在 Android 10 或更高版本、系统 WebView 已更新的手机上安装正式 APK，打开「Dshgallery」。
 2. 电脑保持开机联网，打开 Harness「电脑图库」的锁形按钮。使用已有跨网配对码或启用跨网，等到就绪。手机点「配对电脑」，输入 32 位十六进制配对码，允许空格和连字符。
 3. 独立应用无法读取 DSH Go 私有存储，需重新配对和建立自己的离线缓存。原插件和手工导出的文件不会被改动。不要把配对码发给他人。
 4. 生图仍需电脑端配置。参见[原仓库说明](../README.md)的「电脑生图设置」。只有电脑配置的工作流能成功提交，无需对公网开放 8188 端口。
@@ -98,7 +98,7 @@ Linux 或 WSL，JDK 17 / 21、Android SDK Platform 35、Build Tools 35.0.0、bas
 cd android
 ./build.sh
 # 可选，在自己的测试设备上安装
-adb install -r build/DSH-Gallery-50400-preview.apk
+adb install -r build/DSH-Gallery-60000-preview.apk
 ```
 
 构建通过 aapt2、javac、D8、zipalign 和 apksigner 完成，密钥初次在 `build/debug.jks` 本地生成。此包用调试证书签名，未开启 WebView 远程调试。源码包不包含签名私钥。自行重编译签名会不同，无法直接覆盖本次试装包。卸载会清除配对和离线缓存，请先导出所需图片。正式分发前需建立独立发布签名。
