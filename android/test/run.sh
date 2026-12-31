@@ -15,7 +15,7 @@ java -ea -cp "build/test:$JSON_JAR" cn.dsh.gallery.ChatWireTest
 java -ea -cp "build/test:$JSON_JAR" cn.dsh.gallery.ChatImeTest
 node --check assets/app.js
 node test/fixture.mjs
-for suite in mobile stream comfy viewer resolution chat long-turn draw-jobs generation; do node "../test/$suite.mjs"; done
+for suite in mobile stream comfy viewer resolution chat long-turn local-route fork-session draw-jobs generation; do node "../test/$suite.mjs"; done
 node ../test/long.mjs "$PWD"
 node ../test/chatwire.mjs "$PWD"
 node ../test/gallery-prompts.mjs "$PWD"

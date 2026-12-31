@@ -340,7 +340,7 @@ function UpdateSheet({version, initial, close, closing, compact}) {
       h("ul",{id:"offerNotes"},...updateItems(result.notes).map((x,i)=>h("li",{key:i},x))),
       h(InstallNow,{key:result.code,offer:result,compact:true,close})));
   const logs=[
-    ["v0.6.4","长任务与输入法修正","修复长任务的本轮消息关联、重连恢复以及微信输入法再次进入会话的问题。"],
+    ["v0.6.4","长任务、原生会话及输入法修正","修复消息关联和微信输入法；新增原生上下文继承与本机生图路线保护。"],
     ["v0.6.3","电脑会话与更新可靠性","新建真实电脑会话、选择模型、同步电脑原生交付图片。比较更新源并延后前台自动安装。"],
     ["v0.6.2","独立生图结果与参数兼容","电脑 DSH 对话和生图结果分栏，加载预览使用简洁动效。修复多保存节点、重新编码和放大工作流中历史图的提示词与生成参数读取。需同步更新电脑插件。"],
     ["v0.6.1","电脑原生会话与批量生图","手机原样收发电脑 DSH 会话；可选本机工具支持同轮多图及工作流实际配置核验。真实进度、授权结果、完整生成提示词和断线恢复；工具记录折叠及微信输入法兼容。"],
@@ -353,7 +353,7 @@ function UpdateSheet({version, initial, close, closing, compact}) {
     ["v0.5.1","独立图库与生图","支持加密配对、离线原图、预览与参数并行加载、导出目录和更新检测。"]
   ];
   const currentNotes={
-    "v0.6.4":["修复 DSH 长任务生图消息关联和任务恢复。","生图提交失败时明确提示，不应擅自使用其他远程后端。","优化微信输入法重新进入会话时的输入连接。"],
+    "v0.6.4":["修复 DSH 长任务生图消息关联和任务恢复。","手机发起的电脑 DSH 生图禁止改走 Qwen 工具，保留本机工作流。","新增原生会话分支，明确选择继承上下文或新建空会话。","优化微信输入法重新进入会话时的输入连接。"],
     "v0.6.3":["电脑 DSH 新建真实会话并选择已授权模型。","同步电脑会话实际交付的图库图片。","比较更新清单，防止旧缓存误判；自动安装在退到后台后进行。"],
     "v0.6.2":["独立生图结果栏目，切换保留草稿。","优化采样卡片、清空按钮和预览加载。","修复历史原图多保存节点生成参数缺失。"],
     "v0.6.1":["原生电脑 DSH 远控、工具过程折叠。","可选批量本机任务、真实进度及完整提示词。","优化输入法、短屏布局及断线恢复。"]
@@ -836,7 +836,7 @@ function useChatIme(enabled){
       field.selectionStart===field.selectionEnd&&!composing.current&&!document.hidden&&document.hasFocus();
   }
   React.useLayoutEffect(()=>{
-    if(!enabled){reset();const field=fieldRef.current;if(field===document.activeElement)field.blur()}
+    if(!enabled){reset();const field=fieldRef.current;if(field&&field===document.activeElement)field.blur()}
     return cancel;
   },[enabled]);
   useEffect(()=>{
@@ -1002,15 +1002,15 @@ function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBus
       acceptRemote(r,true);setManagement(null);showToast("电脑会话模型已切换");
     })
   }
-  function newRemote(){
+  function newRemote(inherit=false){
     const grant=management?.grant;
     if(!grant||remoteRef.current?.grant!==grant)return;
     const task=Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,"0")).join("");
     setManagement(null);
     return doAction(async signal=>{
-      const r=await request("/chat",{signal,data:{op:"new_session",grant,task}});
+      const r=await request("/chat",{signal,data:{op:inherit?"fork_session":"new_session",grant,task}});
       if(!r.available||r.grant===grant)throw Error("新会话尚未确认，请在电脑查看");
-      acceptRemote(r,true);showToast("已新建电脑会话");
+      acceptRemote(r,true);showToast(inherit?"已继承原会话上下文":"已新建电脑会话");
     })
   }
   function send(){
@@ -1077,7 +1077,7 @@ function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBus
       !remoteMode&&h("button",{className:"tonal chat-round","aria-label":"新建对话",disabled:working,onClick:newDraft},productIcon("message-square-plus")),
       remoteMode&&available&&remote.management?.models&&h("button",{className:"tonal chat-round","aria-label":"选择电脑模型",disabled:working||remoteRunning,onClick:chooseModel},productIcon("sliders")),
       remoteMode&&available&&remote.management?.create&&h("button",{className:"tonal chat-round","aria-label":"新建电脑会话",disabled:working||remoteRunning,onClick:()=>setManagement({type:"new",grant:remote.grant})},productIcon("message-square-plus"))),
-    management?.type==="new"&&h(ChatSheet,{title:"新建电脑会话",close:()=>setManagement(null)},h("div",{className:"chat-edit"},h("p",null,"使用当前会话的电脑工作目录、Agent 预设和模型，新会话不继承历史消息。旧会话会保留在电脑。"),h("div",{className:"prompt-actions"},h("button",{className:"tonal",onClick:()=>setManagement(null)},"取消"),h("button",{className:"filled",disabled:working,onClick:newRemote},"新建并连接")))),
+    management?.type==="new"&&h(ChatSheet,{title:"新建电脑会话",close:()=>setManagement(null)},h("div",{className:"chat-edit"},h("p",null,"两种方式都沿用电脑工作目录、Agent 预设与模型，旧会话保留在电脑。"),h("div",{className:"chat-edit"},h("p",null,"全新会话：不带历史，减少上下文消耗。"),h("button",{className:"filled",disabled:working,onClick:()=>newRemote(false)},"新建并连接"),remote?.management?.fork&&h(React.Fragment,null,h("p",null,"继承上下文：使用 DSH 原生分支，保留已完成的聊天历史；仍占用模型上下文。"),h("button",{className:"tonal",disabled:working,onClick:()=>newRemote(true)},"继承并连接"))))),
     management?.type==="models"&&h(ChatSheet,{title:"选择电脑模型",close:()=>setManagement(null)},h(ChatModelCatalog,{models:management.models,working,changeModel})),
     remoteMode&&available&&h("div",{className:"chat-view-tabs",role:"group","aria-label":"电脑 DSH 栏目"},
       h("button",{type:"button","aria-pressed":!showResults,onClick:()=>switchResults(false)},productIcon("bot-message-square"),"对话"),

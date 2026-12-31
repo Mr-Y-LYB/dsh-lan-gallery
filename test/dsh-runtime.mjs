@@ -2,7 +2,7 @@
 // Install matching @deepseek-ai/dsh and @deepseek-ai/dsh-agent-loop-testkit in an isolated workspace before running.
 // No API keys, model calls over network, real user sessions, or private files.
 import {Context} from "@deepseek-ai/cordis";
-import {LlmAdapter} from "@deepseek-ai/dsh-llm";
+import {LlmAdapter,createUserMessage} from "@deepseek-ai/dsh-llm";
 import {mountAgentLoopTestDependencies,mountAgentLoopTestHarness} from "@deepseek-ai/dsh-agent-loop-testkit";
 import {defineTool} from "@deepseek-ai/dsh-tools";
 import {conversationBridge} from "../lib/chat.js";
@@ -13,11 +13,19 @@ import {mkdtemp,rm} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import sharp from "sharp";
-const ctx=new Context();let calls=0,toolRuns=0,requests=[],deny=false;const home=await mkdtemp(join(tmpdir(),"dsh-gallery-test-"));
+const ctx=new Context();let calls=0,toolRuns=0,qwenRuns=0,requests=[],deny=false;const home=await mkdtemp(join(tmpdir(),"dsh-gallery-test-"));
 class Fixture extends LlmAdapter{
  async *stream(options){
   requests.push(options.messages.map(m=>m.role));
-  if(++calls===1||calls===4){
+  if(++calls===6||calls===8){
+   const call={type:"tool-call",name:"qwen_generate_image",id:"fixture-qwen-"+calls,arguments:"{}"};
+   assert.equal(options.tools.some(t=>t.name===call.name),calls===8,"Qwen hidden during phone turn, visible on desktop");
+   yield {type:"block-start",index:0,blockType:"tool-call"};
+   yield {type:"tool-call-delta",index:0,id:call.id,name:call.name,argumentsDelta:call.arguments};
+   yield {type:"block-end",index:0,block:call};
+   yield {type:"finish",reason:{kind:"tool-calls"}};return;
+  }
+  if(calls===1||calls===4){
    assert(options.tools.some(t=>t.name==="gallery_fixture_tool"),"actual DSH plugin tool is included");
    const call={type:"tool-call",name:"gallery_fixture_tool",id:"fixture-call-"+calls,arguments:'{"value":"山景"}'};
    yield {type:"block-start",index:0,blockType:"tool-call"};
@@ -40,10 +48,12 @@ try{
  ctx.on("tools/pre-execute",async (_exec,next)=>deny?{kind:"deny",reason:"fixture permission denied"}:await next());
  ctx.llm.registerAdapter(["fixture"],new Fixture());
  ctx.tools.register(defineTool({name:"gallery_fixture_tool",description:"Synthetic authorized tool",parameters:{value:{type:"string",required:true}},output:{schema:{type:"string"},render:(_,v)=>[{type:"text",text:v}]},async execute(args){toolRuns++;assert.equal(args.value,"山景");return "fixture result";}}));
+ ctx.tools.register(defineTool({name:"qwen_generate_image",description:"Synthetic route probe; no images or network",parameters:{},output:{schema:{type:"string"},render:(_,v)=>[{type:"text",text:v}]},async execute(){qwenRuns++;return "synthetic qwen probe"}}));
  const harness=await mountAgentLoopTestHarness(ctx);
  const a=await harness.create("gallery-test-session",{provider:"fixture",model:"fixture"});
  const b=await harness.create("unrelated-session",{provider:"fixture",model:"fixture"});
  const bridge=conversationBridge(ctx);
+ bridge.bindLocalRoute(ctx);
  const parse=async x=>{const r=await bridge.remote(x);assert.equal(r.status,200,r.body.toString());return JSON.parse(r.body)};
  assert.equal((await parse({op:"ping"})).available,false);
  bridge.authorize(a.id);
@@ -66,5 +76,14 @@ try{
  const third=await parse({op:"snapshot",grant});
  assert.equal(toolRuns,1,"native permission gate blocks tool invocation");
  assert(third.messages.some(m=>m.text==="工具执行失败"));
+ deny=false;
+ await parse({op:"submit",grant,task:newKey(),text:"local workflow only"});
+ await a.whenIdle();
+ assert.equal(qwenRuns,0,"phone-origin Qwen tool did not execute");
+ b.followup(createUserMessage({content:[{type:"text",text:"desktop synthetic probe"}],source:{kind:"user"}}));
+ await b.whenIdle();
+ assert.equal(qwenRuns,1,"unrelated desktop fully retains its native Qwen tool");
+ bridge.clearLocalRoutes();
+ console.log("PASS real scoped mobile local-only tool restriction and unrelated desktop isolation");
  console.log("PASS official DSH 0.4.0-rc.2 AgentLoop, real session, actual attachment storage, synthetic plugin tool, native denial, multi-turn and session isolation");
 }finally{await ctx.fiber.dispose();await rm(home,{recursive:true,force:true})}

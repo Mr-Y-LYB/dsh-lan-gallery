@@ -14,9 +14,10 @@ Phone.send=(id,path,value)=>{
  if(d.op==="models")return reply(id,"",{models:[{id:"1".repeat(32),label:"Model 1",provider:"Fixture",selected:model==="Model 1"},{id:"2".repeat(32),label:"Model 2",provider:"Fixture",selected:model==="Model 2"},{id:"3".repeat(32),label:"Model 2",provider:"Plugin with a very long provider label",selected:false}]});
  if(d.op==="model_select")model="Model 2";
  if(d.op==="new_session"){grant="b".repeat(32);session="fresh"}
- return reply(id,"",{available:true,session,grant,status:"idle",cursor:7,stream:"",management:{create:true,models:true,model},
-  delivered:session==="original"?ids.map((id,seq)=>({id,seq:seq+1,turn:0})):[],jobs:[],
-  messages:session==="original"?[{role:"assistant",id:7,text:"五张风景已交付"}]:[]});
+ if(d.op==="fork_session"){grant="c".repeat(32);session="fork"}
+ return reply(id,"",{available:true,session,grant,status:"idle",cursor:7,stream:"",management:{create:true,fork:true,models:true,model},
+  delivered:session!=="fresh"?ids.map((id,seq)=>({id,seq:seq+1,turn:0})):[],jobs:[],
+  messages:session!=="fresh"?[{role:"assistant",id:7,text:"五张风景已交付"}]:[]});
 };
 """
 with sync_playwright() as pw:
@@ -54,6 +55,11 @@ with sync_playwright() as pw:
     p.get_by_role("button",name="新建电脑会话").tap()
     p.wait_for_timeout(650)
     p.screenshot(path="build/chat-native-new.png")
+    p.get_by_role("button",name="继承并连接").tap()
+    expect(p.get_by_text("已继承原会话上下文",exact=True)).to_be_visible()
+    expect(p.get_by_text("五张风景已交付")).to_be_visible()
+    expect(p.get_by_label("对话消息")).to_have_value("未发送的草稿")
+    p.get_by_role("button",name="新建电脑会话").tap()
     p.get_by_role("button",name="新建并连接").tap()
     expect(p.get_by_text("五张风景已交付")).to_have_count(0)
     expect(p.get_by_text("新会话已连接")).to_be_visible()

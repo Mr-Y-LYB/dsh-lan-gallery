@@ -34,6 +34,7 @@ with sync_playwright() as pw:
  assert sampling.evaluate("e=>e.offsetHeight>=48&&getComputedStyle(e).listStyleType==='none'")
  assert p.locator(".sampling-card").evaluate("e=>!e.open")
  def check_clear_gap():
+  p.wait_for_function("""()=>{const b=document.querySelector('.clear-prompt')?.getBoundingClientRect(),t=document.querySelector('#studioPrompt')?.getBoundingClientRect();return b&&t&&t.top-b.bottom>=8&&b.height>=48}""",timeout=4000)
   assert p.evaluate("""()=>{const b=document.querySelector('.clear-prompt').getBoundingClientRect(),t=document.querySelector('#studioPrompt').getBoundingClientRect();return t.top-b.bottom>=8&&b.height>=48}""")
  check_clear_gap()
  p.screenshot(path="build/studio-60200-layout-light.png")

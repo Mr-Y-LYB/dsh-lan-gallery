@@ -736,9 +736,9 @@ public final class MainActivity extends Activity {
     }
     if(path.equals("/chat")){
       String op=input.optString("op");
-      if(!op.matches("ping|snapshot|submit|stop|draw_result|models|model_select|new_session"))throw new RemoteError("不支持的会话操作");
+      if(!op.matches("ping|snapshot|submit|stop|draw_result|models|model_select|new_session|fork_session"))throw new RemoteError("不支持的会话操作");
       if(!op.equals("ping")&&!input.optString("grant").matches(ID))throw new RemoteError("请先在电脑授权会话");
-      if(op.equals("submit")||op.equals("stop")||op.equals("draw_result")||op.equals("model_select")||op.equals("new_session")){
+      if(op.equals("submit")||op.equals("stop")||op.equals("draw_result")||op.equals("model_select")||op.equals("new_session")||op.equals("fork_session")){
         if(!input.optString("task").matches(ID))throw new RemoteError("会话任务编号无效");
       }
       if(op.equals("submit")){
