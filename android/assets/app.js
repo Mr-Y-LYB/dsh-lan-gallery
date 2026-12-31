@@ -380,13 +380,13 @@ function UpdateSheet({version, initial, close, closing, compact}) {
       h("div",{className:"version-log"},
         h("div",{className:"version-log-head"},h("h3",null,"本次更新")),
         h("ul",null,
-          h("li",null,"选择工作流后手动设置基础宽高与常用画幅。"),
-          h("li",null,"正向提示词一键清空，负面提示词默认折叠。"),
-          h("li",null,"更新显示下载进度、镜像回退，并修复后台检查注册。"),
-          h("li",null,"合并重复 API 设置入口；旧插件仍按原工作流生成。"))),
+          h("li",null,"API 直连多轮图文对话、流式回复及加密历史。"),
+          h("li",null,"与电脑授权的真实 DSH 会话联动。"),
+          h("li",null,"尖尾消息气泡、弹性切换与底部弹层。"),
+          h("li",null,"统一功能图标与 API 连接诊断。"))),
       h("div",{className:"more-updates"},
         h("button",{className:"disclosure-row","aria-expanded":showOptions,"aria-controls":"updateOptions",onClick:()=>setShowOptions(!showOptions)},
-          symbol("M4 7h16M4 17h16M8 3v8m8 2v8"),h("span",{className:"more-title"},"更新设置",h("small",null,(config.auto?"自动安装开启":"自动安装关闭")+" · "+(config.notify?"通知已允许":"通知未开启"))),symbol(glyphs.arrow)),
+          productIcon("sliders"),h("span",{className:"more-title"},"更新设置",h("small",null,(config.auto?"自动安装开启":"自动安装关闭")+" · "+(config.notify?"通知已允许":"通知未开启"))),symbol(glyphs.arrow)),
         h("div",{id:"updateOptions",hidden:!showOptions},
           h("div",{className:"update-controls"},
             h("button",{role:"switch",className:"auto-update","aria-label":"自动安装更新",
@@ -405,7 +405,7 @@ function UpdateSheet({version, initial, close, closing, compact}) {
           scheduleHint&&!scheduleBusy&&h("small",{className:"schedule-hint",role:"status"},scheduleHint),
           detail("help","检查与安装说明","打开或返回应用时检查 GitHub，无法连接时检查备用镜像。重试后台调度只会重新注册系统任务，不会重复下载。下载自动回退，校验原签名后才会安装。后台任务约每 6 小时一次，执行时间由系统和网络决定。通知需单独授权。自动安装仅接受同包名、同签名的更高版本，可能需要系统确认。手动安装时请核对来源并保留旧应用。")),
         h("button",{className:"disclosure-row","aria-expanded":showHistory,"aria-controls":"updateHistory",onClick:()=>setShowHistory(!showHistory)},
-          symbol("M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5m4-1v5l3 2"),h("span",{className:"more-title"},"历史更新",h("small",null,"查看此前版本的更新内容")),symbol(glyphs.arrow)),
+          productIcon("history"),h("span",{className:"more-title"},"历史更新",h("small",null,"查看此前版本的更新内容")),symbol(glyphs.arrow)),
         h("div",{id:"updateHistory",hidden:!showHistory},
           ...logs.slice(1).map(([label,summary,text])=>detail(label.replace(/\./g,""),label,text,summary))))));
 }
@@ -459,13 +459,13 @@ function ExportSettings({version,openUpdates}) {
       h("button",{ref:chooseButton,className:"row folder","aria-label":"选择文件夹",
           "aria-describedby":"folderValue folderHint","aria-disabled":!!working,
           onClick:()=>run("/storage/choose")},
-        symbol(glyphs.folder),
+        productIcon("folder-open"),
         h("span",{className:"row-title"},"保存位置",
           h("small",{id:"folderValue"},state ? state.label : failed ? "暂时无法读取" : "正在读取…")),
         h("span",{className:"choose-text"},working==="/storage/choose"?"选择中…":"更改"),symbol(glyphs.arrow)),
       h("p",{id:"folderHint"},"图库和生图的原图都存到这里。更改位置只影响之后的保存，不移动旧文件和离线缓存。"),
       state && state.custom && h("button",{className:"reset-folder",disabled:!!working,
-          onClick:()=>run("/storage/default")},symbol(glyphs.restore),"恢复默认位置"),
+          onClick:()=>run("/storage/default")},productIcon("rotate-ccw"),"恢复默认位置"),
       !failed && !working && notice && h("p",{className:"feedback",role:"status"},notice),
       (failed || state && state.warning) && h("p",{className:"feedback danger",role:"alert"},failed || state.warning)
     ),
@@ -473,7 +473,7 @@ function ExportSettings({version,openUpdates}) {
     h("article",{className:"preferences"},
       h("button",{className:"row updates-row","aria-label":"版本与更新","aria-haspopup":"dialog",
         "aria-describedby":"versionLabel",onClick:openUpdates},
-        symbol(glyphs.restore),h("span",{className:"row-title"},"版本与更新",
+        productIcon("download"),h("span",{className:"row-title"},"版本与更新",
           h("small",{id:"versionLabel"},"更新日志 · "+version)),symbol(glyphs.arrow)),
       h("button",{className:"row project","aria-label":"打开 GitHub 项目仓库","aria-describedby":"repoName",
           onClick:()=>run("/project"),"aria-disabled":!!working},
@@ -491,7 +491,7 @@ function Devices({ device, settings, status, count, saved, prefetch, toggle, the
     h("h1", null, "设备"),
     h("article", {className:"connection"+(paired?"":" disconnected")},
       h("div", {className:"device-summary"},
-        h("div", {className:"avatar"}, symbol(icons.device)),
+        h("div", {className:"avatar"}, productIcon("monitor")),
         h("div", null, h("h2", null, paired ? "已配对电脑" : "尚未配对"),
           h("p", {role:"status"}, paired ? status : "请在「图库」完成首次配对。"))),
       paired && h("div", {className:"device-actions"},
@@ -502,17 +502,17 @@ function Devices({ device, settings, status, count, saved, prefetch, toggle, the
     h("article", {className:"preferences"},
       h("button", {className:"row theme-row", "aria-label":"外观", "aria-describedby":"themeValue",
           "aria-haspopup":"dialog", onClick:openTheme},
-        themeIcon(theme), h("span", {className:"row-title"}, "外观"),
+        productIcon("palette"), h("span", {className:"row-title"}, "外观"),
         h("span", {id:"themeValue"}, theme), symbol(glyphs.arrow)),
       h("button", {className:"row", role:"switch", "aria-label":"相邻原图预取",
           "aria-describedby":"preloadHint", "aria-checked":prefetch, onClick:toggle},
-        symbol(glyphs.layers),
+        productIcon("layers"),
         h("span", {className:"row-title"}, "相邻原图预取",
           h("small", {id:"preloadHint",key:String(prefetch),className:"prefetch-detail","aria-live":"polite"},
             prefetch ? "预取前后各两张，会使用移动数据。" : "只载入当前原图，节省流量。")),
         h("span", {className:"track","aria-hidden":true}, h("i",null,symbol(glyphs.check)))),
       h("div", {className:"row"},
-        symbol(icons.cloud),
+        productIcon("cloud-download"),
         h("div", {className:"row-title"}, "离线原图",
           h("small",null,"解除配对会清除缓存，已导出的图片会保留。")),
         h("strong",{className:"offline-total","aria-label":"已离线 "+saved+" 张，共 "+count+" 张"},saved+" / "+count))
@@ -650,30 +650,30 @@ function ChatSheet({title,close,children}){
 }
 function ChatBubble({text,hasImage}){
   return h("div",{className:"chat-bubble"},
-    hasImage&&h("span",{className:"chat-attachment"},symbol(icons.photos),"参考图"),
+    hasImage&&h("span",{className:"chat-attachment"},productIcon("image"),"参考图"),
     h("div",{className:"chat-message-text"},text));
 }
-const ChatMessageRow=React.memo(function ChatMessageRow({message:m,busy,apply,setEdit,setNote}){
-  return h("article",{className:"chat-message "+m.role},
+const ChatMessageRow=React.memo(function ChatMessageRow({message:m,busy,apply,setEdit,setNote,entryDelay}){
+  return h("article",{className:"chat-message "+m.role+(entryDelay!=null?" outgoing":""),style:entryDelay!=null?{"--entry-delay":entryDelay+"ms"}:undefined},
     m.role==="tool"?h("small",null,m.text):h(React.Fragment,null,
-      m.role==="assistant"&&h("small",{className:"chat-role"},h("i",null,symbol(icons.draw)),"助手"),
+      m.role==="assistant"&&h("small",{className:"chat-role"},h("i",null,productIcon("bot-message-square")),"助手"),
       h(ChatBubble,{text:m.text,hasImage:m.hasImage}),
       m.role==="assistant"&&h("div",{className:"chat-reply-actions"},
-        h("button",{className:"tonal",onClick:()=>navigator.clipboard.writeText(m.text).then(()=>showToast("已复制")).catch(()=>setNote("复制失败，请长按文字"))},symbol("M8 8h11v13H8zM5 16H3V3h12v2"),"复制"),
-        h("button",{className:"tonal",onClick:()=>setEdit({text:m.text})},symbol("M4 20h4L20 8l-4-4L4 16v4m10-14 4 4"),"编辑"),
-        h("button",{className:"tonal",disabled:busy,onClick:()=>{apply(m.text);showToast("已带入生图提示词")}},symbol(icons.draw),"用于生图"))));
+        h("button",{className:"tonal",onClick:()=>navigator.clipboard.writeText(m.text).then(()=>showToast("已复制")).catch(()=>setNote("复制失败，请长按文字"))},productIcon("copy"),"复制"),
+        h("button",{className:"tonal",onClick:()=>setEdit({text:m.text})},productIcon("pencil"),"编辑"),
+        h("button",{className:"tonal",disabled:busy,onClick:()=>{apply(m.text);showToast("已带入生图提示词")}},productIcon("file-input"),"用于生图"))));
 });
 // Independent API conversations and one desktop-authorized live DSH session.
 function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBusy}){
   const [sessions,setSessions]=useState([]),[current,setCurrent]=useState(null),[history,setHistory]=useState(false),[historyReady,setHistoryReady]=useState(false);
   const [remote,setRemote]=useState(null),[note,setNote]=useState(""),[working,setWorking]=useState(false),[generating,setGenerating]=useState(false);
   const draftBuffer=useRef(chatDrafts[engine]||""),draftField=useRef(null),draftFlag=useRef(!!draftBuffer.current.trim());
-  const [hasDraft,setHasDraft]=useState(draftFlag.current),[sendingDraft,setSendingDraft]=useState("");
+  const [hasDraft,setHasDraft]=useState(draftFlag.current),[sendingDraft,setSendingDraft]=useState(""),[remoteSending,setRemoteSending]=useState(false);
   const [image,setImage]=useState(null),[live,setLive]=useState("");
   const attachDraft=useCallback(node=>{draftField.current=node;if(node){node.value=draftBuffer.current;requestAnimationFrame(()=>sizeChatDraft(node))}},[]);
   const [guide,setGuide]=useState(true),[edit,setEdit]=useState(null),[remove,setRemove]=useState(false);
   const [online,setOnline]=useState(false),pending=useRef(null),remoteRef=useRef(null),sendTask=useRef(null),liveRef=useRef(""),frame=useRef(0),endRef=useRef(null);
-  const mounted=useRef(true),pollAbort=useRef(null),scrollNear=useRef(true),pane=useRef(null);
+  const mounted=useRef(true),pollAbort=useRef(null),scrollNear=useRef(true),pane=useRef(null),entry=useRef(null);
   const remoteMode=engine==="dsh";
   const inputDraft=value=>{
     chatDrafts[engine]=value;draftBuffer.current=value;
@@ -742,12 +742,15 @@ function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBus
       if(!sendTask.current||sendTask.current.text!==text||sendTask.current.token!==token||sendTask.current.grant!==grant)
         sendTask.current={text,token,grant,task:Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,"0")).join("")};
       const task=sendTask.current;
+      entry.current={start:performance.now(),cursor:remoteRef.current.cursor??-1,text};
+      setSendingDraft(text);setRemoteSending(true);
       return doAction(async signal=>{
         const r=await request("/chat",{signal,data:{op:"submit",...task}});
         acceptRemote(r,true);setDraft("");setImage(null);sendTask.current=null;setOnline(true);
-      });
+      }).finally(()=>setRemoteSending(false));
     }
     if(!cfg?.configured)return openSettings();
+    entry.current={start:performance.now(),count:current?.messages?.length||0,text};
     setSendingDraft(text);setGenerating(true);
     return doAction(async signal=>{
       let row=current;
@@ -765,25 +768,29 @@ function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBus
   const available=remoteMode?online&&remote?.available:cfg?.configured&&historyReady;
   const remoteRunning=remoteMode&&remote?.status==="running";
   const replyText=remoteMode?remote?.stream:live;
+  const stamp=entry.current;
+  const sentIndex=stamp?rows.findIndex((m,i)=>m.role==="user"&&m.text===stamp.text&&(remoteMode?m.id>stamp.cursor:i>=stamp.count)):-1;
+  const elapsed=stamp?Math.max(0,Math.round(performance.now()-stamp.start)):320;
+  const entryDelay=sentIndex>=0&&elapsed<320?-elapsed:null;
   return h("section",{className:"chat-workbench","data-engine":engine},
     h("div",{className:"chat-status-bar"},
       h("span",{className:"chat-status-dot","data-online":!!available}),
       h("div",{className:"chat-status-text"},h("strong",null,remoteMode?(online&&remote?.available?"电脑 DSH 已授权":"电脑 DSH 未连接"):cfg?.configured?cfg.model:"尚未配置模型"),
         h("small",null,remoteMode?(remote?.waiting?"DSH 等待电脑端确认或回答":remoteRunning?"会话正在执行":"保留电脑插件与原权限"):"API 直连 · 本机加密历史")),
-      !remoteMode&&h("button",{className:"tonal chat-round","aria-label":"历史对话",disabled:working,onClick:()=>setHistory(!history)},symbol("M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5m4-1v5l3 2")),
-      !remoteMode&&h("button",{className:"tonal chat-round","aria-label":"新建对话",disabled:working,onClick:newDraft},symbol("M12 5v14M5 12h14"))),
+      !remoteMode&&h("button",{className:"tonal chat-round","aria-label":"历史对话",disabled:working,onClick:()=>setHistory(!history)},productIcon("history")),
+      !remoteMode&&h("button",{className:"tonal chat-round","aria-label":"新建对话",disabled:working,onClick:newDraft},productIcon("message-square-plus"))),
     history&&!remoteMode&&h(ChatSheet,{title:"本机对话",close:()=>{setHistory(false);setRemove(false)}},h("section",{className:"chat-history"},sessions.length===0?h("p",{className:"help"},"还没有历史对话。"):
       sessions.map(s=>h("button",{className:"chat-history-row",key:s.id,disabled:working,onClick:()=>open(s.id)},h("span",null,s.title),h("small",null,s.model),symbol(glyphs.arrow))),
       current&&h("button",{className:"tonal",disabled:working,onClick:()=>setRemove(!remove)},remove?"取消删除":"删除当前对话"),
       remove&&h("button",{className:"tonal",disabled:working,onClick:deleteCurrent},"确认删除该对话"))),
-    !remoteMode&&!current&&h("button",{className:"chat-guide",role:"switch","aria-checked":guide,disabled:working,onClick:()=>setGuide(!guide)},symbol(icons.prompt),h("span",null,"使用生图总纲"),h("i",{className:guide?"on":""}),guide?"开启":"关闭"),
+    !remoteMode&&!current&&h("button",{className:"chat-guide",role:"switch","aria-checked":guide,disabled:working,onClick:()=>setGuide(!guide)},productIcon("book-open"),h("span",null,"使用生图总纲"),h("i",{className:guide?"on":""}),guide?"开启":"关闭"),
     h("div",{className:"chat-transcript",ref:pane,onScroll:e=>{const x=e.currentTarget;scrollNear.current=x.scrollHeight-x.scrollTop-x.clientHeight<160}},
       !rows.length&&!replyText&&h("div",{className:"chat-empty"},h("span",{className:"chat-empty-art"},symbol(remoteMode?icons.device:icons.prompt)),
         h("h2",null,remoteMode?"把电脑 DSH 带在身边":"从一句灵感开始"),h("p",null,remoteMode?"在电脑图库的配对面板选中并授权一个空闲 DSH 会话。连接后会显示真实对话和回复。":"发送文字或参考图，接着追问、调整构图、细节和风格。"),
         !remoteMode&&!cfg?.configured&&h("p",{className:"help"},"使用右上角 API 设置后即可开始。")),
-      ...rows.map((m,i)=>h(ChatMessageRow,{key:m.id??i,message:m,busy,apply,setEdit,setNote})),
-      sending&&(sendingDraft||image)&&h("article",{className:"chat-message user"},h(ChatBubble,{text:sendingDraft,hasImage:!!image})),
-      replyText&&h("article",{className:"chat-message assistant live"},h("small",{className:"chat-role"},h("i",null,symbol(icons.draw)),"助手 · 回复中"),h(ChatBubble,{text:replyText})),
+      ...rows.map((m,i)=>h(ChatMessageRow,{key:m.id??i,message:m,busy,apply,setEdit,setNote,entryDelay:i===sentIndex?entryDelay:null})),
+      sentIndex<0&&(sending||remoteSending)&&(sendingDraft||image)&&h("article",{className:"chat-message user outgoing"},h(ChatBubble,{text:sendingDraft,hasImage:!!image})),
+      replyText&&h("article",{className:"chat-message assistant live"},h("small",{className:"chat-role"},h("i",null,productIcon("bot-message-square")),"助手 · 回复中"),h(ChatBubble,{text:replyText})),
       (sending||remoteRunning)&&!replyText&&h("p",{className:"chat-wait",role:"status"},remote?.waiting?"等待电脑端确认或回答":"正在处理…"),
       h("div",{ref:endRef})),
     note&&h("p",{className:"prompt-note",role:"status"},note),
@@ -792,11 +799,11 @@ function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBus
       image&&h("div",{className:"chat-image-preview"},image.preview&&h("img",{src:"data:image/jpeg;base64,"+image.preview,alt:"待发送参考图"}),h("span",null,"参考图已就绪"),h("button",{className:"tonal chat-round","aria-label":"移除参考图",disabled:working,onClick:()=>doAction(async signal=>{await request("/prompt/clear-image",{signal});setImage(null)})},symbol(glyphs.close))),
       h("textarea",{"aria-label":"对话消息",ref:attachDraft,rows:1,disabled:working||remoteRunning,placeholder:"输入消息，继续修改提示词…",onChange:e=>{inputDraft(e.target.value);sizeChatDraft(e.target)}}),
       h("div",{className:"chat-composer-actions"},
-        h("button",{className:"tonal chat-round","aria-label":"添加参考图",disabled:working||remoteRunning||(remoteMode&&!remote?.image),onClick:()=>doAction(async signal=>{const r=await request("/prompt/choose-image",{signal});if(r.token)setImage(r)})},symbol(icons.photos)),
+        h("button",{className:"tonal chat-round","aria-label":"添加参考图",disabled:working||remoteRunning||(remoteMode&&!remote?.image),onClick:()=>doAction(async signal=>{const r=await request("/prompt/choose-image",{signal});if(r.token)setImage(r)})},productIcon("image-plus")),
         h("small",null,remoteMode?"经加密连接发送到电脑":cfg?.configured?((current?.guide??guide)?"发送对话与所选总纲":"发送对话至已配置 API"):"配置 API 后可发送"),
         sending?h("button",{className:"tonal",onClick:()=>pending.current?.abort()},"停止"):
         remoteRunning&&remote?.task?h("button",{className:"tonal",disabled:working,onClick:()=>doAction(async signal=>{const r=await request("/chat",{signal,data:{op:"stop",grant:remote.grant,task:remote.task}});acceptRemote(r,true)})},"停止"):
-        h("button",{className:"filled chat-send","aria-label":"发送",disabled:working||remoteRunning||!available||(!hasDraft&&!image),onClick:send},symbol("M12 19V5m-6 6 6-6 6 6")))));
+        h("button",{className:"filled chat-send","aria-label":"发送",disabled:working||remoteRunning||!available||(!hasDraft&&!image),onClick:send},productIcon("arrow-up")))));
 }
 // Opt-in assistant: original ComfyUI prompts are never automatically overwritten.
 function PromptAssistant({ visible, activeTab, busy, apply }) {
@@ -861,7 +868,7 @@ function PromptAssistant({ visible, activeTab, busy, apply }) {
   return h("div",{className:"page studio prompt-page"+(!settings&&!quick?" chat-page":"")},
     h("header",{className:"prompt-page-head"},
       h("div",null,h("h1",null,"提示词"),(settings||quick)&&h("p",null,"对话、修改灵感，直接用于生图")),
-      !settings&&engine==="api"&&h("button",{className:"tonal prompt-settings-button","aria-label":"API 设置",disabled:working||chatWorking,onClick:openSettings},symbol("M4 7h16M4 17h16M8 4v6m8 4v6"))),
+      !settings&&engine==="api"&&h("button",{className:"tonal prompt-settings-button","aria-label":"API 设置",disabled:working||chatWorking,onClick:openSettings},productIcon("settings"))),
     !settings&&h("div",{className:"chat-mode-bar"},
       h("div",{className:"chat-engine-switch","data-engine":engine,role:"group","aria-label":"对话引擎"},
         h("i",{"aria-hidden":true}),
@@ -874,11 +881,11 @@ function PromptAssistant({ visible, activeTab, busy, apply }) {
     settings&&cfg?h("section",{className:"prompt-card prompt-settings"},
         h("div",{className:"prompt-toolbar"},h("h2",null,"API 与生图总纲"),h("button",{className:"tonal","aria-label":"关闭 API 设置",disabled:working,onClick:()=>{setKey("");action("/prompt/config",{},r=>{setConfig(r);setSettings(false)})}},symbol(glyphs.close))),
         h("p",{className:"help"},"兼容 OpenAI Chat Completions。参考图需视觉模型；仅使用 HTTPS。Key 加密留在手机，调用可能产生服务商费用。"),
-        h("label",null,"API 地址",h("input",{type:"url",value:cfg.url,disabled:working,onChange:e=>edit("url",e.target.value),placeholder:"https://api.example.com/v1",autoCapitalize:"none",autoComplete:"off"})),
-        h("label",null,"模型名称",h("input",{value:cfg.model,disabled:working,onChange:e=>edit("model",e.target.value),placeholder:"服务商提供的模型 ID",autoCapitalize:"none",spellCheck:false,autoComplete:"off"})),
-        h("label",null,"API Key",h("input",{type:"password",value:key,disabled:working,onChange:e=>setKey(e.target.value),placeholder:cfg.configured?"留空沿用；输入新 Key 以替换":"输入原始 API Key",autoCapitalize:"none",autoComplete:"off",spellCheck:false})),
+        h("label",null,h("span",{className:"config-label"},productIcon("link"),"API 地址"),h("input",{type:"url",value:cfg.url,disabled:working,onChange:e=>edit("url",e.target.value),placeholder:"https://api.example.com/v1",autoCapitalize:"none",autoComplete:"off"})),
+        h("label",null,h("span",{className:"config-label"},productIcon("workflow"),"模型名称"),h("input",{value:cfg.model,disabled:working,onChange:e=>edit("model",e.target.value),placeholder:"服务商提供的模型 ID",autoCapitalize:"none",spellCheck:false,autoComplete:"off"})),
+        h("label",null,h("span",{className:"config-label"},productIcon("key"),"API Key"),h("input",{type:"password",value:key,disabled:working,onChange:e=>setKey(e.target.value),placeholder:cfg.configured?"留空沿用；输入新 Key 以替换":"输入原始 API Key",autoCapitalize:"none",autoComplete:"off",spellCheck:false})),
         cfg.configured&&h("p",{className:"help prompt-key-saved",role:"status"},"Key 已加密保存，不会回显。测试使用当前填写的配置。"),
-        h("label",null,"生图总纲（Markdown / 文本）",h("textarea",{ref:attachGuide,rows:7,spellCheck:false,autoCorrect:"off",disabled:working,onChange:e=>{guideBuffer.current=e.target.value}})),
+        h("label",null,h("span",{className:"config-label"},productIcon("book-open"),"生图总纲（Markdown / 文本）"),h("textarea",{ref:attachGuide,rows:7,spellCheck:false,autoCorrect:"off",disabled:working,onChange:e=>{guideBuffer.current=e.target.value}})),
         h("p",{className:"help"},"支持最大 256 KiB 文本，可先精简历史配置和不必要的个人信息。"),
         h("div",{className:"prompt-actions"},h("button",{className:"tonal",disabled:working,onClick:()=>action("/prompt/choose-guide",{},r=>{if(typeof r.guide==="string"){guideBuffer.current=r.guide;if(guideField.current)guideField.current.value=r.guide}})},"导入 .md"),
           h("button",{className:"filled",disabled:working||!cfg.url.trim()||!cfg.model.trim(),onClick:()=>action("/prompt/save",{url:cfg.url,model:cfg.model,key,guide:guideBuffer.current},r=>{setConfig(r);setKey("");setNote("配置已加密保存");setSettings(false)})},"保存配置")),
@@ -887,7 +894,7 @@ function PromptAssistant({ visible, activeTab, busy, apply }) {
           cfg.configured&&h("button",{className:"tonal",disabled:working,onClick:()=>setConfirmReset(!confirmReset)},confirmReset?"取消清除":"清除配置"),
           cfg.configured&&confirmReset&&h("button",{className:"tonal",disabled:working,onClick:()=>action("/prompt/reset",{},r=>{setConfig(r);setKey("");setImage(null);setConfirmReset(false);setNote("配置已清除")})},"确认清除")))
     :!quick?h(ChatWorkbench,{key:engine,engine,activeTab,cfg,busy,apply,openSettings,style,onBusy:setChatWorking}):h(React.Fragment,null,
-      h("section",{className:"prompt-model-card"},h("span",{className:"prompt-model-icon"},symbol(icons.draw)),
+      h("section",{className:"prompt-model-card"},h("span",{className:"prompt-model-icon"},productIcon("key")),
         h("div",null,h("strong",null,cfg?.configured?cfg.model:"尚未配置模型"),h("small",null,cfg?.configured?"API 已配置 · "+configuredHost():"点击右上角设置 API，无需连接电脑"))),
       h("h2",{className:"group-heading"},"优化方式"),
       h(PromptModes,{mode,busy:working,select:id=>{setMode(id);setNote("")}}),
@@ -901,20 +908,20 @@ function PromptAssistant({ visible, activeTab, busy, apply }) {
         h("h2",null,"输入素材"),
         h("label",{hidden:!needText},"初始提示词",h("textarea",{ref:attachSource,rows:6,spellCheck:false,autoCorrect:"off",disabled:working,onChange:e=>inputChanged(e.target.value),placeholder:"比如：雨夜街道，手机直闪，人物倚在窗边…"})),
         needImage&&h("button",{className:"prompt-image-drop",disabled:working,onClick:()=>action("/prompt/choose-image",{},r=>{if(r.token)setImage(r)})},
-          image?.preview?h("img",{alt:"已选择的参考图",src:"data:image/jpeg;base64,"+image.preview}):symbol(icons.photos),
+          image?.preview?h("img",{alt:"已选择的参考图",src:"data:image/jpeg;base64,"+image.preview}):productIcon("image-plus"),
           h("span",null,image?"更换参考图":"选择参考图",h("small",null,image?image.width+" × "+image.height+" · "+Math.ceil(image.bytes/1024)+" KiB":"从手机选择一张图片"))),
         needImage&&image&&h("button",{className:"tonal",disabled:working,onClick:()=>action("/prompt/clear-image",{},()=>setImage(null))},"移除参考图"),
         cfg?.configured&&h("p",{className:"help privacy-note"},symbol("M4 11V8a8 8 0 0 1 16 0v3M4 11h16v10H4ZM12 15v2"),"仅在点击优化时发送"+(needText?"初稿":"")+(needImage?(needText?"、参考图":"参考图"):"")+"和总纲至 "+configuredHost()+"。"),
         h("div",{className:"prompt-actions primary-action"},
           h("button",{className:"filled",disabled:!canRun,onClick:()=>action("/prompt/rewrite",{prompt:needText?inputBuffer.current:"",token:needImage?(image?.token||""):"",style},r=>acceptResult(r.text))},
-            symbol(icons.draw),working?"处理中…":"优化提示词"),
+            productIcon("wand-sparkles"),working?"处理中…":"优化提示词"),
           working&&h("button",{className:"tonal",onClick:()=>active.current?.abort()},"取消"))),
       result&&h("section",{className:"prompt-card prompt-result",ref:resultRef},
         h("div",{className:"prompt-toolbar"},h("h2",null,"优化结果"),h("span",{className:"help",ref:resultCount},resultBuffer.current.length+" 字符")),
         h("label",null,"可编辑结果",h("textarea",{key:result,ref:attachResult,rows:12,spellCheck:false,autoCorrect:"off",disabled:working,onChange:e=>resultChanged(e.target.value)})),
         h("div",{className:"prompt-actions primary-action"},
-          h("button",{className:"filled",disabled:working||busy||!hasResultText,onClick:()=>{apply(resultBuffer.current);showToast("已带入生图提示词")}},symbol(glyphs.check),"用于生图"),
-          h("button",{className:"tonal",disabled:working,onClick:async()=>{try{await navigator.clipboard.writeText(resultBuffer.current);setNote("已复制");showToast("已复制提示词")}catch{setNote("复制失败，请长按选择文本")}}},"复制结果")),
+          h("button",{className:"filled",disabled:working||busy||!hasResultText,onClick:()=>{apply(resultBuffer.current);showToast("已带入生图提示词")}},productIcon("file-input"),"用于生图"),
+          h("button",{className:"tonal",disabled:working,onClick:async()=>{try{await navigator.clipboard.writeText(resultBuffer.current);setNote("已复制");showToast("已复制提示词")}catch{setNote("复制失败，请长按选择文本")}}},productIcon("copy"),"复制结果")),
         busy&&h("p",{className:"help"},"电脑正在生图，完成后可应用结果。"))),
     note&&h("p",{className:"prompt-note",role:"status","aria-live":"polite"},note),
     working&&settings&&h("p",{role:"status",className:"help"},"正在处理…"),
@@ -1280,6 +1287,20 @@ function PanelShell() {
 }
 
 // 24-unit line family. Only individual parts move, never the hit target.
+// Product-only static exports from Kubai Icons (see Kubai-Icons.LICENSE).
+const productIcons = {"sliders":[["defs",{},[["mask",{"id":"sliders-m0","maskUnits":"userSpaceOnUse","x":"-6","y":"-6","width":"36","height":"36"},[["rect",{"x":"-6","y":"-6","width":"36","height":"36","fill":"#fff"},[]],["path",{"d":"M13.5 6A3 3 0 1 1 19.5 6A3 3 0 1 1 13.5 6Z","fill":"#000","stroke":"#000","strokeWidth":"5.5","strokeLinejoin":"round"},[]],["path",{"d":"M4.5 18A3 3 0 1 1 10.5 18A3 3 0 1 1 4.5 18Z","fill":"#000","stroke":"#000","strokeWidth":"5.5","strokeLinejoin":"round"},[]]]],["mask",{"id":"sliders-m1","maskUnits":"userSpaceOnUse","x":"-6","y":"-6","width":"36","height":"36"},[["rect",{"x":"-6","y":"-6","width":"36","height":"36","fill":"#fff"},[]],["path",{"d":"M13.5 6A3 3 0 1 1 19.5 6A3 3 0 1 1 13.5 6Z","fill":"#000","stroke":"#000","strokeWidth":"5.5","strokeLinejoin":"round"},[]],["path",{"d":"M4.5 18A3 3 0 1 1 10.5 18A3 3 0 1 1 4.5 18Z","fill":"#000","stroke":"#000","strokeWidth":"5.5","strokeLinejoin":"round"},[]]]],["mask",{"id":"sliders-m2","maskUnits":"userSpaceOnUse","x":"-6","y":"-6","width":"36","height":"36"},[["rect",{"x":"-6","y":"-6","width":"36","height":"36","fill":"#fff"},[]],["path",{"d":"M4.5 18A3 3 0 1 1 10.5 18A3 3 0 1 1 4.5 18Z","fill":"#000","stroke":"#000","strokeWidth":"5.5","strokeLinejoin":"round"},[]]]]]],["g",{"mask":"url(#sliders-m0)"},[["path",{"d":"M3 6L21 6","fill":"none","stroke":"var(--icon-secondary)","strokeWidth":"2","strokeLinecap":"round","strokeLinejoin":"round"},[]]]],["g",{"mask":"url(#sliders-m1)"},[["path",{"d":"M3 18L21 18","fill":"none","stroke":"var(--icon-secondary)","strokeWidth":"2","strokeLinecap":"round","strokeLinejoin":"round"},[]]]],["g",{"mask":"url(#sliders-m2)"},[["path",{"d":"M13.5 6A3 3 0 1 1 19.5 6A3 3 0 1 1 13.5 6Z","fill":"none","stroke":"currentColor","strokeWidth":"2","strokeLinecap":"round","strokeLinejoin":"round"},[]]]],["path",{"d":"M4.5 18A3 3 0 1 1 10.5 18A3 3 0 1 1 4.5 18Z","fill":"none","stroke":"currentColor","strokeWidth":"2","strokeLinecap":"round","strokeLinejoin":"round"},[]]],"history":[["path",{"d":"M12 13L12 8.75","fill":"none","stroke":"var(--icon-secondary)","strokeWidth":"2","strokeLinecap":"round","strokeLinejoin":"round"},[]],["path",{"d":"M12 13L15.825 13","fill":"none","stroke":"var(--icon-secondary)","strokeWidth":"2","strokeLinecap":"round","strokeLinejoin":"round"},[]],["path",{"d":"M4.281 10.865A8.25 8.25 0 1 1 6.416 18.834","fill":"none","stroke":"currentColor","strokeWidth":"2","strokeLinecap":"round","strokeLinejoin":"round"},[]],["path",{"d":"M2.93 7.26L4.281 10.865L7.886 9.514","fill":"none","stroke":"currentColor","strokeWidth":"2","strokeLinecap":"round","strokeLinejoin":"round"},[]]],"folder-open":[["path",{"d":"M2 6.06C2 4.797 2 3.996 2.498 3.498C2.996 3 3.797 3 5.06 3L7.602 3C8.138 3 8.521 3 8.829 3.148C9.137 3.296 9.376 3.595 9.711 4.013L10.76 5.324C10.983 5.603 11.142 5.803 11.347 5.901C11.553 6 11.808 6 12.165 6L14.95 6C16.622 6 17.682 6 18.341 6.659C19 7.318 19 8.378 19 10.05L19 11L19.823 11C20.721 11 21.243 11 21.512 11.363C21.782 11.726 21.633 12.225 21.374 13.086L19.77 18.434C19.452 19.493 19.237 20.209 18.706 20.605C18.174 21 17.427 21 16.321 21L7.85 21C5.435 21 3.904 21 2.952 20.048C2 19.096 2 17.565 2 15.15Z","fill":"none","stroke":"currentColor","strokeWidth":"2","strokeLinecap":"round","strokeLinejoin":"round"},[]],["path",{"d":"M19 11H5L2.47 19.433","fill":"none","stroke":"currentColor","strokeWidth":"2","strokeLinecap":"round","strokeLinejoin":"round"},[]]],"rotate-ccw":[["path",{"d":"M4.484 9.966A8.25 8.25 0 1 0 7.518 5.992","fill":"none","stroke":"currentColor","strokeWidth":"2","strokeLinecap":"round","strokeLinejoin":"round"},[]],["path",{"d":"M11.148 7.274L7.518 5.992L8.8 2.362","fill":"none","stroke":"currentColor","strokeWidth":"2","strokeLinecap":"round","strokeLinejoin":"round"},[]]],"download":[["path",{"d":"M12 3L12 16.2","fill":"none","stroke":"var(--icon-secondary)","strokeWidth":"2","strokeLinecap":"round","strokeLinejoin":"round"},[]],["path",{"d":"M6.5 10.7L12 16.2L17.5 10.7","fill":"none","stroke":"var(--icon-secondary)","strokeWidth":"2","strokeLinecap":"round","strokeLinejoin":"round"},[]],["path",{"d":"M3 14L3 15C3 16.591 3.632 18.117 4.757 19.243C5.883 20.368 7.409 21 9 21L15 21C16.591 21 18.117 20.368 19.243 19.243C20.368 18.117 21 16.591 21 15L21 14","fill":"none","stroke":"currentColor","strokeWidth":"2","strokeLinecap":"round","strokeLinejoin":"round"},[]]],"monitor":[["path",{"d":"M2 7.5C2 5.643 2 4.464 2.732 3.732C3.464 3 4.643 3 6.5 3L17.5 3C19.357 3 20.536 3 21.268 3.732C22 4.464 22 5.643 22 7.5L22 11.5C22 13.357 22 14.536 21.268 15.268C20.536 16 19.357 16 17.5 16L6.5 16C4.643 16 3.464 16 2.732 15.268C2 14.536 2 13.357 2 11.5Z","fill":"none","stroke":"currentColor","strokeWidth":"2","strokeLinecap":"round","strokeLinejoin":"round"},[]],["path",{"d":"M12 16L12 21M8 21L16 21","fill":"none","stroke":"currentColor","strokeWidth":"2","strokeLinecap":"round","strokeLinejoin":"round"},[]]],"palette":[["path",{"d":"M5.778 12.418A1.44 1.44 0 1 1 8.658 12.418A1.44 1.44 0 1 1 5.778 12.418Z","fill":"var(--icon-secondary)"},[]],["path",{"d":"M7.807 8.068A1.44 1.44 0 1 1 10.687 8.068A1.44 1.44 0 1 1 7.807 8.068Z","fill":"var(--icon-secondary)"},[]],["path",{"d":"M12.589 7.65A1.44 1.44 0 1 1 15.469 7.65A1.44 1.44 0 1 1 12.589 7.65Z","fill":"var(--icon-secondary)"},[]],["path",{"d":"M14.419 21.703A10 10 0 1 1 21.703 14.419A5.356 5.356 0 0 0 14.419 21.703Z","fill":"none","stroke":"currentColor","strokeWidth":"2","strokeLinecap":"round","strokeLinejoin":"round"},[]]],"layers":[["path",{"d":"M3 17.04L12 20.82L21 17.04","fill":"none","stroke":"var(--icon-secondary)","strokeWidth":"2","strokeLinecap":"round","strokeLinejoin":"round"},[]],["path",{"d":"M3 12.44L12 16.22L21 12.44","fill":"none","stroke":"var(--icon-secondary)","strokeWidth":"2","strokeLinecap":"round","strokeLinejoin":"round"},[]],["path",{"d":"M6.265 9.211C4.308 8.389 3.423 8.018 3.423 7.22C3.423 6.422 4.308 6.051 6.265 5.229L10.954 3.259C11.386 3.078 11.698 2.947 12 2.947C12.302 2.947 12.614 3.078 13.046 3.259L17.735 5.229C19.692 6.051 20.577 6.422 20.577 7.22C20.577 8.018 19.692 8.389 17.735 9.211L13.046 11.181C12.614 11.362 12.302 11.493 12 11.493C11.698 11.493 11.386 11.362 10.954 11.181Z","fill":"none","stroke":"currentColor","strokeWidth":"2","strokeLinecap":"round","strokeLinejoin":"round"},[]]],"cloud-download":[["path",{"d":"M12 14L12 20M8.8 16.8L12 20L15.2 16.8","fill":"none","stroke":"var(--icon-secondary)","strokeWidth":"2","strokeLinecap":"round","strokeLinejoin":"round"},[]],["path",{"d":"M5.226 15.6A6.425 6.425 0 1 1 15.296 8H16.5A4.625 4.625 0 0 1 18.951 16.547","fill":"none","stroke":"currentColor","strokeWidth":"2","strokeLinecap":"round","strokeLinejoin":"round"},[]]],"image":[["defs",{},[["mask",{"id":"image-c1-0","maskUnits":"userSpaceOnUse","x":"-6","y":"-6","width":"36","height":"36"},[["rect",{"x":"-6","y":"-6","width":"36","height":"36","fill":"#fff"},[]],["path",{"d":"M2 9.85C2 7.435 2 5.904 2.952 4.952C3.904 4 5.435 4 7.85 4L16.15 4C18.565 4 20.096 4 21.048 4.952C22 5.904 22 7.435 22 9.85L22 14.15C22 16.565 22 18.096 21.048 19.048C20.096 20 18.565 20 16.15 20L7.85 20C5.435 20 3.904 20 2.952 19.048C2 18.096 2 16.565 2 14.15Z","fill":"none","stroke":"#000","strokeWidth":"4.5","strokeLinecap":"round","strokeLinejoin":"round"},[]],["path",{"d":"M2 9.85C2 7.435 2 5.904 2.952 4.952C3.904 4 5.435 4 7.85 4L16.15 4C18.565 4 20.096 4 21.048 4.952C22 5.904 22 7.435 22 9.85L22 14.15C22 16.565 22 18.096 21.048 19.048C20.096 20 18.565 20 16.15 20L7.85 20C5.435 20 3.904 20 2.952 19.048C2 18.096 2 16.565 2 14.15Z","fill":"#fff","fillRule":"evenodd"},[]]]]]],["g",{"mask":"url(#image-c1-0)"},[["path",{"d":"M6.589 20A12.8 12.8 0 0 1 22 13.641","fill":"none","stroke":"var(--icon-secondary)","strokeWidth":"2","strokeLinecap":"round","strokeLinejoin":"round"},[]]]],["path",{"d":"M5.6 9.44A1.84 1.84 0 1 1 9.28 9.44A1.84 1.84 0 1 1 5.6 9.44Z","fill":"var(--icon-secondary)"},[]],["path",{"d":"M2 9.85C2 7.435 2 5.904 2.952 4.952C3.904 4 5.435 4 7.85 4L16.15 4C18.565 4 20.096 4 21.048 4.952C22 5.904 22 7.435 22 9.85L22 14.15C22 16.565 22 18.096 21.048 19.048C20.096 20 18.565 20 16.15 20L7.85 20C5.435 20 3.904 20 2.952 19.048C2 18.096 2 16.565 2 14.15Z","fill":"none","stroke":"currentColor","strokeWidth":"2","strokeLinecap":"round","strokeLinejoin":"round"},[]]],"bot-message-square":[["path",{"d":"M9 12L9 16M15 12L15 16","fill":"none","stroke":"var(--icon-secondary)","strokeWidth":"2","strokeLinecap":"round","strokeLinejoin":"round"},[]],["path",{"d":"M12 3.5L12 6","fill":"none","stroke":"currentColor","strokeWidth":"2","strokeLinecap":"round","strokeLinejoin":"round"},[]],["path",{"d":"M10.5 2.5A1.5 1.5 0 1 1 13.5 2.5A1.5 1.5 0 1 1 10.5 2.5Z","fill":"currentColor"},[]],["path",{"d":"M2 14.2C2 11.228 2 9.343 3.172 8.172C4.343 7 6.228 7 9.2 7L15 7C17.772 7 19.657 7 20.828 8.172C22 9.343 22 11.228 22 14L22 14C22 16.772 22 18.657 20.828 19.828C19.657 21 17.772 21 15 21L2 21Z","fill":"none","stroke":"currentColor","strokeWidth":"2","strokeLinecap":"round","strokeLinejoin":"round"},[]]],"copy":[["defs",{},[["mask",{"id":"copy-m0","maskUnits":"userSpaceOnUse","x":"-6","y":"-6","width":"36","height":"36"},[["rect",{"x":"-6","y":"-6","width":"36","height":"36","fill":"#fff"},[]],["path",{"d":"M9 13.5C9 11.643 9 10.464 9.732 9.732C10.464 9 11.643 9 13.5 9L16.5 9C18.357 9 19.536 9 20.268 9.732C21 10.464 21 11.643 21 13.5L21 16.5C21 18.357 21 19.536 20.268 20.268C19.536 21 18.357 21 16.5 21L13.5 21C11.643 21 10.464 21 9.732 20.268C9 19.536 9 18.357 9 16.5Z","fill":"#000","stroke":"#000","strokeWidth":"5.5","strokeLinejoin":"round"},[]]]]]],["g",{"mask":"url(#copy-m0)"},[["path",{"d":"M3 7.5C3 5.643 3 4.464 3.732 3.732C4.464 3 5.643 3 7.5 3L10.5 3C12.357 3 13.536 3 14.268 3.732C15 4.464 15 5.643 15 7.5L15 10.5C15 12.357 15 13.536 14.268 14.268C13.536 15 12.357 15 10.5 15L7.5 15C5.643 15 4.464 15 3.732 14.268C3 13.536 3 12.357 3 10.5Z","fill":"none","stroke":"var(--icon-secondary)","strokeWidth":"2","strokeLinecap":"round","strokeLinejoin":"round"},[]]]],["path",{"d":"M9 13.5C9 11.643 9 10.464 9.732 9.732C10.464 9 11.643 9 13.5 9L16.5 9C18.357 9 19.536 9 20.268 9.732C21 10.464 21 11.643 21 13.5L21 16.5C21 18.357 21 19.536 20.268 20.268C19.536 21 18.357 21 16.5 21L13.5 21C11.643 21 10.464 21 9.732 20.268C9 19.536 9 18.357 9 16.5Z","fill":"none","stroke":"currentColor","strokeWidth":"2","strokeLinecap":"round","strokeLinejoin":"round"},[]]],"pencil":[["defs",{},[["mask",{"id":"pencil-c1-0","maskUnits":"userSpaceOnUse","x":"-6","y":"-6","width":"36","height":"36"},[["rect",{"x":"-6","y":"-6","width":"36","height":"36","fill":"#fff"},[]],["path",{"d":"M4.637 21.425C3.334 21.877 2.701 22.096 2.302 21.698C1.904 21.299 2.123 20.666 2.575 19.363L3.884 15.59L15.799 3.676C16.716 2.758 17.316 2.158 18.062 2.158C18.807 2.158 19.407 2.758 20.324 3.676L20.324 3.676C21.242 4.593 21.842 5.193 21.842 5.938C21.842 6.684 21.242 7.284 20.324 8.201L8.41 20.116Z","fill":"none","stroke":"#000","strokeWidth":"4.5","strokeLinecap":"round","strokeLinejoin":"round"},[]],["path",{"d":"M4.637 21.425C3.334 21.877 2.701 22.096 2.302 21.698C1.904 21.299 2.123 20.666 2.575 19.363L3.884 15.59L15.799 3.676C16.716 2.758 17.316 2.158 18.062 2.158C18.807 2.158 19.407 2.758 20.324 3.676L20.324 3.676C21.242 4.593 21.842 5.193 21.842 5.938C21.842 6.684 21.242 7.284 20.324 8.201L8.41 20.116Z","fill":"#fff","fillRule":"evenodd"},[]]]]]],["g",{"mask":"url(#pencil-c1-0)"},[["path",{"d":"M15.375 4.1L19.9 8.625","fill":"none","stroke":"var(--icon-secondary)","strokeWidth":"2","strokeLinecap":"round","strokeLinejoin":"round"},[]]]],["path",{"d":"M4.637 21.425C3.334 21.877 2.701 22.096 2.302 21.698C1.904 21.299 2.123 20.666 2.575 19.363L3.884 15.59L15.799 3.676C16.716 2.758 17.316 2.158 18.062 2.158C18.807 2.158 19.407 2.758 20.324 3.676L20.324 3.676C21.242 4.593 21.842 5.193 21.842 5.938C21.842 6.684 21.242 7.284 20.324 8.201L8.41 20.116Z","fill":"none","stroke":"currentColor","strokeWidth":"2","strokeLinecap":"round","strokeLinejoin":"round"},[]]],"file-input":[["defs",{},[["mask",{"id":"file-input-m0","maskUnits":"userSpaceOnUse","x":"-6","y":"-6","width":"36","height":"36"},[["rect",{"x":"-6","y":"-6","width":"36","height":"36","fill":"#fff"},[]],["path",{"d":"M2 12L15 12M12 9L15 12L12 15","fill":"none","stroke":"#000","strokeWidth":"5.5","strokeLinecap":"round","strokeLinejoin":"round"},[]]]]]],["path",{"d":"M2 12L15 12M12 9L15 12L12 15","fill":"none","stroke":"var(--icon-secondary)","strokeWidth":"2","strokeLinecap":"round","strokeLinejoin":"round"},[]],["g",{"mask":"url(#file-input-m0)"},[["path",{"d":"M6 7.85C6 5.435 6 3.904 6.952 2.952C7.904 2 9.435 2 11.85 2L16.15 2C18.565 2 20.096 2 21.048 2.952C22 3.904 22 5.435 22 7.85L22 16.15C22 18.565 22 20.096 21.048 21.048C20.096 22 18.565 22 16.15 22L11.85 22C9.435 22 7.904 22 6.952 21.048C6 20.096 6 18.565 6 16.15","fill":"none","stroke":"currentColor","strokeWidth":"2","strokeLinecap":"round","strokeLinejoin":"round"},[]]]]],"message-square-plus":[["path",{"d":"M12 8L12 16M8 12L16 12","fill":"none","stroke":"var(--icon-secondary)","strokeWidth":"2","strokeLinecap":"round","strokeLinejoin":"round"},[]],["path",{"d":"M2 11.2C2 8.228 2 6.343 3.172 5.172C4.343 4 6.228 4 9.2 4L14.8 4C17.772 4 19.657 4 20.828 5.172C22 6.343 22 8.228 22 11.2L22 12.8C22 15.772 22 17.657 20.828 18.828C19.657 20 17.772 20 14.8 20L2 20Z","fill":"none","stroke":"currentColor","strokeWidth":"2","strokeLinecap":"round","strokeLinejoin":"round"},[]]],"book-open":[["defs",{},[["mask",{"id":"book-open-c1-0","maskUnits":"userSpaceOnUse","x":"-6","y":"-6","width":"36","height":"36"},[["rect",{"x":"-6","y":"-6","width":"36","height":"36","fill":"#fff"},[]],["path",{"d":"M12 8A3 3 0 0 1 15 5L20.25 5C20.714 5 21.159 5.184 21.487 5.513C21.816 5.841 22 6.286 22 6.75L22 16.25C22 16.714 21.816 17.159 21.487 17.487C21.159 17.816 20.714 18 20.25 18L15 18A3 3 0 0 0 12 21A3 3 0 0 0 9 18L3.75 18C3.286 18 2.841 17.816 2.513 17.487C2.184 17.159 2 16.714 2 16.25L2 6.75C2 6.286 2.184 5.841 2.513 5.513C2.841 5.184 3.286 5 3.75 5L9 5A3 3 0 0 1 12 8Z","fill":"none","stroke":"#000","strokeWidth":"4.5","strokeLinecap":"round","strokeLinejoin":"round"},[]],["path",{"d":"M12 8A3 3 0 0 1 15 5L20.25 5C20.714 5 21.159 5.184 21.487 5.513C21.816 5.841 22 6.286 22 6.75L22 16.25C22 16.714 21.816 17.159 21.487 17.487C21.159 17.816 20.714 18 20.25 18L15 18A3 3 0 0 0 12 21A3 3 0 0 0 9 18L3.75 18C3.286 18 2.841 17.816 2.513 17.487C2.184 17.159 2 16.714 2 16.25L2 6.75C2 6.286 2.184 5.841 2.513 5.513C2.841 5.184 3.286 5 3.75 5L9 5A3 3 0 0 1 12 8Z","fill":"#fff","fillRule":"evenodd"},[]]]]]],["g",{"mask":"url(#book-open-c1-0)"},[["path",{"d":"M12 8L12 21","fill":"none","stroke":"var(--icon-secondary)","strokeWidth":"2","strokeLinecap":"round","strokeLinejoin":"round"},[]]]],["path",{"d":"M12 8A3 3 0 0 1 15 5L20.25 5C20.714 5 21.159 5.184 21.487 5.513C21.816 5.841 22 6.286 22 6.75L22 16.25C22 16.714 21.816 17.159 21.487 17.487C21.159 17.816 20.714 18 20.25 18L15 18A3 3 0 0 0 12 21A3 3 0 0 0 9 18L3.75 18C3.286 18 2.841 17.816 2.513 17.487C2.184 17.159 2 16.714 2 16.25L2 6.75C2 6.286 2.184 5.841 2.513 5.513C2.841 5.184 3.286 5 3.75 5L9 5A3 3 0 0 1 12 8Z","fill":"none","stroke":"currentColor","strokeWidth":"2","strokeLinecap":"round","strokeLinejoin":"round"},[]]],"image-plus":[["path",{"d":"M5.6 9.44A1.84 1.84 0 1 1 9.28 9.44A1.84 1.84 0 1 1 5.6 9.44Z","fill":"var(--icon-secondary)"},[]],["path",{"d":"M13.75 20L7.85 20C5.435 20 3.904 20 2.952 19.048C2 18.096 2 16.565 2 14.15L2 9.85C2 7.435 2 5.904 2.952 4.952C3.904 4 5.435 4 7.85 4L16.15 4C18.565 4 20.096 4 21.048 4.952C22 5.904 22 7.435 22 9.85","fill":"none","stroke":"currentColor","strokeWidth":"2","strokeLinecap":"round","strokeLinejoin":"round"},[]],["path",{"d":"M6.589 20A12.8 12.8 0 0 1 15.287 13.291","fill":"none","stroke":"currentColor","strokeWidth":"2","strokeLinecap":"round","strokeLinejoin":"round"},[]],["path",{"d":"M19 14L19 20M16 17L22 17","fill":"none","stroke":"currentColor","strokeWidth":"2","strokeLinecap":"round","strokeLinejoin":"round"},[]]],"arrow-up":[["path",{"d":"M12 20.7L12 4.7M4.5 12.2L12 4.7L19.5 12.2","fill":"none","stroke":"currentColor","strokeWidth":"2","strokeLinecap":"round","strokeLinejoin":"round"},[]]],"settings":[["path",{"d":"M9.125 12A2.875 2.875 0 1 1 14.875 12A2.875 2.875 0 1 1 9.125 12Z","fill":"none","stroke":"var(--icon-secondary)","strokeWidth":"2","strokeLinecap":"round","strokeLinejoin":"round"},[]],["path",{"d":"M9.191 5.218C9.063 5.271 8.933 5.146 8.981 5.016L9.716 3.034C9.819 2.758 9.954 2.394 10.237 2.197C10.52 2 10.909 2 11.203 2L12.797 2C13.091 2 13.48 2 13.763 2.197C14.046 2.394 14.181 2.758 14.284 3.034L15.019 5.016C15.067 5.146 14.937 5.271 14.809 5.218L14.809 5.218C14.681 5.165 14.678 4.985 14.804 4.927L16.725 4.045C16.992 3.923 17.346 3.761 17.685 3.822C18.025 3.883 18.3 4.157 18.507 4.365L19.635 5.493C19.843 5.7 20.117 5.975 20.178 6.315C20.239 6.654 20.077 7.008 19.955 7.275L19.073 9.196C19.015 9.322 18.835 9.319 18.782 9.191L18.782 9.191C18.729 9.063 18.854 8.933 18.984 8.981L20.966 9.716C21.242 9.819 21.606 9.954 21.803 10.237C22 10.52 22 10.909 22 11.203L22 12.797C22 13.091 22 13.48 21.803 13.763C21.606 14.046 21.242 14.181 20.966 14.284L18.984 15.019C18.854 15.067 18.729 14.937 18.782 14.809L18.782 14.809C18.835 14.681 19.015 14.678 19.073 14.804L19.955 16.725C20.077 16.992 20.239 17.346 20.178 17.685C20.117 18.025 19.843 18.3 19.635 18.507L18.507 19.635C18.3 19.843 18.025 20.117 17.685 20.178C17.346 20.239 16.992 20.077 16.725 19.955L14.804 19.073C14.678 19.015 14.681 18.835 14.809 18.782L14.809 18.782C14.937 18.729 15.067 18.854 15.019 18.984L14.284 20.966C14.181 21.242 14.046 21.606 13.763 21.803C13.48 22 13.091 22 12.797 22L11.203 22C10.909 22 10.52 22 10.237 21.803C9.954 21.606 9.819 21.242 9.716 20.966L8.981 18.984C8.933 18.854 9.063 18.729 9.191 18.782L9.191 18.782C9.319 18.835 9.322 19.015 9.196 19.073L7.275 19.955C7.008 20.077 6.654 20.239 6.315 20.178C5.975 20.117 5.7 19.843 5.493 19.635L4.365 18.507C4.157 18.3 3.883 18.025 3.822 17.685C3.761 17.346 3.923 16.992 4.045 16.725L4.927 14.804C4.985 14.678 5.165 14.681 5.218 14.809L5.218 14.809C5.271 14.937 5.146 15.067 5.016 15.019L3.034 14.284C2.758 14.181 2.394 14.046 2.197 13.763C2 13.48 2 13.091 2 12.797L2 11.203C2 10.909 2 10.52 2.197 10.237C2.394 9.954 2.758 9.819 3.034 9.716L5.016 8.981C5.146 8.933 5.271 9.063 5.218 9.191L5.218 9.191C5.165 9.319 4.985 9.322 4.927 9.196L4.045 7.275C3.923 7.008 3.761 6.654 3.822 6.315C3.883 5.975 4.157 5.7 4.365 5.493L5.493 4.365C5.7 4.157 5.975 3.883 6.315 3.822C6.654 3.761 7.008 3.923 7.275 4.045L9.196 4.927C9.322 4.985 9.319 5.165 9.191 5.218Z","fill":"none","stroke":"currentColor","strokeWidth":"2","strokeLinecap":"round","strokeLinejoin":"round"},[]]],"link":[["path",{"d":"M10.25 6H8A6 6 0 0 0 8 18H10.25","fill":"none","stroke":"currentColor","strokeWidth":"2","strokeLinecap":"round","strokeLinejoin":"round"},[]],["path",{"d":"M13.75 6H16A6 6 0 0 1 16 18H13.75","fill":"none","stroke":"currentColor","strokeWidth":"2","strokeLinecap":"round","strokeLinejoin":"round"},[]],["path",{"d":"M7.5 12L16.5 12","fill":"none","stroke":"currentColor","strokeWidth":"2","strokeLinecap":"round","strokeLinejoin":"round"},[]]],"workflow":[["defs",{},[["mask",{"id":"workflow-c1-0","maskUnits":"userSpaceOnUse","x":"-6","y":"-6","width":"36","height":"36"},[["rect",{"x":"-6","y":"-6","width":"36","height":"36","fill":"#fff"},[]],["path",{"d":"M3 7A4 4 0 1 1 11 7A4 4 0 1 1 3 7Z","fill":"none","stroke":"#000","strokeWidth":"4.5","strokeLinecap":"round","strokeLinejoin":"round"},[]],["path",{"d":"M-12 -12H36V36H-12ZM3 7A4 4 0 1 1 11 7A4 4 0 1 1 3 7Z","fill":"#fff","fillRule":"evenodd"},[]]]],["mask",{"id":"workflow-c1-1","maskUnits":"userSpaceOnUse","x":"-6","y":"-6","width":"36","height":"36"},[["rect",{"x":"-6","y":"-6","width":"36","height":"36","fill":"#fff"},[]],["path",{"d":"M13 15.7C13 14.585 13 13.879 13.439 13.439C13.879 13 14.585 13 15.7 13L18.3 13C19.415 13 20.121 13 20.561 13.439C21 13.879 21 14.585 21 15.7L21 18.3C21 19.415 21 20.121 20.561 20.561C20.121 21 19.415 21 18.3 21L15.7 21C14.585 21 13.879 21 13.439 20.561C13 20.121 13 19.415 13 18.3Z","fill":"none","stroke":"#000","strokeWidth":"4.5","strokeLinecap":"round","strokeLinejoin":"round"},[]],["path",{"d":"M-12 -12H36V36H-12ZM13 15.7C13 14.585 13 13.879 13.439 13.439C13.879 13 14.585 13 15.7 13L18.3 13C19.415 13 20.121 13 20.561 13.439C21 13.879 21 14.585 21 15.7L21 18.3C21 19.415 21 20.121 20.561 20.561C20.121 21 19.415 21 18.3 21L15.7 21C14.585 21 13.879 21 13.439 20.561C13 20.121 13 19.415 13 18.3Z","fill":"#fff","fillRule":"evenodd"},[]]]]]],["g",{"mask":"url(#workflow-c1-1)"},[["g",{"mask":"url(#workflow-c1-0)"},[["path",{"d":"M7 11L7 14C7 14.796 7.316 15.559 7.879 16.121C8.441 16.684 9.204 17 10 17L13 17","fill":"none","stroke":"var(--icon-secondary)","strokeWidth":"2","strokeLinecap":"round","strokeLinejoin":"round"},[]]]]]],["path",{"d":"M3 7A4 4 0 1 1 11 7A4 4 0 1 1 3 7Z","fill":"none","stroke":"currentColor","strokeWidth":"2","strokeLinecap":"round","strokeLinejoin":"round"},[]],["path",{"d":"M13 15.7C13 14.585 13 13.879 13.439 13.439C13.879 13 14.585 13 15.7 13L18.3 13C19.415 13 20.121 13 20.561 13.439C21 13.879 21 14.585 21 15.7L21 18.3C21 19.415 21 20.121 20.561 20.561C20.121 21 19.415 21 18.3 21L15.7 21C14.585 21 13.879 21 13.439 20.561C13 20.121 13 19.415 13 18.3Z","fill":"none","stroke":"currentColor","strokeWidth":"2","strokeLinecap":"round","strokeLinejoin":"round"},[]]],"key":[["path",{"d":"M3 15.6A5.4 5.4 0 1 1 13.8 15.6A5.4 5.4 0 1 1 3 15.6Z","fill":"none","stroke":"currentColor","strokeWidth":"2","strokeLinecap":"round","strokeLinejoin":"round"},[]],["path",{"d":"M12.218 11.782L21.729 2.271M19.572 4.428L21.269 6.125M17.31 6.69L19.007 8.388","fill":"none","stroke":"currentColor","strokeWidth":"2","strokeLinecap":"round","strokeLinejoin":"round"},[]]],"wand-sparkles":[["path",{"d":"M2.3 21.7L13.75 10.25M16.25 7.75L21.7 2.3","fill":"none","stroke":"var(--icon-secondary)","strokeWidth":"2","strokeLinecap":"round","strokeLinejoin":"round"},[]],["path",{"d":"M5.16 4.347C5.713 2.945 5.956 2.33 6.5 2.33C7.044 2.33 7.287 2.945 7.84 4.347L8.07 4.93L8.653 5.16C10.055 5.713 10.67 5.956 10.67 6.5C10.67 7.044 10.055 7.287 8.653 7.84L8.07 8.07L7.84 8.653C7.287 10.055 7.044 10.67 6.5 10.67C5.956 10.67 5.713 10.055 5.16 8.653L4.93 8.07L4.347 7.84C2.945 7.287 2.33 7.044 2.33 6.5C2.33 5.956 2.945 5.713 4.347 5.16L4.93 4.93Z","fill":"none","stroke":"currentColor","strokeWidth":"2","strokeLinecap":"round","strokeLinejoin":"round"},[]],["path",{"d":"M16.897 16.897C17.213 16.095 17.456 15.48 18 15.48C18.544 15.48 18.787 16.095 19.103 16.897L19.103 16.897L19.103 16.897C19.905 17.213 20.52 17.456 20.52 18C20.52 18.544 19.905 18.787 19.103 19.103L19.103 19.103L19.103 19.103C18.787 19.905 18.544 20.52 18 20.52C17.456 20.52 17.213 19.905 16.897 19.103L16.897 19.103L16.897 19.103C16.095 18.787 15.48 18.544 15.48 18C15.48 17.456 16.095 17.213 16.897 16.897L16.897 16.897Z","fill":"none","stroke":"currentColor","strokeWidth":"2","strokeLinecap":"round","strokeLinejoin":"round"},[]]]};
+function ProductIcon({name}){
+  const uid="dsh-icon-"+React.useId().replace(/[^a-z0-9_-]/gi,"");
+  function element(node,index){
+    const [tag,attributes,children]=node,props={key:index};
+    for(const [key,value] of Object.entries(attributes)){
+      props[key]=key==="id"?uid+"-"+value:value.replace(/url\(#([^)]*)\)/g,(_m,id)=>"url(#"+uid+"-"+id+")");
+    }
+    return h(tag,props,...children.map(element));
+  }
+  return h("svg",{className:"line-icon config-icon",width:22,height:22,viewBox:"0 0 24 24",fill:"none",focusable:"false","aria-hidden":true},...(productIcons[name]||[]).map(element));
+}
+function productIcon(name){return h(ProductIcon,{name})}
 function symbol(d) {
   const path = (data, part) => h("path", { d:data, className:part });
   let layers;

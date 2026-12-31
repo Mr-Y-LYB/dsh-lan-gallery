@@ -20,7 +20,7 @@ Phone.send=(id,path,value)=>{
  if(path==="/prompt/chat-send"){
   let row=sessions.find(s=>s.id===d.session),response=row.messages.length?"已调整为暖色光线，保留构图。":"晨光下的山峦，云雾层叠，写实摄影。";
   setTimeout(()=>chatDelta(id,response.slice(0,6)),30);
-  setTimeout(()=>{chatDelta(id,response.slice(6));row.messages.push({role:"user",text:d.text,hasImage:!!d.token},{role:"assistant",text:response});row.title="山景设计";reply(id,"",row)},150);return;
+  setTimeout(()=>{chatDelta(id,response.slice(6));row.messages.push({role:"user",text:d.text,hasImage:!!d.token},{role:"assistant",text:response});row.title="山景设计";reply(id,"",row)},470);return;
  }
  if(path==="/chat"){
   if(!window.allowHost)return reply(id,"",{available:false});
@@ -42,13 +42,20 @@ with sync_playwright() as pw:
  expect(p.get_by_label("对话消息")).to_be_visible()
  p.get_by_label("对话消息").fill("帮我写一个自然光山景的提示词")
  button("发送").click()
+ expect(p.locator(".chat-message.outgoing .chat-bubble")).to_be_visible()
+ assert p.locator(".chat-message.outgoing .chat-bubble").evaluate("e=>getComputedStyle(e).animationName")=="chat-send-pop"
  expect(p.get_by_text("晨光下的山峦，云雾层叠，写实摄影。",exact=True)).to_be_visible()
+ p.emulate_media(reduced_motion="reduce")
  p.get_by_label("对话消息").fill("再把光线改成暖色")
  button("发送").click()
+ expect(p.locator(".chat-message.outgoing .chat-bubble")).to_be_visible()
+ assert p.locator(".chat-message.outgoing .chat-bubble").evaluate("e=>getComputedStyle(e).animationName")=="none"
+ p.emulate_media(reduced_motion="no-preference")
  expect(p.get_by_text("已调整为暖色光线，保留构图。",exact=True)).to_be_visible()
  assert p.evaluate("chatCalls.filter(([p])=>p==='/prompt/chat-send').every(([p,d])=>d.session==='local-1')")
  assert p.locator(".chat-message.user .chat-bubble").count()==2
  assert p.locator(".chat-message.assistant .chat-bubble").count()==2
+ assert p.locator("svg.config-icon [id]").evaluate_all("els=>new Set(els.map(e=>e.id)).size===els.length")
  assert p.locator(".chat-message.user .chat-bubble").first.evaluate("e=>getComputedStyle(e,'::after').right==='-7px'")
  assert p.locator(".chat-message.assistant .chat-bubble").first.evaluate("e=>getComputedStyle(e,'::after').left==='-7px'")
  p.screenshot(path="build/chat-api-light.png")

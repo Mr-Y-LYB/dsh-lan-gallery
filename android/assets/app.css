@@ -2006,3 +2006,19 @@ nav [aria-current] .prompt-nav-star{transform-origin:20px 4px;animation:glint .3
 :root[data-motion=reduce] .chat-engine-switch i,:root[data-motion=reduce] .lg-root .chat-composer textarea{transition:none!important}
 :root[data-motion=reduce] .chat-sheet-body,:root[data-motion=reduce] .chat-sheet::backdrop,:root[data-motion=reduce] .chat-message.live .chat-message-text::after{animation:none!important}
 @supports(content-visibility:auto){.chat-transcript .chat-message:not(.live){content-visibility:auto;contain-intrinsic-size:auto 132px;}}
+
+/* Context-specific functional glyphs follow the product palette. */
+.lg-root .config-icon{flex:none;--icon-secondary:var(--accent)}
+.lg-root .filled .config-icon{--icon-secondary:currentColor}
+.lg-root .config-label{display:flex;align-items:center;gap:7px;line-height:1.4}
+.lg-root .config-label svg{width:18px;height:18px;color:var(--muted)}
+.chat-message.outgoing{content-visibility:visible!important}
+.chat-message.outgoing .chat-bubble{transform-origin:bottom right;animation:chat-send-pop 320ms cubic-bezier(.24,.82,.3,1) both}
+@keyframes chat-send-pop {
+  0%{opacity:.35;transform:translate(6px,14px) scale(.9,.78)}
+  65%{opacity:1;transform:translate(-1px,-2px) scale(1.025,1.045)}
+  100%{opacity:1;transform:none}
+}
+@media(prefers-reduced-motion:reduce){.chat-message.outgoing .chat-bubble{animation:none!important}}
+:root[data-motion=reduce] .chat-message.outgoing .chat-bubble{animation:none!important}
+.chat-message.outgoing .chat-bubble{animation-delay:var(--entry-delay,0ms)}
