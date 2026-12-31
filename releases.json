@@ -1,0 +1,17 @@
+[
+  {
+    "name": "Dshgallery v0.5.5",
+    "tag_name": "android-50500",
+    "draft": false,
+    "prerelease": false,
+    "body": "v0.5.5\n\n- 双端支持手动调整授权工作流的基础分辨率，提供常用画幅和恢复默认。\n- 正向提示词一键清空，负面提示词默认折叠，保留已填写参数。\n- 更新显示下载进度与速度、镜像回退，修复 Android 14+ 后台任务无法注册。\n- 提示词页合并重复 API 配置入口，生图布局更紧凑。\n",
+    "assets": [
+      {
+        "name": "DSH-Gallery-50500.apk",
+        "state": "uploaded",
+        "size": 244033,
+        "digest": "sha256:c4a4103f084f87a127768bfc88c56d457cdcb11a6758011e05247e04e9c9a650"
+      }
+    ]
+  }
+]
