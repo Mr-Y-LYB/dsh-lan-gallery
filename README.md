@@ -6,9 +6,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Mr-Y-LYB/dsh-lan-gallery/releases/tag/android-50500"><img src="https://img.shields.io/badge/Android-v0.5.5-116D66?style=flat&amp;logo=android&amp;logoColor=white&amp;labelColor=193748" alt="Android 正式版 v0.5.5"></a>
+  <a href="https://github.com/Mr-Y-LYB/dsh-lan-gallery/releases/tag/android-60000"><img src="https://img.shields.io/badge/Android-v0.6.0-116D66?style=flat&amp;logo=android&amp;logoColor=white&amp;labelColor=193748" alt="Android 正式版 v0.6.0"></a>
   <a href="android/AndroidManifest.xml"><img src="https://img.shields.io/badge/Android-10%2B-0768B3?style=flat&amp;labelColor=193748" alt="最低 Android 10"></a>
-  <a href="https://raw.githubusercontent.com/Mr-Y-LYB/dsh-lan-gallery/main/index.json"><img src="https://img.shields.io/github/package-json/v/Mr-Y-LYB/dsh-lan-gallery/main?label=DSH&amp;color=0768B3&amp;labelColor=193748" alt="DSH 插件 v0.5.4"></a>
+  <a href="https://raw.githubusercontent.com/Mr-Y-LYB/dsh-lan-gallery/main/index.json"><img src="https://img.shields.io/github/package-json/v/Mr-Y-LYB/dsh-lan-gallery/main?label=DSH&amp;color=0768B3&amp;labelColor=193748" alt="DSH 插件 v0.6.0"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/Mr-Y-LYB/dsh-lan-gallery?label=License&amp;color=116D66&amp;labelColor=193748" alt="MIT 许可证"></a>
   <a href="https://github.com/Mr-Y-LYB/dsh-lan-gallery/actions/workflows/android.yml"><img src="https://img.shields.io/github/actions/workflow/status/Mr-Y-LYB/dsh-lan-gallery/android.yml?branch=main&amp;label=Android%20CI&amp;labelColor=193748" alt="Android 主分支构建状态"></a>
 </p>
@@ -16,8 +16,8 @@
 <p align="center"><b>在手机上浏览电脑图库、离线保存原图、AI 优化提示词，并交给电脑上的 ComfyUI 生图。</b></p>
 
 <p align="center">
-  <a href="https://github.com/Mr-Y-LYB/dsh-lan-gallery/releases/download/android-50500/DSH-Gallery-50500.apk"><b>下载 Android 正式版</b></a>　·　
-  <a href="https://cdn.jsdelivr.net/gh/Mr-Y-LYB/dsh-lan-gallery@android-mirror/DSH-Gallery-50500.apk"><b>CDN 加速下载</b></a>　·　
+  <a href="https://github.com/Mr-Y-LYB/dsh-lan-gallery/releases/download/android-60000/DSH-Gallery-60000.apk"><b>下载 Android 正式版</b></a>　·　
+  <a href="https://cdn.jsdelivr.net/gh/Mr-Y-LYB/dsh-lan-gallery@android-mirror/DSH-Gallery-60000.apk"><b>CDN 加速下载</b></a>　·　
   <a href="https://raw.githubusercontent.com/Mr-Y-LYB/dsh-lan-gallery/main/index.json"><b>获取 DSH 插件索引</b></a><br>
   <a href="#首次配对">首次配对</a>　·　
   <a href="#文档">文档</a>
@@ -25,21 +25,33 @@
 
 ## 选对安装入口
 
-**手机独立应用 · v0.5.5**<br>
-Android 10 及以上可[直接下载 APK](https://github.com/Mr-Y-LYB/dsh-lan-gallery/releases/download/android-50500/DSH-Gallery-50500.apk)。安装 Dshgallery 后打开「图库」，无需安装 DSH Go。首次从试装版转到正式版时，保留旧应用及其离线文件，在新应用中重新配对。后续版本在「设备 → 版本与更新」检查，v0.5.3.1 起可直接点击「立即更新」，按系统提示确认安装，无需启用自动安装或通知。若旧版内置升级受限，下载上述正式 APK 覆盖安装即可，无需卸载或清除数据。
+**手机独立应用 · v0.6.0**<br>
+Android 10 及以上可[直接下载 APK](https://github.com/Mr-Y-LYB/dsh-lan-gallery/releases/download/android-60000/DSH-Gallery-60000.apk)。安装 Dshgallery 后打开「图库」，无需安装 DSH Go。首次从试装版转到正式版时，保留旧应用及其离线文件，在新应用中重新配对。后续版本在「设备 → 版本与更新」检查，v0.5.3.1 起可直接点击「立即更新」，按系统提示确认安装，无需启用自动安装或通知。若旧版内置升级受限，下载上述正式 APK 覆盖安装即可，无需卸载或清除数据。
 
-[正式发布页](https://github.com/Mr-Y-LYB/dsh-lan-gallery/releases/tag/android-50500) · [APK 校验文件](https://github.com/Mr-Y-LYB/dsh-lan-gallery/releases/download/android-50500/DSH-Gallery-50500.apk.sha256) · [CDN 备用下载](https://cdn.jsdelivr.net/gh/Mr-Y-LYB/dsh-lan-gallery@android-mirror/DSH-Gallery-50500.apk) · [Android 使用说明](android/README.md)
+[正式发布页](https://github.com/Mr-Y-LYB/dsh-lan-gallery/releases/tag/android-60000) · [APK 校验文件](https://github.com/Mr-Y-LYB/dsh-lan-gallery/releases/download/android-60000/DSH-Gallery-60000.apk.sha256) · [CDN 备用下载](https://cdn.jsdelivr.net/gh/Mr-Y-LYB/dsh-lan-gallery@android-mirror/DSH-Gallery-60000.apk) · [Android 使用说明](android/README.md)
 
-**电脑端与 DSH Go 插件 · v0.5.4**<br>
-电脑需要运行 DeepSeek Harness 和「电脑图库」插件。已安装的兼容插件仍能看图。需要工作流发现、长提示词、进度和基础分辨率控制时，请把电脑上的插件一并更新到 v0.5.4。使用目录链接或手工预览版时，请先看[迁移和回滚](docs/plugin.md#备份迁移与回滚)。想在 DSH Go 里使用生图面板、图库和会话工具，也可以在它的网页界面打开「插件 → 发现」，添加以下自定义索引。插件与独立应用分别更新，版本号无需相同。
+**电脑端与 DSH Go 插件 · v0.6.0**<br>
+电脑需要运行 DeepSeek Harness 和「电脑图库」插件。已安装的兼容插件仍能看图。要使用手机的「电脑 DSH」会话联动，请将电脑插件更新到 v0.6.0，并使用兼容的 DSH Agent 接口。原工作流发现、长提示词、进度和基础分辨率控制继续保留。使用目录链接或手工预览版时，请先看[迁移和回滚](docs/plugin.md#备份迁移与回滚)。想在 DSH Go 里使用生图面板、图库和会话工具，也可以在它的网页界面打开「插件 → 发现」，添加以下自定义索引。插件与独立应用分别更新，版本号无需相同。
 
 ~~~text
 https://raw.githubusercontent.com/Mr-Y-LYB/dsh-lan-gallery/main/index.json
 ~~~
 
-[插件安装说明](docs/plugin.md#安装和升级) · [查看索引](https://raw.githubusercontent.com/Mr-Y-LYB/dsh-lan-gallery/main/index.json) · [下载索引锁定的插件源码](https://github.com/Mr-Y-LYB/dsh-lan-gallery/archive/beb7016be5b92928818b84009aa49e811210f6e9.zip)
+[插件安装说明](docs/plugin.md#安装和升级) · [查看索引](https://raw.githubusercontent.com/Mr-Y-LYB/dsh-lan-gallery/main/index.json) · [下载索引锁定的插件源码](https://github.com/Mr-Y-LYB/dsh-lan-gallery/archive/e51415bf2a1b5b88943795732c5c8f6b8950e447.zip)
 
-## 本次更新 · Android v0.5.5 / 插件 v0.5.4
+## 本次更新 · Android / 电脑插件 v0.6.0
+
+- **API 直连**：手机无需电脑即可多轮图文聊天、流式接收回复，历史加密保存。
+- **电脑 DSH**：手机可继续电脑明确授权的真实会话，原有兼容插件与权限审批由 DSH 管理。必须保持电脑在线。
+- **新聊天界面**：双方尖尾消息气泡、发送果冻回弹、弹性引擎切换、自增长输入区、深浅色底部弹层；复制、编辑与用于生图。功能图标采用统一的双色线性设计。
+- **连接诊断**：区分 HTTP 401/403/402/404，密钥已保存不回显，可测试当前填写的配置。
+- 保留原图库、生图、保存位置、离线原图缓存与单次快速优化；手机不内置通用 DSH 插件安装器。
+
+<p align="center"><a href="docs/images/chat-workbench-060.png"><img width="70%" src="docs/images/chat-workbench-060.png" alt="v0.6.0 对话工作台浅色和深色实际界面（合成示例）"></a></p>
+
+[完整对话工作台指南](docs/chat.md) · [v0.6.0 发布说明](android/releases/60000.md) · [功能图标许可](android/assets/Kubai-Icons.LICENSE)
+
+### 上一版 · Android v0.5.5 / 插件 v0.5.4
 
 <p align="center">
   <a href="docs/images/generate-resolution-055.png"><img width="42%" src="docs/images/generate-resolution-055.png" alt="紧凑生图页，折叠分辨率与负面提示词"></a>
@@ -85,7 +97,7 @@ https://raw.githubusercontent.com/Mr-Y-LYB/dsh-lan-gallery/main/index.json
   <a href="docs/images/update-center-054.png"><img width="42%" src="docs/images/update-center-054.png" alt="精简版本与更新弹层"></a>
 </p>
 
-手机端 v0.5.4 新增「提示词」导航，无需配对电脑即可使用。选择文字扩写、参考图或图文结合，选择 Krea2 写实或通用优化，确认后将可编辑的成稿带回生图页。点击右上角配置支持 OpenAI Chat Completions 的 HTTPS API 地址、模型、API Key 及 Markdown 生图总纲；参考图需要支持视觉输入的模型。密钥加密存储在手机，仅主动调用时访问指定服务，可能产生服务商费用。截图为合成演示，不包含真实 API 凭据、用户提示词或私人图片。
+「提示词」导航内的「快速优化」保留 v0.5.4 的三种输入方式，无需配对电脑即可使用。选择文字扩写、参考图或图文结合，选择 Krea2 写实或通用优化，确认后将可编辑的成稿带回生图页。点击右上角配置支持 OpenAI Chat Completions 的 HTTPS API 地址、模型、API Key 及 Markdown 生图总纲；参考图需要支持视觉输入的模型。密钥加密存储在手机，仅主动调用时访问指定服务，可能产生服务商费用。截图为合成演示，不包含真实 API 凭据、用户提示词或私人图片。
 
 [三种模式切换动效](docs/images/prompt-mode-motion-054.gif) · [底部弹性反馈](docs/images/jelly-feedback-054.gif)
 
@@ -104,9 +116,3 @@ https://raw.githubusercontent.com/Mr-Y-LYB/dsh-lan-gallery/main/index.json
 - [Android 构建与测试](android/README.md) · [维护者签名与发布](android/ci/README.md)
 - [插件兼容说明](docs/plugin.md) · [v0.5.3 更新说明](docs/release-v0.5.3.md) · [MIT 许可证](LICENSE)
 
-
-## 提示词对话工作台（v0.6.0）
-
-- API 直连：多轮图文、流式回复、加密历史，回复可编辑/复制/用于生图。
-- 电脑 DSH：复用已有配对通道，由电脑明确授权一个真实会话，工具及审批保持 DSH 原规则。
-- 仅 API 直连不依赖电脑。完整操作和兼容限制见 [对话工作台指南](docs/chat.md)。
