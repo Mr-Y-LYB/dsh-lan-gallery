@@ -47,10 +47,15 @@ with sync_playwright() as pw:
  button("发送").click()
  expect(p.get_by_text("已调整为暖色光线，保留构图。",exact=True)).to_be_visible()
  assert p.evaluate("chatCalls.filter(([p])=>p==='/prompt/chat-send').every(([p,d])=>d.session==='local-1')")
+ assert p.locator(".chat-message.user .chat-bubble").count()==2
+ assert p.locator(".chat-message.assistant .chat-bubble").count()==2
+ assert p.locator(".chat-message.user .chat-bubble").first.evaluate("e=>getComputedStyle(e,'::after').right==='-7px'")
+ assert p.locator(".chat-message.assistant .chat-bubble").first.evaluate("e=>getComputedStyle(e,'::after').left==='-7px'")
  p.screenshot(path="build/chat-api-light.png")
  button("历史对话").click();expect(p.get_by_text("山景设计")).to_be_visible()
  button("关闭弹层").click()
  p.emulate_media(color_scheme="dark");p.evaluate("document.documentElement.dataset.theme='dark'")
+ p.wait_for_timeout(500)
  p.screenshot(path="build/chat-api-dark.png")
  button("电脑 DSH").click()
  expect(p.get_by_text("电脑 DSH 未连接")).to_be_visible()
