@@ -9,17 +9,32 @@ import org.json.*;
 final class Updates {
   static final String FEED =
       "https://api.github.com/repos/Mr-Y-LYB/dsh-lan-gallery/releases?per_page=30";
+  static final String MIRROR = "https://cdn.jsdelivr.net/gh/Mr-Y-LYB/dsh-lan-gallery@android-mirror/";
+  static final String MIRROR_FEED = MIRROR + "releases.json";
   static final int LIMIT = 1024 * 1024;
 
   static JSONObject check(Wire.Call call, long current, Wire.Transport transport) throws Exception {
+    try {
+      return readFeed(call,current,transport,FEED).put("source","github");
+    } catch(Exception primary) {
+      call.check();
+      try {
+        JSONObject fallback=readFeed(call,current,transport,MIRROR_FEED);
+        if(!canonical(fallback)) throw new IOException("invalid mirror metadata");
+        return fallback.put("source","mirror");
+      } catch(Exception unavailable) {call.check();throw primary;}
+    }
+  }
+
+  private static JSONObject readFeed(Wire.Call call,long current,Wire.Transport transport,String address) throws Exception {
     call.check();
-    HttpURLConnection connection = transport.connect(FEED);
+    HttpURLConnection connection = transport.connect(address);
     call.running = connection;
     try {
       connection.setInstanceFollowRedirects(false);
       connection.setUseCaches(false);
-      connection.setConnectTimeout(7500);
-      connection.setReadTimeout(9000);
+      connection.setConnectTimeout(5000);
+      connection.setReadTimeout(6500);
       connection.setRequestProperty("User-Agent", "DSH-Gallery-Android");
       connection.setRequestProperty("Accept", "application/vnd.github+json");
       call.check();
@@ -82,26 +97,59 @@ final class Updates {
   }
 
   static final long MAX_APK = 32L * 1024 * 1024;
+  interface Progress { void changed(String source,String phase,long bytes,long total,long speed); }
+  private static boolean canonical(JSONObject item) {
+    long code=item.optLong("code",0),size=item.optLong("size",0);
+    return code>0 && code<=2100000000L && size>0 && size<=MAX_APK
+        && ("DSH-Gallery-"+code+".apk").equals(item.optString("file"))
+        && item.optString("digest").matches("sha256:[a-f0-9]{64}");
+  }
+  // Never mix bytes from two sources. Each attempt starts a fresh local file.
+  static void download(Wire.Call call,JSONObject item,Wire.Transport transport,File target,Progress progress)
+      throws Exception {
+    Exception first=null;
+    for(boolean mirror:canonical(item)? new boolean[]{true,false}:new boolean[]{false}) {
+      call.check();
+      try(OutputStream out=new BufferedOutputStream(new FileOutputStream(target,false))) {
+        transfer(call,item,transport,out,mirror,progress);
+        return;
+      }catch(Exception e) {
+        call.check();
+        if(first==null)first=e;
+        if(!mirror)throw e;
+      }
+    }
+    throw first;
+  }
   static void download(Wire.Call call, JSONObject item, Wire.Transport transport, OutputStream out)
       throws Exception {
+    transfer(call,item,transport,out,false,(a,b,c,d,e)->{});
+  }
+  private static void transfer(Wire.Call call,JSONObject item,Wire.Transport transport,OutputStream out,
+      boolean mirror,Progress progress) throws Exception {
     String file = item.getString("file");
     if (!file.matches("DSH-Gallery-[A-Za-z0-9._-]+\\.apk")) throw new IOException();
-    String address = "https://github.com/Mr-Y-LYB/dsh-lan-gallery/releases/download/android-"
+    String address = mirror?MIRROR+file:"https://github.com/Mr-Y-LYB/dsh-lan-gallery/releases/download/android-"
         + item.getLong("code") + "/" + file;
+    long expected=item.optLong("size",0);
+    if(expected>MAX_APK || mirror && !canonical(item))throw new IOException();
+    String source=mirror?"mirror":"github";
+    progress.changed(source,"connecting",0,expected,0);
     for (int hop = 0; hop < 3; hop++) {
       call.check();
       URI url = URI.create(address);
       String host = url.getHost();
       if (!"https".equals(url.getScheme()) || url.getRawUserInfo() != null || url.getPort()!=-1
-          || !(hop == 0 ? "github.com".equals(host) : "release-assets.githubusercontent.com".equals(host)
+          || !(mirror ? hop==0 && "cdn.jsdelivr.net".equals(host) : hop == 0 ? "github.com".equals(host) : "release-assets.githubusercontent.com".equals(host)
               || "objects.githubusercontent.com".equals(host))) throw new IOException();
       HttpURLConnection c = transport.connect(address);
       call.running = c;
       try {
         c.setInstanceFollowRedirects(false);
         c.setUseCaches(false);
-        c.setConnectTimeout(10000);
-        c.setReadTimeout(15000);
+        c.setConnectTimeout(mirror?5000:10000);
+        c.setReadTimeout(mirror?6500:15000);
+        c.setRequestProperty("Accept-Encoding","identity");
         c.setRequestProperty("User-Agent", "DSH-Gallery-Android");
         int status = c.getResponseCode();
         if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308) {
@@ -109,8 +157,11 @@ final class Updates {
           continue;
         }
         if (status != 200 || c.getContentLengthLong() > MAX_APK) throw new IOException();
-        long expected=item.optLong("size",0);
-        if (expected>MAX_APK) throw new IOException();
+        long announced=c.getContentLengthLong();
+        if(expected>0 && announced>=0 && announced!=expected)throw new IOException("unexpected APK length");
+        long length=expected>0?expected:announced;
+        long start=System.nanoTime(), last=start, lastBytes=0;
+        progress.changed(source,"downloading",0,length,0);
         java.security.MessageDigest sha=java.security.MessageDigest.getInstance("SHA-256");
         long total = 0;
         try (InputStream in = c.getInputStream()) {
@@ -120,11 +171,19 @@ final class Updates {
             if ((total += n) > MAX_APK) throw new IOException();
             sha.update(buf,0,n);
             out.write(buf, 0, n);
+            long now=System.nanoTime();
+            if(mirror && now-start>8000000000L && total<length && total*1e9/(now-start)<16384)
+              throw new SocketTimeoutException("slow mirror");
+            if(now-last>=200000000L) {
+              progress.changed(source,"downloading",total,length,(long)((total-lastBytes)*1e9/(now-last)));
+              last=now;lastBytes=total;
+            }
           }
         }
         if (total == 0 || (c.getContentLengthLong() >= 0 && total != c.getContentLengthLong()))
           throw new IOException();
         if(expected>0 && total!=expected)throw new IOException("incomplete APK");
+        progress.changed(source,"verifying",total,length,0);
         String digest=item.optString("digest","");
         if(!digest.isEmpty() && !digest.equals("sha256:"+Wire.hex(sha.digest())))
           throw new SecurityException("APK digest mismatch");

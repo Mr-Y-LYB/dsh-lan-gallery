@@ -14,7 +14,7 @@ public final class UpdateTest {
   static final class Fake extends HttpURLConnection {
     final byte[] bytes;
     boolean closed;
-    Fake(int status, byte[] data) throws Exception {
+    Fake(int status, byte[] data) throws MalformedURLException {
       super(new URL(Updates.FEED)); responseCode=status; bytes=data;
     }
     String location;
@@ -28,7 +28,8 @@ public final class UpdateTest {
   static JSONObject check(Fake f) throws Exception {
     try {
       return Updates.check(new Wire.Call(),50106,url->{
-        assert url.equals("https://api.github.com/repos/Mr-Y-LYB/dsh-lan-gallery/releases?per_page=30");
+        if(url.equals(Updates.MIRROR_FEED))throw new IOException("mirror unavailable");
+        assert url.equals(Updates.FEED);
         return f;
       });
     } finally {
@@ -86,6 +87,35 @@ public final class UpdateTest {
     assert Updates.select(new JSONArray().put(entry("android-50301").put("name","Dshgallery v0.5.3.1")),50300)
         .getString("version").equals("v0.5.3.1");
     assert java.util.Arrays.equals(copy.toByteArray(),apk.bytes);
+
+    JSONObject valid=entry("android-50500").put("name","Dshgallery v0.5.5");
+    String hash="sha256:"+Wire.hex(java.security.MessageDigest.getInstance("SHA-256").digest(apk.bytes));
+    valid.getJSONArray("assets").getJSONObject(0).put("name","DSH-Gallery-50500.apk").put("size",3).put("digest",hash);
+    byte[] feed=new JSONArray().put(valid).toString().getBytes(StandardCharsets.UTF_8);
+    JSONObject mirrored=Updates.check(new Wire.Call(),50400,url->url.equals(Updates.FEED)?new Fake(429,new byte[0]):new Fake(200,feed));
+    assert mirrored.getString("source").equals("mirror") && mirrored.getLong("code")==50500;
+    File temp=File.createTempFile("mirror-test",".apk");
+    try {
+      java.util.List<String> progress=new java.util.ArrayList<>();
+      Updates.download(new Wire.Call(),mirrored,url->{
+        if(url.equals(Updates.MIRROR+"DSH-Gallery-50500.apk"))return new Fake(200,new byte[]{9,9,9});
+        if(url.startsWith("https://github.com/"))return new Fake(200,apk.bytes);
+        throw new IOException("unexpected URL");
+      },temp,(source,phase,bytes,total,speed)->progress.add(source+":"+phase+":"+bytes));
+      assert java.util.Arrays.equals(java.nio.file.Files.readAllBytes(temp.toPath()),apk.bytes);
+      assert progress.contains("mirror:connecting:0") && progress.contains("github:connecting:0") && progress.contains("github:verifying:3");
+      progress.clear();
+      Updates.download(new Wire.Call(),mirrored,url->{assert url.startsWith(Updates.MIRROR);return new Fake(200,apk.bytes);},temp,
+            (source,phase,bytes,total,speed)->progress.add(source+":"+phase+":"+bytes));
+      assert progress.contains("mirror:verifying:3") && !progress.contains("github:connecting:0");
+      Wire.Call cancelled=new Wire.Call();
+      try {
+        Updates.download(cancelled,mirrored,url->new Fake(200,apk.bytes),temp,
+          (source,phase,bytes,total,speed)->{if(phase.equals("downloading"))cancelled.stop();});
+        throw new AssertionError("cancelled download");
+      }catch(InterruptedIOException expected){}
+    } finally {temp.delete();}
+    System.out.println("PASS mirror metadata fallback, verified CDN, corrupted mirror retry, progress, cancellation");
     System.out.println("PASS update host, protocol, payload, package, version, signers, downgrade rejection");
     System.out.println("PASS update feed, version ordering, APK filter, redirect, rate limit, size and parse failures");
   }

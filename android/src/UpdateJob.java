@@ -123,6 +123,9 @@ public final class UpdateJob extends JobService {
   }
 
   static synchronized void install(Context app,JSONObject info,Wire.Call call,boolean manual) throws Exception {
+    install(app,info,call,manual,(a,b,c,d,e)->{});
+  }
+  static synchronized void install(Context app,JSONObject info,Wire.Call call,boolean manual,Updates.Progress progress) throws Exception {
     PackageManager pm=app.getPackageManager();
     PackageInstaller installer=pm.getPackageInstaller();
     long code=info.getLong("code");
@@ -149,9 +152,7 @@ public final class UpdateJob extends JobService {
     }
     File apk=new File(app.getCacheDir(),"pending-update.apk");
     try {
-      try (OutputStream out=new FileOutputStream(apk)) {
-        Updates.download(call,info,HTTPS,out);
-      }
+      Updates.download(call,info,HTTPS,apk,progress);
       call.check();
       PackageInfo local=pm.getPackageInfo(app.getPackageName(),PackageManager.GET_SIGNING_CERTIFICATES);
       PackageInfo next=pm.getPackageArchiveInfo(apk.getPath(),PackageManager.GET_SIGNING_CERTIFICATES);
@@ -161,6 +162,7 @@ public final class UpdateJob extends JobService {
               next.signingInfo.getApkContentsSigners(),code))
         throw new Wire.RemoteError("安装包签名、版本或应用身份不符，已停止安装");
       if (!permitted(app,manual))throw new Wire.RemoteError("安装授权已失效，请重新授权");
+      progress.changed("","installing",apk.length(),apk.length(),0);
       PackageInstaller.SessionParams params=new PackageInstaller.SessionParams(
           PackageInstaller.SessionParams.MODE_FULL_INSTALL);
       params.setAppPackageName(app.getPackageName());

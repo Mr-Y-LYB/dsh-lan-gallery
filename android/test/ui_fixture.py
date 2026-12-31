@@ -11,6 +11,16 @@ window.Phone={systemDark(){return matchMedia("(prefers-color-scheme:dark)").matc
   const recent={items,ready:ids,saved:ids.slice(0,2)};
   const paired=!!sessionStorage.paired;
   calls.push([path,data]);
+  if(path==="/update/install"&&window.mockTransfer){
+    const emit=(source,phase,bytes,total,speed)=>window.dispatchEvent(new CustomEvent("updateprogress",{detail:{code:data.code,source,phase,bytes,total,speed}}));
+    setTimeout(()=>emit("mirror","connecting",0,200000,0),25);
+    setTimeout(()=>emit("mirror","downloading",70000,200000,51000),250);
+    setTimeout(()=>emit("github","connecting",0,200000,0),1100);
+    setTimeout(()=>emit("github","downloading",170000,200000,80000),1500);
+    setTimeout(()=>emit("github","verifying",200000,200000,0),2200);
+    setTimeout(()=>reply(id,"",{ok:true}),2900);
+    return;
+  }
   setTimeout(()=>{
     let r={},error="";
     if(path.startsWith("/storage")) {

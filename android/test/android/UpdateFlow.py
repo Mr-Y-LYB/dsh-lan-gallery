@@ -51,11 +51,18 @@ def run(*args,cwd=None):
 class HTTPS(http.server.BaseHTTPRequestHandler):
  def log_message(self,*args):pass
  def do_GET(self):
-  global attempts
-  if self.path.startswith("/repos/Mr-Y-LYB/dsh-lan-gallery/releases?"):
+  global attempts, mirror_hits
+  if self.path.startswith("/repos/Mr-Y-LYB/dsh-lan-gallery/releases?") or self.path.endswith("@android-mirror/releases.json"):
+   if self.path.startswith("/repos/") and api_blocked:
+    self.send_error(503);return
    data=json.dumps([dict(name=f"Dshgallery v{NEXT_VERSION}",tag_name=f"android-{NEXT_CODE}",draft=False,
     prerelease=False,body="• 新版提醒测试\n• 更新确认测试",assets=[dict(name=f"DSH-Gallery-{NEXT_CODE}.apk",
     state="uploaded",size=len(blob),digest="sha256:"+hashlib.sha256(blob).hexdigest())])]).encode()
+  elif "@android-mirror/" in self.path:
+   mirror_hits+=1
+   if attempts<2:
+    self.send_error(404);return
+   data=blob
   elif self.path.endswith(f"/DSH-Gallery-{NEXT_CODE}.apk"):
    attempts+=1
    self.send_response(302)
@@ -92,7 +99,7 @@ with tempfile.TemporaryDirectory() as td:
  (a/f"releases/{NEXT_CODE}.md").write_text(f"v{NEXT_VERSION}\n")
  run("bash","build.sh","preview",cwd=a)
  blob=(a/f"build/DSH-Gallery-{NEXT_CODE}-preview.apk").read_bytes()
- attempts=0
+ attempts=0;mirror_hits=0;api_blocked=True
  server=http.server.ThreadingHTTPServer(("127.0.0.1",18443),HTTPS)
  ctx=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER);ctx.load_cert_chain(cert,d/"loop.key")
  server.socket=ctx.wrap_socket(server.socket,server_side=True)
@@ -105,6 +112,8 @@ with tempfile.TemporaryDirectory() as td:
   print("PASS no network, manual retry")
   adb("reverse","tcp:18443","tcp:18443")
   tap("检查更新");find("发现新版本")
+  print("PASS unavailable GitHub metadata, discovery using CDN feed")
+  api_blocked=False
   tap("关闭版本与更新")
   sh("am","force-stop",pkg)
   launch();find("发现新版本");find("v"+re.escape(NEXT_VERSION))
@@ -133,7 +142,8 @@ with tempfile.TemporaryDirectory() as td:
    if f"versionCode={NEXT_CODE} " in sh("dumpsys","package",pkg):break
    time.sleep(1)
   assert f"versionCode={NEXT_CODE} " in sh("dumpsys","package",pkg)
-  print("PASS upgraded package visible via package manager")
+  assert mirror_hits>=3 and attempts==2
+  print("PASS upgraded package visible via package manager; final APK served by CDN fixture")
   # Package metadata changes before the replacing transaction and the
   # installer transition finish. Synchronize on the launcher, not am -W.
   for turn in range(8):

@@ -519,6 +519,7 @@ with sync_playwright() as pw:
     expect(group.locator("[aria-pressed=true]")).to_have_text("B 模板")
     print("PASS workflow cards, keyboard, selection frame and reduced motion")
     p.get_by_label("提示词",exact=True).fill("蓝绿色折纸山脊，橙红色落日，米白色天空")
+    if not p.get_by_label("负面提示词",exact=True).is_visible(): p.get_by_role("button",name="展开或收起负面提示词").click()
     p.get_by_label("负面提示词",exact=True).fill("重影，模糊")
     p.locator(".studio:not(.prompt-page)").evaluate("el=>el.scrollTop=0")
     shot("discover")

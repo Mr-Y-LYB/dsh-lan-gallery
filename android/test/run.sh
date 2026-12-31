@@ -4,7 +4,7 @@ cd "$(dirname "$0")/.."
 export JSON_JAR=${JSON_JAR:-build/android-json.jar}
 mkdir -p build/test
 if [[ ! -f "$JSON_JAR" ]]; then
-  curl -fsSL https://repo.maven.apache.org/maven2/com/vaadin/external/google/android-json/0.0.20131108.vaadin1/android-json-0.0.20131108.vaadin1.jar -o "$JSON_JAR"
+  curl --retry 4 --retry-delay 5 --retry-max-time 120 -fsSL https://repo.maven.apache.org/maven2/com/vaadin/external/google/android-json/0.0.20131108.vaadin1/android-json-0.0.20131108.vaadin1.jar -o "$JSON_JAR"
 fi
 echo "dfb7bae2f404cfe0b72b4d23944698cb716b7665171812a0a4d0f5926c0fac79  $JSON_JAR" | sha256sum -c -
 java -m jdk.compiler/com.sun.tools.javac.Main -encoding UTF-8 -cp "$JSON_JAR" -d build/test src/{Wire,Gallery,Updates,ExportTargets,PromptWire}.java test/{Regression,UpdateTest,ExportTest,PromptWireTest}.java
@@ -13,10 +13,13 @@ java -ea -cp "build/test:$JSON_JAR" cn.dsh.gallery.UpdateTest
 java -ea -cp "build/test:$JSON_JAR" cn.dsh.gallery.PromptWireTest
 node --check assets/app.js
 node test/fixture.mjs
-for suite in mobile stream comfy viewer; do node "../test/$suite.mjs"; done
+for suite in mobile stream comfy viewer resolution; do node "../test/$suite.mjs"; done
+node ../test/long.mjs "$PWD"
 python test/ui.py
 python test/prompt_ui.py
+python test/resolution_ui.py
 python test/update_center.py
+python test/update_progress.py
 python test/jelly.py
 python test/prompt_motion.py
 python test/feedback.py

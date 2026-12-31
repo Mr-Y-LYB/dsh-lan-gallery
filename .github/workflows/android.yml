@@ -155,3 +155,9 @@ jobs:
           CODE: ${{ needs.build.outputs.code }}
           EXPECTED_DIGEST: ${{ needs.sign.outputs.digest }}
         run: bash android/ci/publish.sh
+      - name: Mirror the verified public release to CDN source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CODE: ${{ needs.build.outputs.code }}
+          EXPECTED_DIGEST: ${{ needs.sign.outputs.digest }}
+        run: python3 android/ci/mirror.py

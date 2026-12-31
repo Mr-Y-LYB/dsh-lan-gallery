@@ -11,7 +11,7 @@ import {spawn} from "node:child_process";
 import assert from "node:assert/strict";
 const d=await mkdtemp(join(tmpdir(),"prompts-test-")),android=resolve(process.argv[2]||"../android");
 const graph={1:{class_type:"CLIPTextEncode",inputs:{text:"text"}},2:{class_type:"CLIPTextEncode",inputs:{text:"default"}},
-3:{class_type:"KSampler",inputs:{seed:42,positive:["1",0],negative:["2",0]}},4:{class_type:"SaveImage",inputs:{}}};
+3:{class_type:"KSampler",inputs:{seed:42,positive:["1",0],negative:["2",0],latent_image:["5",0]}},4:{class_type:"SaveImage",inputs:{}},5:{class_type:"EmptyLatentImage",inputs:{width:864,height:1152,batch_size:1}}};
 const config=join(d,"map.json"),template=join(d,"trusted.json");
 await writeFile(config,JSON.stringify({turbo:template}));await writeFile(template,JSON.stringify(graph));
 const key=newKey(),draw=drawing(config,{},null), seen=[], ops=[];
@@ -54,7 +54,7 @@ function run(args){return new Promise((ok,fail)=>{
 })}
 try{
  const jar=join(android,"build/android-json.jar");
- await run(["-m","jdk.compiler/com.sun.tools.javac.Main","-encoding","UTF-8","-cp",jar,"-d",d,join(android,"src/Wire.java"),"test/LongClient.java"]);
+ await run(["-m","jdk.compiler/com.sun.tools.javac.Main","-encoding","UTF-8","-cp",jar,"-d",d,join(android,"src/Wire.java"),join(android,"../test/LongClient.java")]);
  await run(["-ea","-cp",d+delimiter+jar,"cn.dsh.gallery.LongClient",key,String(proxyPort)]);
  assert.equal(wireMax,12288);assert.equal(lost,2);assert.equal(seen.length,6);
  assert.equal(ops.at(-1),"cancel");
@@ -70,14 +70,15 @@ try{
    const positive=g[1].inputs.text;
    assert(positive.startsWith('星空🍊\n Á\t"末'));
    const body={task:(i+1).toString(16).padStart(32,"0"),workflow:"turbo",op:"submit",seed:0,prompt:positive};
-   if(i>=3)body.negative_prompt=g[2].inputs.text;
+   assert.equal(g[5].inputs.width,i<3?864:720);assert.equal(g[5].inputs.height,i<3?1152:1280);assert.equal(g[5].inputs.batch_size,1);
+   if(i>=3){body.negative_prompt=g[2].inputs.text;body.width=720;body.height=1280;}
    const len=Buffer.byteLength(JSON.stringify(body));
    const prefix='星空🍊\n Á\t"末';
    const extra=len-Buffer.byteLength(JSON.stringify({...body,prompt:prefix}));
    assert(positive===prefix+"天🙂\n".repeat(Math.floor(extra/9))+"a".repeat(extra%9));
    if(i>=3)assert.equal(len,[49152,262144,1048576][i-3]);
  }
- console.log("PASS actual Wire ↔ encryptedServer ↔ mock ComfyUI, exact Unicode/negative/seed, lost piece and finish replies, single enqueue, replay and unauthenticated framing");
+ console.log("PASS actual Wire ↔ encryptedServer ↔ mock ComfyUI, exact Unicode/negative/seed/resolution, lost piece and finish replies, single enqueue, replay and unauthenticated framing");
  const send=async(i,expected=200,fn=draw)=>{
    const r=await fn(i);assert.equal(r.status,expected,JSON.parse(r.body).error);return JSON.parse(r.body);
  };

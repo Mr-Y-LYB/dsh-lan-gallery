@@ -559,7 +559,14 @@ public final class MainActivity extends Activity {
         throw new RemoteError("版本信息已变化，请重新检查");
       try {
         clearGrant();
-        UpdateJob.install(getApplicationContext(),offer,call,true);
+        UpdateJob.install(getApplicationContext(),offer,call,true,(source,phase,bytes,total,speed)->{
+          if(!call.active())return;
+          String payload;
+          try {payload=new JSONObject().put("code",offer.optLong("code")).put("source",source)
+              .put("phase",phase).put("bytes",bytes).put("total",total).put("speed",speed).toString();}
+          catch(Exception impossible){return;}
+          js("window.dispatchEvent(new CustomEvent('updateprogress',{detail:"+payload+"}))");
+        });
         return ok;
       } catch(SecurityException bad){throw new RemoteError("更新校验或安装授权失败，请重新检查");}
       catch(java.net.SocketTimeoutException timeout){throw new RemoteError("下载超时，请检查网络后重试");}
@@ -578,7 +585,7 @@ public final class MainActivity extends Activity {
       } catch (RemoteError e) {
         throw e;
       } catch (Exception e) {
-        throw new RemoteError("无法读取 GitHub 发布信息，请检查网络后重试");
+        throw new RemoteError("无法读取更新信息，请检查网络后重试");
       }
     }
     if (path.equals("/storage")) return storageInfo("");
@@ -694,6 +701,12 @@ public final class MainActivity extends Activity {
         if (input.has("seed")
             && (input.getDouble("seed") != input.getInt("seed") || input.getInt("seed") < 0))
           throw new IOException();
+        if(input.has("width")||input.has("height")){
+          int w=input.getInt("width"),h=input.getInt("height");
+          if(input.getDouble("width")!=w||input.getDouble("height")!=h||
+             w<64||h<64||w>4096||h>4096||w%8!=0||h%8!=0||(long)w*h>4194304L)
+            throw new RemoteError("分辨率须为 64–4096 的 8 倍数，总像素不超过 4194304");
+        }
       }
       return g.wire.request(call, "/draw", input).json();
     }

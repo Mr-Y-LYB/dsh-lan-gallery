@@ -189,6 +189,7 @@ function updateItems(notes) {
 }
 function InstallNow({offer,compact,close}) {
   const [stage,status]=useState("");
+  const [transfer,showTransfer]=useState(null);
   const [error,warn]=useState("");
   const task=useRef(null);
   const last=useRef(0);
@@ -200,12 +201,17 @@ function InstallNow({offer,compact,close}) {
       try{
         const state=await request("/update/config");
         if(live && token===last.current && state.message){
-          submitted.current=false;status("");warn(state.message);
+          submitted.current=false;status("");showTransfer(null);warn(state.message);
         }
       }catch(_){}
     }
     const resume=()=>{if(submitted.current)refresh()};
     window.addEventListener("foreground",resume);
+    const progress=e=>{
+      const info=e.detail;
+      if(live && task.current && Number(info?.code)===Number(offer.code))showTransfer(info);
+    };
+    window.addEventListener("updateprogress",progress);
     window.addEventListener("installstatus",refresh);
     if(offer.resumeGrant) {
       delete offer.resumeGrant;
@@ -216,6 +222,7 @@ function InstallNow({offer,compact,close}) {
       if(task.current)task.current.abort();
       window.removeEventListener("foreground",resume);
       window.removeEventListener("installstatus",refresh);
+      window.removeEventListener("updateprogress",progress);
     };
   },[]);
   async function install(){
@@ -225,6 +232,7 @@ function InstallNow({offer,compact,close}) {
     task.current=attempt;
     submitted.current=false;
     warn("");
+    showTransfer(null);
     try{
       status("正在确认安装权限…");
       const config=await request("/update/authorize",{signal:attempt.signal,data:{code:offer.code}});
@@ -232,13 +240,24 @@ function InstallNow({offer,compact,close}) {
       status("正在下载并验证更新…");
       submitted.current=true;
       await request("/update/install",{signal:attempt.signal,data:{code:offer.code}});
-      if(token===last.current)status("请在系统中确认安装");
-    }catch(e){submitted.current=false;if(!attempt.signal.aborted){status("");warn(e.message);}}
+      if(token===last.current){status("请在系统中确认安装");showTransfer(null);}
+    }catch(e){submitted.current=false;showTransfer(null);if(!attempt.signal.aborted){status("");warn(e.message);}}
     finally{task.current=null;}
   }
   const busy=!!stage && stage!=="请在系统中确认安装";
+  const bytes=n=>n>=1048576?(n/1048576).toFixed(1)+" MB":(Math.max(n,0)/1024).toFixed(1)+" KB";
+  const percent=transfer?.total>0?Math.min(100,Math.floor(100*transfer.bytes/transfer.total)):null;
+  const phase=transfer?.phase;
+  const source=transfer?.source==="mirror"?"加速镜像":"GitHub 官方源";
   return h(React.Fragment,null,
-    stage && h("p",{role:"status","aria-live":"polite"},stage),
+    transfer ? h("div",{className:"update-transfer"},
+      h("div",{className:"transfer-line"},h("span",{role:"status","aria-live":"polite"},
+        phase==="verifying"?"正在校验安装包…":phase==="installing"?"准备安装…":phase==="connecting"?"正在连接"+source+"…":"正在下载 · "+source),
+        percent!==null && h("strong",null,percent+"%")),
+      h("progress",{className:"transfer-progress",max:100,value:percent===null?undefined:percent,"aria-label":"安装包下载进度"}),
+      h("div",{className:"transfer-foot"},h("span",null,bytes(transfer.bytes)+(transfer.total>0?" / "+bytes(transfer.total):"")),
+        transfer.speed>0 && phase==="downloading" && h("span",null,bytes(transfer.speed)+"/s")))
+      :stage && h("p",{role:"status","aria-live":"polite"},stage),
     error && h("p",{role:"alert"},error),
     h("div",{className:"acts install-actions"},
       compact && h("button",{onClick:close},"稍后"),
@@ -277,7 +296,7 @@ function UpdateSheet({version, initial, close, closing, compact}) {
     try {
       const data=await request("/updates",{signal:controller.current.signal});
       setResult(data);
-      showToast(data.state==="new"?"发现新版本 "+data.version:data.state==="current"?"已是最新版本":"暂无可用发布","ok","update-check");
+      showToast(data.state==="new"?"发现新版本 "+data.version:data.state==="current"?(data.source==="mirror"?"备用源暂未发现新版本":"已是最新版本"):"暂无可用发布","ok","update-check");
     } catch(e) {
       setFailure(e.message);
       setResult(null);
@@ -297,6 +316,7 @@ function UpdateSheet({version, initial, close, closing, compact}) {
       h("ul",{id:"offerNotes"},...updateItems(result.notes).map((x,i)=>h("li",{key:i},x))),
       h(InstallNow,{key:result.code,offer:result,compact:true,close})));
   const logs=[
+    ["v0.5.5","工作流尺寸与清空","支持电脑授权模板的基础宽高、常用画幅及提示词一键清空。"],
     ["v0.5.4","AI 提示词优化","支持自定义多模态 API、Markdown 总纲、三种输入方式与结果确认。"],
     ["v0.5.3.1","精简更新提醒","支持前台直接更新，授权与安装确认分开处理。"],
     ["v0.5.3","长提示词与分片续传","修复断网重启后部分已缓存原图白屏。电脑插件支持 1 MiB 任务、负面提示词和节点进度。修复生图原图保存，仅看图详情限制截屏和录屏。修复触控跳转残影。"],
@@ -323,7 +343,7 @@ function UpdateSheet({version, initial, close, closing, compact}) {
             symbol(glyphs.refresh),checking?"检查中":"检查更新")),
         h("div",{role:"status","aria-live":"polite",className:"update-status"},
           result && h("strong",null,checking?"正在检查…":newer?"发现新版本"+(result.version?" · "+result.version:""):
-              result.state==="current"?"当前已是最新版本":"暂无可用的 Android 发布"),
+              result.state==="current"?(result.source==="mirror"?"备用源暂未发现新版本":"当前已是最新版本"):"暂无可用的 Android 发布"),
           !result && !failure && h("span",null,"随时检查 GitHub 最新版本"),
           config.message && h("p",null,config.message)),
         failure && h("p",{role:"alert"},failure),
@@ -335,9 +355,10 @@ function UpdateSheet({version, initial, close, closing, compact}) {
       h("div",{className:"version-log"},
         h("div",{className:"version-log-head"},h("h3",null,"本次更新")),
         h("ul",null,
-          h("li",null,"新增独立提示词页，支持文字、图片与图文结合。"),
-          h("li",null,"支持自定义 API 与 Markdown 生图总纲。"),
-          h("li",null,"精简版本与更新页面。"))),
+          h("li",null,"选择工作流后手动设置基础宽高与常用画幅。"),
+          h("li",null,"生图提示词支持一键清空。"),
+          h("li",null,"应用更新显示真实下载进度，支持镜像与官方源回退。"),
+          h("li",null,"兼容旧版电脑插件，默认尺寸和原工作流保持不变。"))),
       h("div",{className:"more-updates"},
         h("button",{className:"disclosure-row","aria-expanded":showOptions,"aria-controls":"updateOptions",onClick:()=>setShowOptions(!showOptions)},
           symbol("M4 7h16M4 17h16M8 3v8m8 2v8"),h("span",{className:"more-title"},"更新设置",h("small",null,(config.auto?"自动安装开启":"自动安装关闭")+" · "+(config.notify?"通知已允许":"通知未开启"))),symbol(glyphs.arrow)),
@@ -356,7 +377,7 @@ function UpdateSheet({version, initial, close, closing, compact}) {
             h("span",null,background),
             config.restricted ? button("查看后台限制","应用设置",()=>preferences("/update/background"),"fix")
               : config.scheduled===false && h("button",{"aria-label":"重试后台调度",className:"fix"+(authorizing?" lg-working":""),"aria-disabled":authorizing,onClick:()=>{if(!authorizing)preferences()}},symbol(glyphs.refresh),authorizing?"检查中":"重试")),
-          detail("help","检查与安装说明","打开或返回应用时检查 GitHub。后台任务约每 6 小时一次，执行时间由系统和网络决定。通知需单独授权。自动安装仅接受同包名、同签名的更高版本，可能需要系统确认。手动安装时请核对来源并保留旧应用。")),
+          detail("help","检查与安装说明","打开或返回应用时检查 GitHub，无法连接时检查备用镜像。下载自动回退，校验原签名后才会安装。后台任务约每 6 小时一次，执行时间由系统和网络决定。通知需单独授权。自动安装仅接受同包名、同签名的更高版本，可能需要系统确认。手动安装时请核对来源并保留旧应用。")),
         h("button",{className:"disclosure-row","aria-expanded":showHistory,"aria-controls":"updateHistory",onClick:()=>setShowHistory(!showHistory)},
           symbol("M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5m4-1v5l3 2"),h("span",{className:"more-title"},"历史更新",h("small",null,"查看此前版本的更新内容")),symbol(glyphs.arrow)),
         h("div",{id:"updateHistory",hidden:!showHistory},
@@ -640,8 +661,7 @@ function PromptAssistant({ visible, busy, apply }) {
   return h("div",{className:"page studio prompt-page"},
     h("header",{className:"prompt-page-head"},
       h("div",null,h("h1",null,"提示词"),h("p",null,"把灵感整理成可直接生图的提示词")),
-      h("button",{className:"tonal prompt-settings-button","aria-label":"API 设置",disabled:working,onClick:openSettings},symbol("M4 7h16M4 17h16M8 4v6m8 4v6"))),
-    !cfg&&!working&&h("button",{className:"tonal",onClick:()=>action("/prompt/config",{},setConfig)},"重新读取配置"),
+      !settings&&h("button",{className:"tonal prompt-settings-button","aria-label":"API 设置",disabled:working,onClick:openSettings},symbol("M4 7h16M4 17h16M8 4v6m8 4v6"))),
     !cfg&&!working&&note.includes("无法解密")&&h("div",{className:"prompt-actions"},
       h("button",{className:"tonal",onClick:()=>setConfirmReset(!confirmReset)},confirmReset?"取消":"清除不可读配置"),
       confirmReset&&h("button",{className:"tonal",onClick:()=>action("/prompt/reset",{},r=>{setConfig(r);setConfirmReset(false);setSettings(true)})},"确认清除")),
@@ -661,8 +681,7 @@ function PromptAssistant({ visible, busy, apply }) {
           confirmReset&&h("button",{className:"tonal",disabled:working,onClick:()=>action("/prompt/reset",{},r=>{setConfig(r);setKey("");setImage(null);setConfirmReset(false);setNote("配置已清除")})},"确认清除")))
     :h(React.Fragment,null,
       h("section",{className:"prompt-model-card"},h("span",{className:"prompt-model-icon"},symbol(icons.draw)),
-        h("div",null,h("strong",null,cfg?.configured?cfg.model:"尚未配置模型"),h("small",null,cfg?.configured?"API 已配置 · "+configuredHost():"配置 API 后即可优化，无需连接电脑")),
-        !cfg?.configured&&h("button",{className:"tonal",disabled:working,onClick:openSettings},"配置")),
+        h("div",null,h("strong",null,cfg?.configured?cfg.model:"尚未配置模型"),h("small",null,cfg?.configured?"API 已配置 · "+configuredHost():"点击右上角设置 API，无需连接电脑"))),
       h("h2",{className:"group-heading"},"优化方式"),
       h(PromptModes,{mode,busy:working,select:id=>{setMode(id);setNote("")}}),
       h("section",{className:"prompt-card"},
@@ -698,11 +717,48 @@ function PromptAssistant({ visible, busy, apply }) {
 
 const MemoPromptAssistant=React.memo(PromptAssistant);
 
+// The desktop plugin advertises only a validated, unique base latent dimension.
+function validResolution(spec){
+  return spec&&spec.min===64&&spec.max===4096&&spec.step===8&&spec.maxPixels===4194304&&
+    [spec.width,spec.height].every(v=>Number.isSafeInteger(v)&&v>=spec.min&&v<=spec.max&&v%spec.step===0)&&spec.width*spec.height<=spec.maxPixels;
+}
+function validSize(spec,fields){
+  return !!spec&&[fields.width,fields.height].every(v=>/^\d+$/.test(v)&&Number(v)>=spec.min&&Number(v)<=spec.max&&Number(v)%spec.step===0)&&Number(fields.width)*Number(fields.height)<=spec.maxPixels;
+}
+function ResolutionCard({spec,value,change,reset,busy,invalid}){
+  const [expanded,setExpanded]=useState(false);
+  const presets=[["1:1",1024,1024],["3:4",864,1152],["9:16",720,1280],["16:9",1280,720]];
+  const modified=value.width!==String(spec.width)||value.height!==String(spec.height);
+  return h("section",{className:"resolution-card"+(expanded?" expanded":"")},
+    h("button",{className:"resolution-summary","aria-label":"基础分辨率","aria-expanded":expanded,"aria-controls":"resolutionEditor",disabled:busy,onClick:()=>setExpanded(!expanded)},
+      symbol("M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5M7 17l10-10"),
+      h("span",{className:"resolution-label"},"分辨率"),
+      h("span",{className:"resolution-value"+(invalid?" danger":"")},invalid?"尺寸无效":value.width+" × "+value.height,
+        !invalid&&h("small",null,modified?"自定义":"模板默认")),
+      symbol(glyphs.arrow)),
+    h("div",{className:"resolution-editor",id:"resolutionEditor",hidden:!expanded},
+      h("div",{className:"resolution-fields"},
+        ...["width","height"].map((key,i)=>h(React.Fragment,{key},
+          i===1&&h("span",{className:"resolution-times","aria-hidden":true},"×"),
+          h("label",null,i===0?"宽（px）":"高（px）",
+            h("input",{"aria-label":i===0?"宽度":"高度",inputMode:"numeric",value:value[key],disabled:busy,
+              "aria-invalid":invalid,onChange:e=>change({...value,[key]:e.target.value})}))))),
+      h("div",{className:"ratio-picks",role:"group","aria-label":"常用画幅"},
+        ...presets.map(([ratio,w,hgt])=>h("button",{key:ratio,disabled:busy,"aria-pressed":Number(value.width)===w&&Number(value.height)===hgt,
+          onClick:()=>change({width:String(w),height:String(hgt)})},ratio))),
+      invalid?h("p",{role:"alert",className:"danger"},"宽、高须为 64–4096 的 8 倍数，总像素最多 4,194,304。"):
+        h("p",{className:"help"},"基础尺寸 · 最终像素按工作流计算。"),
+      h("div",{className:"resolution-actions"},
+        h("button",{className:"tonal",disabled:busy||!modified,onClick:reset,"aria-label":"恢复模板尺寸"},"恢复默认"),
+        h("button",{className:"filled",disabled:busy||invalid,onClick:()=>setExpanded(false)},"完成"))));
+}
+
 function Studio({ visible, paired, photos, setDrawing, draft }) {
   const [workflow, select] = useState("turbo"),
     [prompt, write] = useState(""),
     [negative, writeNegative] = useState(""),
     [seed, setSeed] = useState("");
+  const [negativeOpen,setNegativeOpen]=useState(false);
   const [busy, working] = useState(false),
     [note, say] = useState(""),
     [result, show] = useState(null);
@@ -727,6 +783,7 @@ function Studio({ visible, paired, photos, setDrawing, draft }) {
   }, [draft]);
   useEffect(() => () => current.current && current.current.abort(), []);
   const [catalog, setCatalog]=useState({state:"idle",items:{}});
+  const [sizeEdits,editSizes]=useState({});
   const scan=useRef(null);
   const workflows=catalog.items;
   const ready=Object.hasOwnProperty.call(workflows,workflow) && !["loading","error"].includes(catalog.state);
@@ -743,12 +800,14 @@ function Studio({ visible, paired, photos, setDrawing, draft }) {
       const items=legacy?legacyWorkflows:Object.fromEntries(data.workflows.filter(x=>x && /^wf_[a-f0-9]{32}$/.test(x.id) &&
         typeof x.label==="string" && x.label.trim()).map(x=>[x.id,x.label]));
       const ids=Object.keys(items);
+      const sizes=data.resolutionControl===1&&!legacy?Object.fromEntries(data.workflows.filter(x=>x&&Object.hasOwn(items,x.id)&&validResolution(x.resolution)).map(x=>[x.id,x.resolution])):{};
       select(old=>ids.includes(old)?old:ids[0]||"");
+      editSizes(old=>Object.fromEntries(Object.entries(old).filter(([id,fields])=>sizes[id]&&validSize(sizes[id],fields))));
       const skipped=(data.unavailable||0)+(data.omitted||0);
       const notice=legacy?"电脑已连接 · 旧版插件，请手动选择已配置的模板":
         (ids.length?"已连接 · "+ids.length+" 个已授权工作流":"已连接 · 暂无可用工作流，请检查电脑端 comfy-go.json")+
         (skipped?" · "+skipped+" 项未加载":"");
-      setCatalog({items,live:data.progress===1,state:legacy?"legacy":"ready",notice,extended:data.upload && data.upload.version===1 && data.upload.part===8192 && data.upload.max>=1048576});
+      setCatalog({items,sizes,resolutionControl:data.resolutionControl===1,live:data.progress===1,state:legacy?"legacy":"ready",notice,extended:data.upload && data.upload.version===1 && data.upload.part===8192 && data.upload.max>=1048576});
     }catch(e){
       if(scan.current===c && !c.signal.aborted)setCatalog({items:{},state:"error",notice:e.message+" · 可重试或手动选择旧版模板"});
     }finally{if(scan.current===c)scan.current=null}
@@ -758,7 +817,14 @@ function Studio({ visible, paired, photos, setDrawing, draft }) {
     return ()=>{if(scan.current)scan.current.abort();scan.current=null};
   },[visible,paired]);
   const retryTask=useRef(null);
-  const submission={op:"submit",workflow,prompt,...(negative!==""?{negative_prompt:negative}:{}),...(seed!==""?{seed:Number(seed)}:{})};
+  const spec=catalog.sizes?.[workflow];
+  const fields=spec?(sizeEdits[workflow]||{width:String(spec.width),height:String(spec.height)}):null;
+  const sizeInvalid=!!spec&&!validSize(spec,fields);
+  const changedSize=spec&&!sizeInvalid&&(fields.width!==String(spec.width)||fields.height!==String(spec.height));
+  const setSize=value=>editSizes(old=>({...old,[workflow]:value}));
+  const resetSize=()=>editSizes(old=>{const next={...old};delete next[workflow];return next});
+  const submission={op:"submit",workflow,prompt,...(negative!==""?{negative_prompt:negative}:{}),...(seed!==""?{seed:Number(seed)}:{}),
+    ...(changedSize?{width:Number(fields.width),height:Number(fields.height)}:{})};
   const encoded=JSON.stringify(submission);
   const totalBytes=new TextEncoder().encode(encoded).length+42;
   const tooLarge=totalBytes>1048576;
@@ -766,7 +832,7 @@ function Studio({ visible, paired, photos, setDrawing, draft }) {
   const retrying=retryTask.current && retryTask.current.encoded===encoded;
   const invalid = seed !== "" && (!/^\d+$/.test(seed) || Number(seed) > 2147483647);
   async function generate() {
-    if (busy || invalid || !prompt.trim() || tooLarge || needsExtension || !ready || current.current) return;
+    if (busy || invalid || sizeInvalid || !prompt.trim() || tooLarge || needsExtension || !ready || current.current) return;
     const task = retrying ? retryTask.current.task : Array.from(crypto.getRandomValues(new Uint8Array(16)), (x) =>
       x.toString(16).padStart(2, "0"),
     ).join("");
@@ -893,25 +959,32 @@ function Studio({ visible, paired, photos, setDrawing, draft }) {
             h("div",{className:"catalog-state",role:"status"},catalog.notice,
               catalog.state==="error" && act("手动选择",()=>{select("turbo");setCatalog({items:legacyWorkflows,state:"legacy",notice:"手动模式 · 仅能提交已配置的模板"})})),
             Object.keys(workflows).length>0 && h(WorkflowCards,{workflows,workflow,select,busy:busy||catalog.state==="loading"}),
+            ready&&spec&&h(ResolutionCard,{key:workflow,spec,value:fields,change:setSize,reset:resetSize,busy,invalid:sizeInvalid}),
+            ready&&!spec&&h("p",{className:"help resolution-unavailable"},catalog.resolutionControl?"此模板未开放基础尺寸编辑，将按模板默认分辨率生成。":"更新电脑插件后刷新工作流，即可编辑支持的基础尺寸。"),
+            h("div",{className:"studio-prompt-head"},
+              h("label",{htmlFor:"studioPrompt"},"提示词"),
+              h("button",{className:"tonal clear-prompt","aria-label":"清空提示词",disabled:busy||!prompt,onClick:()=>{write("");showToast("已清空提示词")}},
+                symbol(glyphs.trash),"清空")),
             h(
-              "label",
-              null,
-              "提示词",
+              "div",
+              {className:"studio-prompt-field"},
               tooLarge && h("span",{role:"alert",className:"danger"},"任务超过 1 MiB，内容已保留"),
               !tooLarge && needsExtension && h("span",{role:"alert",className:"danger"},"请更新电脑工作流扩展后刷新。原文已保留"),
               h("textarea", {
-                "aria-label":"提示词", rows: 5,
+                id:"studioPrompt","aria-label":"提示词", rows: 5,
                 disabled: busy,
                 value: prompt,
                 onChange: (e) => write(e.target.value),
                 placeholder: "描述主体、光线和构图…",
               }),
             ),
-            (catalog.extended || negative!=="") && h("label",null,"负面提示词（选填）",
-              h("textarea",{"aria-label":"负面提示词",rows:3,disabled:busy,
-                value:negative,onChange:e=>writeNegative(e.target.value),placeholder:"留空保留工作流默认设置"}),
-
-            ),
+            (catalog.extended || negative!=="") && h("div",{className:"negative-card"},
+              h("button",{className:"resolution-summary negative-summary","aria-label":"展开或收起负面提示词","aria-expanded":negativeOpen,
+                "aria-controls":"studioNegative",onClick:()=>setNegativeOpen(!negativeOpen)},
+                h("span",{className:"resolution-label"},"负面提示词"),h("span",{className:"negative-state"},negative?"已填写":"选填"),symbol(glyphs.arrow)),
+              h("div",{className:"negative-editor",id:"studioNegative",hidden:!negativeOpen},
+                h("textarea",{"aria-label":"负面提示词",rows:3,disabled:busy,
+                value:negative,onChange:e=>writeNegative(e.target.value),placeholder:"留空保留工作流默认设置"}))),
             h(
               "label",
               null,
@@ -925,7 +998,7 @@ function Studio({ visible, paired, photos, setDrawing, draft }) {
               }),
             ),
             invalid && h("p", { role:"alert", className: "danger" }, "请输入 0 至 2147483647 的整数"),
-            !busy && act(retrying?"重试同一任务":"开始生成", generate, "filled wide", saving || invalid || !prompt.trim() || tooLarge || needsExtension || !ready),
+            !busy && act(retrying?"重试同一任务":"开始生成", generate, "filled wide", saving || invalid || sizeInvalid || !prompt.trim() || tooLarge || needsExtension || !ready),
             h("p", { className: "help" }, catalog.extended?"支持加密分片 · 每个任务最多 1 MiB，包含正负提示词和任务信息。":"旧电脑仅支持 12 KiB 加密请求，部分版本限 1600 字。长提示词请更新电脑扩展。"),
           ),
           h(
