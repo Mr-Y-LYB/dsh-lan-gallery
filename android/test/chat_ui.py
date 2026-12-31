@@ -20,7 +20,7 @@ Phone.send=(id,path,value)=>{
  if(path==="/prompt/chat-send"){
   let row=sessions.find(s=>s.id===d.session),response=row.messages.length?"已调整为暖色光线，保留构图。":"晨光下的山峦，云雾层叠，写实摄影。";
   setTimeout(()=>chatDelta(id,response.slice(0,6)),30);
-  setTimeout(()=>{chatDelta(id,response.slice(6));row.messages.push({role:"user",text:d.text,hasImage:!!d.token},{role:"assistant",text:response});row.title="山景设计";reply(id,"",row)},470);return;
+  window.completeChat=()=>{window.completeChat=null;chatDelta(id,response.slice(6));row.messages.push({role:"user",text:d.text,hasImage:!!d.token},{role:"assistant",text:response});row.title="山景设计";reply(id,"",row)};return;
  }
  if(path==="/chat"){
   if(!window.allowHost)return reply(id,"",{available:false});
@@ -32,7 +32,7 @@ Phone.send=(id,path,value)=>{
 """
 with sync_playwright() as pw:
  b=pw.chromium.launch(headless=True,executable_path=os.environ.get("CHROMIUM"))
- p=b.new_page(viewport={"width":390,"height":844},is_mobile=True,has_touch=True,locale="zh-CN")
+ p=b.new_page(viewport={"width":390,"height":844},is_mobile=True,has_touch=True,locale="zh-CN",reduced_motion="no-preference")
  errors=[];p.on("pageerror",lambda e:errors.append(str(e)))
  p.route("**/*",serve);p.add_init_script(mock+extra);p.goto("https://gallery.invalid/index.html")
  def button(n):return p.get_by_role("button",name=n,exact=True)
@@ -44,12 +44,14 @@ with sync_playwright() as pw:
  button("发送").click()
  expect(p.locator(".chat-message.outgoing .chat-bubble")).to_be_visible()
  assert p.locator(".chat-message.outgoing .chat-bubble").evaluate("e=>getComputedStyle(e).animationName")=="chat-send-pop"
+ p.evaluate("completeChat()")
  expect(p.get_by_text("晨光下的山峦，云雾层叠，写实摄影。",exact=True)).to_be_visible()
  p.emulate_media(reduced_motion="reduce")
  p.get_by_label("对话消息").fill("再把光线改成暖色")
  button("发送").click()
  expect(p.locator(".chat-message.outgoing .chat-bubble")).to_be_visible()
  assert p.locator(".chat-message.outgoing .chat-bubble").evaluate("e=>getComputedStyle(e).animationName")=="none"
+ p.evaluate("completeChat()")
  p.emulate_media(reduced_motion="no-preference")
  expect(p.get_by_text("已调整为暖色光线，保留构图。",exact=True)).to_be_visible()
  assert p.evaluate("chatCalls.filter(([p])=>p==='/prompt/chat-send').every(([p,d])=>d.session==='local-1')")
