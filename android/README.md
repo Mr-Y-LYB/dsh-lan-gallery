@@ -1,4 +1,4 @@
-# Dshgallery · Android v0.6.0
+# Dshgallery · Android v0.6.1
 
 基于 [dsh-lan-gallery 0.5.1](https://github.com/Mr-Y-LYB/dsh-lan-gallery/tree/299ce1f04429d62138b1a3ec3e90998f8ec382e8) 开发。该提交与旧版索引固定的 `f3d3050` 仅有索引差异。Android 源码位于 `android/`，正式包名固定为 `cn.dsh.gallery.mobile`。手机无需 DSH Go，可和原插件共存。电脑继续使用原有 Windows / DeepSeek Harness 图库服务、工作流和目录配置。
 
@@ -6,17 +6,17 @@
 
 ## 对话工作台
 
-新增 API 直连多轮对话、流式输出、本机加密历史及电脑 DSH 明确授权会话联动。详见 [对话工作台使用指南](../docs/chat.md)。
+API 直连多轮对话、流式输出、本机加密历史及电脑 DSH 明确授权会话联动。电脑 DSH 模式仅发送原消息并显示电脑回复，保持电脑原工具和权限；可选本机任务呈现真实进度与批量结果。详见 [对话工作台使用指南](../docs/chat.md)。
 
 ## 长提示词
 
-更新手机与[电脑完整插件](../docs/plugin.md)后，在「生图」刷新已授权工作流。进入或返回时会重新检测。小请求可直接发送，长请求逐包确认，负面提示词可选，留空保留模板。网络中断时保留输入并点「重试同一任务」。上传暂存最多五分钟，电脑内存中的任务记录有效一小时。电脑进程重启后请先检查 ComfyUI 队列。已开始的电脑任务不会因手机停止等待而取消。
+更新手机与[电脑完整插件](../docs/plugin.md)后，在「生图」刷新已授权工作流。进入或返回时会重新检测。小请求可直接发送，长请求逐包确认，负面提示词可选，留空保留模板。网络中断时保留输入并点「重试同一任务」。上传暂存有时限；已受理任务保留任务编号，断线时查询同一任务而不是重新提交。电脑进程重启后仍需检查 ComfyUI 队列与该任务状态。已开始的电脑任务不会因手机停止等待而取消。
 
 ## Android 版本
 
-手机桌面、安装器、应用内和更新通知的显示名统一为 **Dshgallery**。版本 v0.6.0，内部版本号 60000。未配对时仅「图库」中部按钮可打开配对框。「生图」显示说明，「设备」保留状态和设置；独立「提示词」页无需配对即可使用。配对后可管理连接、同步、重连和解除配对。版本与更新面板显示检查结果、授权和任务调度状态，更新历史逐条展开。
+手机桌面、安装器、应用内和更新通知的显示名统一为 **Dshgallery**。版本 v0.6.1，内部版本号 60101（用于原签名覆盖更新，界面仍显示 v0.6.1）。未配对时仅「图库」中部按钮可打开配对框。「生图」显示说明，「设备」保留状态和设置；独立「提示词」页无需配对即可使用。配对后可管理连接、同步、重连和解除配对。版本与更新面板显示检查结果、授权和任务调度状态，更新历史逐条展开。
 
-保留原应用。50108 的调试私钥不在可用云端工作目录中。默认本地预览包 cn.dsh.gallery.preview 可单独安装，不会直接使用旧版的私有配对和离线原图。请在新应用中重新配对。不要为试装清除旧版数据或卸载旧版。电脑端可以继续沿用 0.5.0 或 0.5.1。
+已有正式版和原签名 v0.6.1 测试版可直接覆盖安装正式 APK，保留原配对、配置及离线缓存。早期独立试装包与正式包的数据隔离，不必为升级卸载或清除旧应用。建议同时更新电脑端插件。
 
 ## 应用内更新
 
@@ -33,7 +33,7 @@
 
 ~~~sh
 umask 077
-export DSHGALLERY_KEYSTORE="$HOME/dshgallery-owner.p12"
+export DSHGALLERY_KEYSTORE="<选择工程外安全位置的密钥文件>"
 keytool -genkeypair -storetype PKCS12 -keystore "$DSHGALLERY_KEYSTORE" -alias dshgallery -keyalg RSA -keysize 3072 -validity 12000
 keytool -list -v -keystore "$DSHGALLERY_KEYSTORE" -alias dshgallery
 export DSHGALLERY_CERT_SHA256="替换为你核实并保管的64位小写指纹"
@@ -98,7 +98,7 @@ Linux 或 WSL，JDK 17 / 21、Android SDK Platform 35、Build Tools 35.0.0、bas
 cd android
 ./build.sh
 # 可选，在自己的测试设备上安装
-adb install -r build/DSH-Gallery-60000-preview.apk
+adb install -r build/DSH-Gallery-60101-preview.apk
 ```
 
 构建通过 aapt2、javac、D8、zipalign 和 apksigner 完成，密钥初次在 `build/debug.jks` 本地生成。此包用调试证书签名，未开启 WebView 远程调试。源码包不包含签名私钥。自行重编译签名会不同，无法直接覆盖本次试装包。卸载会清除配对和离线缓存，请先导出所需图片。正式分发前需建立独立发布签名。
@@ -158,7 +158,7 @@ adb shell am start -W -n cn.dsh.gallery.preview/cn.dsh.gallery.MainActivity
 
 仅从固定 GitHub 仓库的 release 地址下载，跳转限 GitHub 的指定 HTTPS 资源域名。最大 32 MiB，写入临时私有缓存。Android 解析安装包后必须满足本应用包名、与当前相同的签名证书、版本号严格递增且与发布标签一致。安装交由系统 PackageInstaller 复核。旧试装版数据不会自动迁入正式包，源码不含私钥。
 
-发布约定为最近 30 条 GitHub Releases 中非草稿、非预发布、标签为 android-加十进制 versionCode、包含已上传且非空的 DSH-Gallery-*.apk 附件。取匹配的最高版本号与本地 Android 包比较，忽略插件版本。从服务端说明的前 450 个字符中筛选最多四条简短更新内容。缺少符合条件的发布时会提示暂无 Android 发布。列表提醒只比较版本，手动或自动安装前再核实签名。点「查看发布页」经系统打开固定仓库 releases 页面。维护候选尚未发布。test/UpdateTest.java 和 test/ui.py 使用本地模拟回归，build/changes.png 的新版消息为演示数据。
+发布约定为最近 30 条 GitHub Releases 中非草稿、非预发布、标签为 android-加十进制 versionCode、包含已上传且非空的 DSH-Gallery-*.apk 附件。取匹配的最高版本号与本地 Android 包比较，忽略插件版本。从服务端说明的前 450 个字符中筛选最多四条简短更新内容。缺少符合条件的发布时会提示暂无 Android 发布。列表提醒只比较版本，手动或自动安装前再核实签名。点「查看发布页」经系统打开固定仓库 releases 页面。test/UpdateTest.java 和 test/ui.py 使用本地模拟回归，build/changes.png 的新版消息为演示数据。
 
 ### AI 提示词优化（v0.5.4）
 
