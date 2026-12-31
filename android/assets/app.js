@@ -653,15 +653,78 @@ function ChatBubble({text,hasImage}){
     hasImage&&h("span",{className:"chat-attachment"},productIcon("image"),"参考图"),
     h("div",{className:"chat-message-text"},text));
 }
+// Only the three public tool events from the desktop bridge are displayable.
+// A snapshot can begin mid-turn. Never infer call/result pairs or expose payloads.
+function chatRows(messages,running){
+  const rows=[];
+  let tools=null,turn="partial";
+  for(const [index,m] of messages.entries()){
+    if(m.role==="user"||m.role==="assistant"){
+      if(m.role==="user"){turn=m.id??index;tools=null}
+      rows.push({message:m,index});
+      continue;
+    }
+    if(m.role!=="tool"||typeof m.text!=="string")continue;
+    const failed=m.text==="工具执行失败",done=m.text==="工具执行完成";
+    if(!failed&&!done&&!/^正在调用工具：[\p{L}\p{N}_.:/-]{1,100}$/u.test(m.text))continue;
+    if(!tools){
+      tools={turn,events:[],errors:0,pending:0};
+      rows.push({tools});
+    }
+    tools.events.push(m);
+    if(failed)tools.errors++;
+    if(done||failed)tools.pending=Math.max(0,tools.pending-1);
+    else tools.pending++;
+  }
+  if(tools&&running&&tools.pending)tools.running=true;
+  return rows;
+}
+function ChatTools({tools}){
+  const [open,setOpen]=useState(false),id=React.useId(),group=useRef(null);
+  React.useLayoutEffect(()=>{
+    if(!open)return;
+    const node=group.current,pane=node.parentElement;
+    const box=node.getBoundingClientRect(),bounds=pane.getBoundingClientRect();
+    // Reveal the list without scrolling the toggle out of a short viewport.
+    pane.scrollTop+=Math.max(0,Math.min(box.top-bounds.top,box.bottom-bounds.bottom));
+  },[open]);
+  const {events,errors,running}=tools;
+  const summary=[running?"正在调用工具":"工具记录",events.length+" 条",errors?errors+" 条失败":""].filter(Boolean).join(" · ");
+  return h("div",{className:"chat-tools",ref:group,"data-running":!!running,"data-error":!!errors},
+    h("button",{type:"button","aria-expanded":open,"aria-controls":id,onClick:()=>setOpen(!open)},
+      productIcon("workflow"),h("span",{"aria-live":"polite","aria-atomic":true},summary),symbol(glyphs.arrow)),
+    h("ol",{id,hidden:!open,"aria-label":"工具执行记录",tabIndex:0},
+      open&&events.map(m=>h("li",{key:m.id,className:m.text==="工具执行失败"?"danger":undefined},m.text))));
+}
+// A second deliberate tap can repair a stalled IME. No focus(), timers or
+// synthetic clicks. Leave the first tap, selection and composition to WebView.
+function useChatIme(){
+  const readyAt=useRef(Infinity),composing=useRef(false);
+  function settle(){readyAt.current=performance.now()+550}
+  return {
+    onFocus:settle,
+    onBlur:()=>{readyAt.current=Infinity;composing.current=false},
+    onCompositionStart:()=>{composing.current=true},
+    onCompositionEnd:()=>{composing.current=false;settle()},
+    onInput:settle,
+    onClick:e=>{
+      const field=e.currentTarget;
+      if(!e.isTrusted||e.detail!==1||composing.current||performance.now()<readyAt.current||
+         field!==document.activeElement||field.disabled||field.selectionStart!==field.selectionEnd||
+         document.hidden||!document.hasFocus())return;
+      settle();
+      window.Phone?.retryChatIme?.();
+    }
+  };
+}
 const ChatMessageRow=React.memo(function ChatMessageRow({message:m,busy,apply,setEdit,setNote,entryDelay}){
   return h("article",{className:"chat-message "+m.role+(entryDelay!=null?" outgoing":""),style:entryDelay!=null?{"--entry-delay":entryDelay+"ms"}:undefined},
-    m.role==="tool"?h("small",null,m.text):h(React.Fragment,null,
-      m.role==="assistant"&&h("small",{className:"chat-role"},h("i",null,productIcon("bot-message-square")),"助手"),
-      h(ChatBubble,{text:m.text,hasImage:m.hasImage}),
-      m.role==="assistant"&&h("div",{className:"chat-reply-actions"},
-        h("button",{className:"tonal",onClick:()=>navigator.clipboard.writeText(m.text).then(()=>showToast("已复制")).catch(()=>setNote("复制失败，请长按文字"))},productIcon("copy"),"复制"),
-        h("button",{className:"tonal",onClick:()=>setEdit({text:m.text})},productIcon("pencil"),"编辑"),
-        h("button",{className:"tonal",disabled:busy,onClick:()=>{apply(m.text);showToast("已带入生图提示词")}},productIcon("file-input"),"用于生图"))));
+    m.role==="assistant"&&h("small",{className:"chat-role"},h("i",null,productIcon("bot-message-square")),"助手"),
+    h(ChatBubble,{text:m.text,hasImage:m.hasImage}),
+    m.role==="assistant"&&h("div",{className:"chat-reply-actions"},
+      h("button",{className:"tonal",onClick:()=>navigator.clipboard.writeText(m.text).then(()=>showToast("已复制")).catch(()=>setNote("复制失败，请长按文字"))},productIcon("copy"),"复制"),
+      h("button",{className:"tonal",onClick:()=>setEdit({text:m.text})},productIcon("pencil"),"编辑"),
+      h("button",{className:"tonal",disabled:busy,onClick:()=>{apply(m.text);showToast("已带入生图提示词")}},productIcon("file-input"),"用于生图")));
 });
 // Independent API conversations and one desktop-authorized live DSH session.
 function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBusy}){
@@ -672,9 +735,21 @@ function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBus
   const [image,setImage]=useState(null),[live,setLive]=useState("");
   const attachDraft=useCallback(node=>{draftField.current=node;if(node){node.value=draftBuffer.current;requestAnimationFrame(()=>sizeChatDraft(node))}},[]);
   const [guide,setGuide]=useState(true),[edit,setEdit]=useState(null),[remove,setRemove]=useState(false);
-  const [online,setOnline]=useState(false),pending=useRef(null),remoteRef=useRef(null),sendTask=useRef(null),liveRef=useRef(""),frame=useRef(0),endRef=useRef(null);
+  const [online,setOnline]=useState(false),pending=useRef(null),remoteRef=useRef(null),sendTask=useRef(null),liveRef=useRef(""),frame=useRef(0);
   const mounted=useRef(true),pollAbort=useRef(null),scrollNear=useRef(true),pane=useRef(null),entry=useRef(null);
-  const remoteMode=engine==="dsh";
+  const remoteMode=engine==="dsh",ime=useChatIme();
+  React.useLayoutEffect(()=>{
+    const field=draftField.current,page=field?.closest(".chat-page");
+    if(!activeTab||!page||!window.ResizeObserver)return;
+    function fit(){
+      if(document.activeElement===field&&page.scrollHeight>page.clientHeight)
+        page.scrollTop=page.scrollHeight;
+    }
+    const observer=new ResizeObserver(fit);
+    observer.observe(page);observer.observe(field.parentElement);
+    field.addEventListener("focus",fit);
+    return()=>{observer.disconnect();field.removeEventListener("focus",fit)};
+  },[activeTab]);
   const inputDraft=value=>{
     chatDrafts[engine]=value;draftBuffer.current=value;
     const next=!!value.trim();if(next!==draftFlag.current){draftFlag.current=next;setHasDraft(next)}
@@ -719,7 +794,11 @@ function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBus
     poll();
     return()=>{alive=false;clearTimeout(timer);controller?.abort();pollAbort.current=null};
   },[remoteMode,activeTab]);
-  useEffect(()=>{if(scrollNear.current)endRef.current?.scrollIntoView({block:"end",behavior:"instant"})},[live,current,remote?.cursor,remote?.stream]);
+  useEffect(()=>{
+    const node=pane.current;
+    if(scrollNear.current&&node&&!node.querySelector(".chat-tools:focus-within"))
+      node.scrollTop=node.scrollHeight;
+  },[live,current,remote?.cursor,remote?.stream]);
   async function doAction(work){
     if(pending.current)return;
     const c=pending.current=new AbortController();setWorking(true);onBusy(true);setNote("");
@@ -788,16 +867,17 @@ function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBus
       !rows.length&&!replyText&&h("div",{className:"chat-empty"},h("span",{className:"chat-empty-art"},symbol(remoteMode?icons.device:icons.prompt)),
         h("h2",null,remoteMode?"把电脑 DSH 带在身边":"从一句灵感开始"),h("p",null,remoteMode?"在电脑图库的配对面板选中并授权一个空闲 DSH 会话。连接后会显示真实对话和回复。":"发送文字或参考图，接着追问、调整构图、细节和风格。"),
         !remoteMode&&!cfg?.configured&&h("p",{className:"help"},"使用右上角 API 设置后即可开始。")),
-      ...rows.map((m,i)=>h(ChatMessageRow,{key:m.id??i,message:m,busy,apply,setEdit,setNote,entryDelay:i===sentIndex?entryDelay:null})),
+      ...chatRows(rows,remoteRunning).map(({tools,message:m,index:i})=>tools?
+        h(ChatTools,{key:"tools-"+remote?.session+"-"+tools.turn,tools}):
+        h(ChatMessageRow,{key:m.id??i,message:m,busy,apply,setEdit,setNote,entryDelay:i===sentIndex?entryDelay:null})),
       sentIndex<0&&(sending||remoteSending)&&(sendingDraft||image)&&h("article",{className:"chat-message user outgoing"},h(ChatBubble,{text:sendingDraft,hasImage:!!image})),
       replyText&&h("article",{className:"chat-message assistant live"},h("small",{className:"chat-role"},h("i",null,productIcon("bot-message-square")),"助手 · 回复中"),h(ChatBubble,{text:replyText})),
-      (sending||remoteRunning)&&!replyText&&h("p",{className:"chat-wait",role:"status"},remote?.waiting?"等待电脑端确认或回答":"正在处理…"),
-      h("div",{ref:endRef})),
+      (sending||remoteRunning)&&!replyText&&h("p",{className:"chat-wait",role:"status"},remote?.waiting?"等待电脑端确认或回答":"正在处理…")),
     note&&h("p",{className:"prompt-note",role:"status"},note),
     edit&&h(ChatSheet,{title:"编辑提示词",close:()=>setEdit(null)},h("div",{className:"chat-edit"},h("textarea",{"aria-label":"编辑提示词",value:edit.text,rows:6,onChange:e=>setEdit({text:e.target.value})}),h("div",{className:"prompt-actions"},h("button",{className:"tonal",onClick:()=>setEdit(null)},"取消"),h("button",{className:"filled",disabled:busy||!edit.text.trim(),onClick:()=>{apply(edit.text);setEdit(null);showToast("已带入生图提示词")}},"用于生图")))),
     h("div",{className:"chat-composer"},
       image&&h("div",{className:"chat-image-preview"},image.preview&&h("img",{src:"data:image/jpeg;base64,"+image.preview,alt:"待发送参考图"}),h("span",null,"参考图已就绪"),h("button",{className:"tonal chat-round","aria-label":"移除参考图",disabled:working,onClick:()=>doAction(async signal=>{await request("/prompt/clear-image",{signal});setImage(null)})},symbol(glyphs.close))),
-      h("textarea",{"aria-label":"对话消息",ref:attachDraft,rows:1,disabled:working||remoteRunning,placeholder:"输入消息，继续修改提示词…",onChange:e=>{inputDraft(e.target.value);sizeChatDraft(e.target)}}),
+      h("textarea",{"aria-label":"对话消息",ref:attachDraft,...ime,rows:1,disabled:working||remoteRunning,placeholder:"输入消息，继续修改提示词…",onChange:e=>{inputDraft(e.target.value);sizeChatDraft(e.target)}}),
       h("div",{className:"chat-composer-actions"},
         h("button",{className:"tonal chat-round","aria-label":"添加参考图",disabled:working||remoteRunning||(remoteMode&&!remote?.image),onClick:()=>doAction(async signal=>{const r=await request("/prompt/choose-image",{signal});if(r.token)setImage(r)})},productIcon("image-plus")),
         h("small",null,remoteMode?"经加密连接发送到电脑":cfg?.configured?((current?.guide??guide)?"发送对话与所选总纲":"发送对话至已配置 API"):"配置 API 后可发送"),
