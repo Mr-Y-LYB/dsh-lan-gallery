@@ -1,16 +1,16 @@
 [
   {
-    "name": "Dshgallery v0.6.0",
-    "tag_name": "android-60000",
+    "name": "Dshgallery v0.6.1",
+    "tag_name": "android-60101",
     "draft": false,
     "prerelease": false,
-    "body": "v0.6.0\n- 新增 API 直连多轮图文对话、流式回复与本机加密历史。\n- 支持电脑明确授权的 DSH 会话双向联动，保留兼容插件与原权限审批。\n- 聊天气泡、发送回弹、弹性引擎切换、自增长输入框及深浅色底部弹层。\n- 优化功能图标；回复可复制、编辑和用于生图，保留快速优化。\n- 改进 API Key 已保存提示、测试当前连接及 HTTP 错误反馈。\n- Android 与电脑插件需分别更新；电脑 DSH 模式要求主机在线。\n",
+    "body": "v0.6.1\n- 电脑 DSH 原生会话远控：手机发送原消息，电脑原工具、配置及审批照常运行。\n- 可选本机生图支持单轮多图、工作流配置核验、真实节点进度与授权结果同步。\n- 恢复原图中完整正负向提示词及复制；兼容 PNG、WebP 元数据。长任务断线保留原任务。\n- 工具过程可折叠，优化微信输入法及短屏聊天；原有图库、独立生图和权限保留。\n",
     "assets": [
       {
-        "name": "DSH-Gallery-60000.apk",
+        "name": "DSH-Gallery-60101.apk",
         "state": "uploaded",
-        "size": 272777,
-        "digest": "sha256:23ed25c518409c2e941926599f1dc4b60e7060ecaa94a58212bcdc059d820bf1"
+        "size": 280969,
+        "digest": "sha256:cf7e758f5029cc015fbf909cc074502b6cb43a78d3f9695e41806d54ec781a62"
       }
     ]
   }
