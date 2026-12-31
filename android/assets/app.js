@@ -1049,7 +1049,8 @@ function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBus
   const remoteRunning=remoteMode&&remote?.status==="running";
   const units=remoteMode&&available?chatDrawGroups(remote.jobs):[],drawJobs=units.flat();
   const delivered=remoteMode&&available&&Array.isArray(remote.delivered)?remote.delivered.filter(r=>/^[a-f0-9]{32}$/.test(r?.id)&&Number.isSafeInteger(r.turn)&&Number.isSafeInteger(r.seq)).slice(-64):[];
-  const latestTurn=delivered.at(-1)?.turn;
+  // Android 10/11 may have an older WebView without Array.prototype.at.
+  const latestTurn=delivered[delivered.length-1]?.turn;
   const finished=delivered.length?delivered.filter(r=>r.turn===latestTurn).length:drawJobs.filter(j=>j.state==="done").length,activeDraw=drawJobs.filter(j=>!chatJobTerminal.has(j.state)).length;
   useEffect(()=>{
     if(!showResults||!activeTab)return;
@@ -1322,14 +1323,14 @@ function Studio({ visible, paired, photos, setDrawing, draft }) {
       const items=legacy?legacyWorkflows:Object.fromEntries(data.workflows.filter(x=>x && /^wf_[a-f0-9]{32}$/.test(x.id) &&
         typeof x.label==="string" && x.label.trim()).map(x=>[x.id,x.label]));
       const ids=Object.keys(items);
-      const sizes=data.resolutionControl===1&&!legacy?Object.fromEntries(data.workflows.filter(x=>x&&Object.hasOwn(items,x.id)&&validResolution(x.resolution)).map(x=>[x.id,x.resolution])):{};
+      const sizes=data.resolutionControl===1&&!legacy?Object.fromEntries(data.workflows.filter(x=>x&&Object.prototype.hasOwnProperty.call(items,x.id)&&validResolution(x.resolution)).map(x=>[x.id,x.resolution])):{};
       select(old=>ids.includes(old)?old:ids[0]||"");
       editSizes(old=>Object.fromEntries(Object.entries(old).filter(([id,fields])=>sizes[id]&&validSize(sizes[id],fields))));
       const skipped=(data.unavailable||0)+(data.omitted||0);
       const notice=legacy?"电脑已连接 · 旧版插件，请手动选择已配置的模板":
         (ids.length?"已连接 · "+ids.length+" 个已授权工作流":"已连接 · 暂无可用工作流，请检查电脑端 comfy-go.json")+
         (skipped?" · "+skipped+" 项未加载":"");
-      const controls=Object.fromEntries((data.workflows||[]).filter(x=>x&&Object.hasOwn(items,x.id)&&x.controls).map(x=>[x.id,x.controls]));
+      const controls=Object.fromEntries((data.workflows||[]).filter(x=>x&&Object.prototype.hasOwnProperty.call(items,x.id)&&x.controls).map(x=>[x.id,x.controls]));
       setCatalog({items,sizes,controls,jobs:data.jobs===2,resolutionControl:data.resolutionControl===1,live:data.progress===1,state:legacy?"legacy":"ready",notice,extended:data.upload && data.upload.version===1 && data.upload.part===8192 && data.upload.max>=1048576});
     }catch(e){
       if(scan.current===c && !c.signal.aborted)setCatalog({items:{},state:"error",notice:e.message+" · 可重试或手动选择旧版模板"});

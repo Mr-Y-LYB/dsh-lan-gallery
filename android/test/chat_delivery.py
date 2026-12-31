@@ -26,7 +26,7 @@ with sync_playwright() as pw:
     errors=[]
     p.on("pageerror",lambda e:errors.append(str(e)))
     p.route("**/*",serve)
-    p.add_init_script(mock+fixture)
+    p.add_init_script("Array.prototype.at=undefined;Object.hasOwn=undefined;"+mock+fixture)
     p.goto("https://gallery.invalid/index.html")
     p.get_by_role("button",name="提示词",exact=True).tap()
     p.get_by_role("button",name="电脑 DSH",exact=True).tap()
