@@ -155,3 +155,13 @@ adb shell am start -W -n cn.dsh.gallery.preview/cn.dsh.gallery.MainActivity
 仅从固定 GitHub 仓库的 release 地址下载，跳转限 GitHub 的指定 HTTPS 资源域名。最大 32 MiB，写入临时私有缓存。Android 解析安装包后必须满足本应用包名、与当前相同的签名证书、版本号严格递增且与发布标签一致。安装交由系统 PackageInstaller 复核。旧试装版数据不会自动迁入正式包，源码不含私钥。
 
 发布约定为最近 30 条 GitHub Releases 中非草稿、非预发布、标签为 android-加十进制 versionCode、包含已上传且非空的 DSH-Gallery-*.apk 附件。取匹配的最高版本号与本地 Android 包比较，忽略插件版本。从服务端说明的前 450 个字符中筛选最多四条简短更新内容。缺少符合条件的发布时会提示暂无 Android 发布。列表提醒只比较版本，手动或自动安装前再核实签名。点「查看发布页」经系统打开固定仓库 releases 页面。维护候选尚未发布。test/UpdateTest.java 和 test/ui.py 使用本地模拟回归，build/changes.png 的新版消息为演示数据。
+
+### AI 提示词优化（v0.5.4）
+
+进入「提示词 → API 设置」，填写服务商提供的 HTTPS Base URL（例如 `https://example.com/v1`）、模型 ID 与 API Key。应用会补齐 `/chat/completions`，也接受完整端点；参考图需要模型支持 Chat Completions 的 `image_url`。不需要在电脑插件中配置 Key。
+
+- 可导入本人维护的 Markdown 生图总纲（最多 256 KiB，UTF-8），也可直接编辑。
+- 可在独立提示词导航选择文字扩写、参考图或图文结合；支持 Krea2 写实结构化提示词和通用优化。参考图经本机缩放及 JPEG 重新编码、移除元数据。参考图保存在进程内存，不写入图库。
+- 仅点击优化、测试连接才访问 API。优化会把总纲、输入及选中的参考图发送到设定的服务；可能计费。测试只发送简单文字，不发送图片或总纲。
+- 密钥使用 Android Keystore AES-GCM 与应用私有、不参与备份的文件保存，不返回到 WebView；地址改变时必须重新输入 Key。默认 TLS 验证、禁止重定向。服务商错误与中断不覆盖原提示词。
+- 初稿最长 256 KiB（UTF-8）；优化结果可先编辑或复制，再手动填入 ComfyUI 正向提示词。原有电脑任务 1 MiB 上限、生图进度和配对流程不变。不同服务商有各自上下文、输出与图片大小限制。

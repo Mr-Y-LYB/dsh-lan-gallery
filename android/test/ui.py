@@ -118,6 +118,9 @@ with sync_playwright() as pw:
     assert count("/updates")==1
     click("版本与更新")
     expect(p.get_by_role("button",name="关闭版本与更新")).to_be_focused()
+    expect(p.locator("#updateHistory")).to_be_hidden()
+    expect(p.locator("#updateOptions")).to_be_hidden()
+    p.locator("[aria-controls=updateHistory]").click()
     expect(p.locator(".updates")).to_contain_text("v0.5.1")
     expect(p.locator(".build-line small")).to_have_text("v0.5.3.1")
     assert not any(x in p.locator(".updates").inner_text() for x in ("50102","50108","50110","50200"))
@@ -125,6 +128,7 @@ with sync_playwright() as pw:
     p.locator("#logv051").locator("..").get_by_role("button").click()
     expect(p.locator("#logv051")).to_be_visible()
     p.locator("#logv051").locator("..").get_by_role("button").click()
+    p.locator("[aria-controls=updateOptions]").click()
     p.evaluate("window.noSchedule=true;window.dispatchEvent(new Event('foreground'))")
     click("重试后台调度")
     p.evaluate("window.restricted=true;window.dispatchEvent(new Event('foreground'))")
@@ -179,6 +183,7 @@ with sync_playwright() as pw:
     back()
     click("版本与更新")
     expect(p.locator(".updates [role=status]")).to_contain_text("发现新版本")
+    p.locator("[aria-controls=updateOptions]").click()
     expect(auto).to_have_attribute("aria-checked","true")
     expect(p.get_by_role("button",name="允许安装此来源的应用")).to_have_count(0)
     auto.click()
@@ -284,10 +289,10 @@ with sync_playwright() as pw:
     p.reload()
     click("设备")
     expect(p.locator("#themeValue")).to_have_text("浅色")
-    for tab in ["图库","生图","设备"]:
+    for tab in ["图库","生图","提示词","设备"]:
         click(tab)
         icons=p.locator("nav svg")
-        assert icons.count()==3 and icons.evaluate_all("""els=>els.every(e=>
+        assert icons.count()==4 and icons.evaluate_all("""els=>els.every(e=>
             e.getAttribute('viewBox')==='0 0 24 24' && e.getAttribute('stroke')==='currentColor' &&
             e.getAttribute('stroke-width')==='1.8' && e.getAttribute('aria-hidden')==='true' &&
             e.getAttribute('stroke-linejoin')==='round' && e.getAttribute('stroke-linecap')==='round')""")
@@ -515,7 +520,7 @@ with sync_playwright() as pw:
     print("PASS workflow cards, keyboard, selection frame and reduced motion")
     p.get_by_label("提示词",exact=True).fill("蓝绿色折纸山脊，橙红色落日，米白色天空")
     p.get_by_label("负面提示词",exact=True).fill("重影，模糊")
-    p.locator(".studio").evaluate("el=>el.scrollTop=0")
+    p.locator(".studio:not(.prompt-page)").evaluate("el=>el.scrollTop=0")
     shot("discover")
     p.get_by_label("提示词",exact=True).fill("测"*5000)
     expect(p.get_by_text("开始生成")).to_be_enabled()
@@ -527,7 +532,7 @@ with sync_playwright() as pw:
     p.get_by_placeholder("留空随机").fill("2147483648")
     expect(p.get_by_text("开始生成")).to_be_disabled()
     p.get_by_placeholder("留空随机").fill("0")
-    p.locator(".studio").evaluate("el=>el.scrollTop=0")
+    p.locator(".studio:not(.prompt-page)").evaluate("el=>el.scrollTop=0")
     shot("studio")
     targets()
     contrast()

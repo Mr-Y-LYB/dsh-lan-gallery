@@ -26,6 +26,7 @@ public final class MainActivity extends Activity {
   static final String ORIGIN = "https://gallery.invalid", ALIAS = "gallery.pair.v1";
   static final String API = "/api/lan-gallery/";
   private WebView view;
+  private PromptApi promptApi;
   static java.lang.ref.WeakReference<MainActivity> current=new java.lang.ref.WeakReference<>(null);
   private volatile JSONObject updateOffer;
   private Request installPermission;
@@ -115,6 +116,7 @@ public final class MainActivity extends Activity {
   @Override
   protected void onCreate(Bundle state) {
     super.onCreate(state);
+    promptApi=new PromptApi(this);
     recoveringGrant=UpdateJob.prefs(this).contains("onceCode");
     UpdateJob.schedule(this,false);
     pairFile = new File(getNoBackupFilesDir(), "pair");
@@ -357,7 +359,7 @@ public final class MainActivity extends Activity {
     public void send(int id, String path, String value) {
       if (destroyed || !trusted) return;
       Request call = new Request();
-      if (value == null || path == null || value.length() > ("/draw".equals(path) ? 1048576 : 16000) || path.length() > 300) {
+      if (value == null || path == null || value.length() > ("/draw".equals(path) || path.startsWith("/prompt/") ? 1048576 : 16000) || path.length() > 300) {
         respond(call, id, "/draw".equals(path) ? "任务超过 1 MiB，原文已保留" : "输入无效或过长", null);
         return;
       }
@@ -435,6 +437,10 @@ public final class MainActivity extends Activity {
         });
         return;
       }
+      if (path.equals("/prompt/choose-image") || path.equals("/prompt/choose-guide")) {
+        promptPicker(id,call,path.equals("/prompt/choose-image"));
+        return;
+      }
       if (path.equals("/project") || path.equals("/releases") || path.equals("/storage/choose")) {
         external(id,call,path);
         return;
@@ -462,6 +468,7 @@ public final class MainActivity extends Activity {
                                     ? "连接失败，请核对 32 位配对码、跨网状态和系统时间"
                                     : path.startsWith("/save/") || path.equals("/original")
                                         ? "保存失败，请检查空间或到图库重新获取"
+                                        : path.startsWith("/prompt/") ? "提示词服务未响应，请检查网络和 API 配置"
                                         : path.equals("/draw")
                                             ? "无法连接，请检查电脑生图配置和 ComfyUI"
                                             : "连接中断，请检查网络后重试";
@@ -540,6 +547,7 @@ public final class MainActivity extends Activity {
     Gallery g = call.session;
     if (!call.active() || g != gallery) throw new InterruptedIOException();
     JSONObject ok = new JSONObject().put("ok", true);
+    if(path.startsWith("/prompt/")) return promptApi.dispatch(path,input,call);
     if (path.equals("/update/config")) return UpdateJob.settings(this);
     if (path.equals("/update/disable")) {
       UpdateJob.disable(this);
@@ -693,7 +701,20 @@ public final class MainActivity extends Activity {
   }
 
   private volatile ExportTargets exports;
-  private static final int PICK_FOLDER = 31;
+  private static final int PICK_FOLDER = 31, PICK_PROMPT_IMAGE=32, PICK_PROMPT_GUIDE=33;
+  private Request promptPicking;
+  private int promptPickId;
+  private void promptPicker(int id,Request call,boolean image){
+    afterRelease(id,call,()->{
+      try{
+        if(promptPicking!=null||picker!=null)throw new IllegalStateException();
+        Intent pick=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+          .setType(image?"image/*":"*/*");
+        startActivityForResult(pick,image?PICK_PROMPT_IMAGE:PICK_PROMPT_GUIDE);
+        promptPicking=call;promptPickId=id;
+      }catch(RuntimeException e){calls.remove(id,call);respond(call,id,"无法打开文件选择器，请重试",null);}
+    });
+  }
   private Request picker;
   private int pickerId;
 
@@ -767,7 +788,7 @@ public final class MainActivity extends Activity {
       try {
         if (!call.active() || call.session!=gallery || isFinishing()) return;
         if (choose) {
-          if (picker!=null) {
+          if (picker!=null || promptPicking!=null) {
             respond(call,id,"正在选择文件夹",null);
             return;
           }
@@ -791,6 +812,19 @@ public final class MainActivity extends Activity {
   @Override
   protected void onActivityResult(int code,int result,Intent data) {
     super.onActivityResult(code,result,data);
+    if(code==PICK_PROMPT_IMAGE||code==PICK_PROMPT_GUIDE){
+      Request call=promptPicking;int id=promptPickId;promptPicking=null;
+      if(call==null)return;
+      if(result!=RESULT_OK||data==null){calls.remove(id,call);respond(call,id,"",new JSONObject());return;}
+      final Uri uri=data.getData();
+      try{pool.execute(()->{
+        try{call.check();if(!call.active())return;
+          respond(call,id,"",promptApi.pick(uri,code==PICK_PROMPT_IMAGE,call));
+        }catch(Exception e){respond(call,id,e instanceof RemoteError?e.getMessage():"无法读取所选文件",null);}
+        finally{calls.remove(id,call);}
+      });}catch(RejectedExecutionException e){calls.remove(id,call);}
+      return;
+    }
     if(code==94 && installPermission!=null){
       if(!getPackageManager().canRequestPackageInstalls())clearGrant();
       Request pending=installPermission;
@@ -879,6 +913,7 @@ public final class MainActivity extends Activity {
 
   @Override
   protected void onDestroy() {
+    if(promptApi!=null)promptApi.clearPhoto();
     destroyed = true;
     for (Call c : calls.values()) c.stopped = true;
     for (Call c : images) c.stopped = true;

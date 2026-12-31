@@ -26,7 +26,7 @@ function request(path, { signal, data = {}, progress, headers } = {}) {
     };
     if (signal && signal.aborted) return reject(Error("已停止"));
     signal && signal.addEventListener("abort", cancel, { once: true });
-    const timer = progress || path === "/storage/choose" ? null : setTimeout(cancel, path === "/device" ? 30000 : 155000);
+    const timer = progress || path === "/storage/choose" || path.startsWith("/prompt/choose-") ? null : setTimeout(cancel, path === "/device" ? 30000 : 155000);
     const cleanup = () => {
       clearTimeout(timer);
       signal && signal.removeEventListener("abort", cancel);
@@ -40,26 +40,42 @@ function request(path, { signal, data = {}, progress, headers } = {}) {
     }
   });
 }
+// Transient, theme-aware feedback with a single replaceable card.
+let toastSequence=0;
+function showToast(text,kind="ok",id=""){
+  window.dispatchEvent(new CustomEvent("gallery-toast",{detail:{text,kind,id:id||String(++toastSequence)}}));
+}
+function JellyToast(){
+  const [item,set]=useState(null),timer=useRef();
+  useEffect(()=>{
+    function appear(event){
+      clearTimeout(timer.current);
+      const next=event.detail;
+      set(next);
+      if(next.kind!=="pending")timer.current=setTimeout(()=>set(null),3400);
+    }
+    window.addEventListener("gallery-toast",appear);
+    return ()=>{clearTimeout(timer.current);window.removeEventListener("gallery-toast",appear)};
+  },[]);
+  return item&&h("div",{className:"jelly-toast",key:item.id,"aria-live":"off"},
+    h("div",{className:"jelly-toast-card","data-kind":item.kind},
+      h("span",{className:"jelly-icon","aria-hidden":true},symbol(item.kind==="pending"?glyphs.refresh:item.kind==="error"?"M12 7v6m0 4h.01":glyphs.check)),
+      h("span",{className:"jelly-text"},item.text),
+      item.kind!=="pending"&&h("i",{className:"jelly-progress","aria-hidden":true})));
+}
 const icons = {
   photos: "photos",
   draw: "draw",
   device: "device",
+  prompt: "prompt",
   link: "M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l2-2",
   cloud: "M7 18a5 5 0 1 1 0-10 6 6 0 0 1 12 2 4 4 0 0 1 0 8M9 15l3 3 4-5",
 };
 function Navigation({ tab, go, busy }) {
-  return h(
-    "nav",
-    { "aria-label": "主导航" },
-    ...["图库", "生图", "设备"].map((name, i) =>
-      h(
-        "button",
-        { key: name, "aria-current": tab === i ? "page" : undefined, onClick: () => go(i) },
-        h("span", null, symbol(icons[["photos", "draw", "device"][i]]), i === 1 && busy && h("i")),
-        name,
-      ),
-    ),
-  );
+  const tabs=[[0,"图库",icons.photos],[1,"生图",icons.draw],[3,"提示词",icons.prompt],[2,"设备",icons.device]];
+  return h("nav",{"aria-label":"主导航"},
+    ...tabs.map(([id,name,icon])=>h("button",{key:id,"aria-current":tab===id?"page":undefined,onClick:()=>go(id)},
+      h("span",null,symbol(icon),id===1&&busy&&h("i")),name)));
 }
 function Welcome({ settings, warning }) {
   return h(
@@ -251,23 +267,27 @@ function UpdateSheet({version, initial, close, closing, compact}) {
   useEffect(()=>{if(initial && !controller.current) setResult(initial)},[initial]);
   const [failure, setFailure]=useState("");
   const controller=useRef(null);
-  useEffect(()=>()=>{if(controller.current) controller.current.abort()},[]);
+  useEffect(()=>()=>{if(controller.current){controller.current.abort();showToast("已停止检查","ok","update-check")}},[]);
   async function check() {
     if (controller.current || closing) return;
     controller.current=new AbortController();
     setResult({state:"busy"});
     setFailure("");
+    showToast("正在检查更新…","pending","update-check");
     try {
       const data=await request("/updates",{signal:controller.current.signal});
       setResult(data);
+      showToast(data.state==="new"?"发现新版本 "+data.version:data.state==="current"?"已是最新版本":"暂无可用发布","ok","update-check");
     } catch(e) {
       setFailure(e.message);
       setResult(null);
+      showToast(e.message,"error","update-check");
     } finally { controller.current=null; }
   }
   const checking=result && result.state==="busy";
   const newer=result && result.state==="new";
   const [expanded,expand]=useState("");
+  const [showOptions,setShowOptions]=useState(false),[showHistory,setShowHistory]=useState(false);
   if(compact && newer)return h("div",{className:"lg-scrim"+(closing?" closing":""),
     onClick:e=>{if(e.target===e.currentTarget)close()}},
     h("section",{className:"lg-dialog update-offer",role:"dialog","aria-modal":true,
@@ -277,6 +297,7 @@ function UpdateSheet({version, initial, close, closing, compact}) {
       h("ul",{id:"offerNotes"},...updateItems(result.notes).map((x,i)=>h("li",{key:i},x))),
       h(InstallNow,{key:result.code,offer:result,compact:true,close})));
   const logs=[
+    ["v0.5.4","AI 提示词优化","支持自定义多模态 API、Markdown 总纲、三种输入方式与结果确认。"],
     ["v0.5.3.1","精简更新提醒","支持前台直接更新，授权与安装确认分开处理。"],
     ["v0.5.3","长提示词与分片续传","修复断网重启后部分已缓存原图白屏。电脑插件支持 1 MiB 任务、负面提示词和节点进度。修复生图原图保存，仅看图详情限制截屏和录屏。修复触控跳转残影。"],
     ["v0.5.2","新版图标、可拖动参数面板与工作流发现","改善主题与点击反馈。支持完整编辑和复制长提示词，自动读取电脑已授权的工作流。"],
@@ -293,36 +314,53 @@ function UpdateSheet({version, initial, close, closing, compact}) {
       h("div",{className:"sheet-head"},
         h("h2",{id:"updateTitle"},"版本与更新"),
         button("关闭版本与更新",symbol(glyphs.close),close,"close-sheet")),
-      h("div",{className:"build-line"},
-        h("div",null,h("strong",null,"Dshgallery"),h("small",null,version)),
-        h("button",{className:"check-now","aria-label":"检查更新","aria-disabled":!!checking,onClick:check},
-          symbol(glyphs.refresh),checking?"检查中":"检查")),
-      h("div",{role:"status","aria-live":"polite",className:"update-status"},
-        result && h("strong",null,checking?"正在检查…":newer?"发现新版本"+(result.version?" · "+result.version:""):
-            result.state==="current"?"当前已是最新版本":"暂无可用的 Android 发布"),
-        newer && h("p",{dir:"auto"},updateItems(result.notes).join("\n")),
-        config.message && h("p",null,config.message)),
-      failure && h("p",{role:"alert"},failure),
-      newer && h(InstallNow,{key:result.code,offer:result}),
-      newer && button("查看发布页",["查看发布页",symbol(glyphs.external)],
-          ()=>request("/releases").catch(e=>setFailure(e.message)),"release-link"),
-      h("div",{className:"update-controls"},
-        h("button",{role:"switch",className:"auto-update","aria-label":"自动安装更新",
-            "aria-describedby":"autoHint","aria-checked":!!config.auto,disabled:authorizing,
-            onClick:()=>preferences(config.auto?"/update/disable":"/update/enable")},
-          h("span",null,"自动安装更新",h("small",{id:"autoHint"},config.auto?(config.allowed?"已开启 · 系统可能要求确认":"等待安装授权"):"关闭 · 开启后可能使用移动数据")),
-          h("span",{className:"track","aria-hidden":true},h("i",null,symbol(glyphs.check)))),
-        config.auto && !config.allowed && button("允许安装此来源的应用","允许安装此来源的应用",()=>preferences("/update/enable"),"grant"),
-        h("button",{className:"notify-row","aria-label":config.notify?"管理更新通知":"允许更新通知",
-            disabled:authorizing,onClick:()=>preferences("/update/notify")},
-          h("span",null,"更新通知"),h("span",{className:"notify-meta"},h("small",null,config.notify==null?"读取中…":config.notify?"已允许":"未开启"),symbol(glyphs.arrow)))),
-      h("div",{className:"schedule-line","aria-live":"polite","aria-busy":authorizing},
-        h("span",null,background),
-        config.restricted ? button("查看后台限制","应用设置",()=>preferences("/update/background"),"fix")
-          : config.scheduled===false && h("button",{"aria-label":"重试后台调度",className:"fix"+(authorizing?" lg-working":""),"aria-disabled":authorizing,onClick:()=>{if(!authorizing)preferences()}},symbol(glyphs.refresh),authorizing?"检查中":"重试")),
-      detail("help","检查与安装说明","打开或返回应用时检查 GitHub。后台任务约每 6 小时一次，执行时间由系统和网络决定。通知需单独授权。自动安装仅接受同包名、同签名的更高版本，可能需要系统确认。手动安装时请核对来源并保留旧应用。"),
-      h("h3",null,"更新日志"),
-      ...logs.map(([label,summary,text])=>detail(label.replace(/\./g,""),label,text,summary))));
+      h("div",{className:"version-overview"},
+        h("div",{className:"build-line"},
+          h("div",{className:"version-identity"},
+            h("span",{className:"version-icon","aria-hidden":true},symbol(icons.photos)),
+            h("div",null,h("strong",null,"Dshgallery"),h("small",null,version))),
+          h("button",{className:"check-now","aria-label":"检查更新","aria-disabled":!!checking,onClick:check},
+            symbol(glyphs.refresh),checking?"检查中":"检查更新")),
+        h("div",{role:"status","aria-live":"polite",className:"update-status"},
+          result && h("strong",null,checking?"正在检查…":newer?"发现新版本"+(result.version?" · "+result.version:""):
+              result.state==="current"?"当前已是最新版本":"暂无可用的 Android 发布"),
+          !result && !failure && h("span",null,"随时检查 GitHub 最新版本"),
+          config.message && h("p",null,config.message)),
+        failure && h("p",{role:"alert"},failure),
+        newer && h("div",{className:"available-notes"},
+          h("ul",null,...updateItems(result.notes).map((item,i)=>h("li",{key:i},item))),
+          h(InstallNow,{key:result.code,offer:result}),
+          button("查看发布页",["查看发布页",symbol(glyphs.external)],
+            ()=>request("/releases").catch(e=>setFailure(e.message)),"release-link"))),
+      h("div",{className:"version-log"},
+        h("div",{className:"version-log-head"},h("h3",null,"本次更新")),
+        h("ul",null,
+          h("li",null,"新增独立提示词页，支持文字、图片与图文结合。"),
+          h("li",null,"支持自定义 API 与 Markdown 生图总纲。"),
+          h("li",null,"精简版本与更新页面。"))),
+      h("div",{className:"more-updates"},
+        h("button",{className:"disclosure-row","aria-expanded":showOptions,"aria-controls":"updateOptions",onClick:()=>setShowOptions(!showOptions)},
+          symbol("M4 7h16M4 17h16M8 3v8m8 2v8"),h("span",{className:"more-title"},"更新设置",h("small",null,(config.auto?"自动安装开启":"自动安装关闭")+" · "+(config.notify?"通知已允许":"通知未开启"))),symbol(glyphs.arrow)),
+        h("div",{id:"updateOptions",hidden:!showOptions},
+          h("div",{className:"update-controls"},
+            h("button",{role:"switch",className:"auto-update","aria-label":"自动安装更新",
+                "aria-describedby":"autoHint","aria-checked":!!config.auto,disabled:authorizing,
+                onClick:()=>preferences(config.auto?"/update/disable":"/update/enable")},
+              h("span",null,"自动安装更新",h("small",{id:"autoHint"},config.auto?(config.allowed?"已开启 · 系统可能要求确认":"等待安装授权"):"关闭 · 开启后可能使用移动数据")),
+              h("span",{className:"track","aria-hidden":true},h("i",null,symbol(glyphs.check)))),
+            config.auto && !config.allowed && button("允许安装此来源的应用","允许安装此来源的应用",()=>preferences("/update/enable"),"grant"),
+            h("button",{className:"notify-row","aria-label":config.notify?"管理更新通知":"允许更新通知",
+                disabled:authorizing,onClick:()=>preferences("/update/notify")},
+              h("span",null,"更新通知"),h("span",{className:"notify-meta"},h("small",null,config.notify==null?"读取中…":config.notify?"已允许":"未开启"),symbol(glyphs.arrow)))),
+          h("div",{className:"schedule-line","aria-live":"polite","aria-busy":authorizing},
+            h("span",null,background),
+            config.restricted ? button("查看后台限制","应用设置",()=>preferences("/update/background"),"fix")
+              : config.scheduled===false && h("button",{"aria-label":"重试后台调度",className:"fix"+(authorizing?" lg-working":""),"aria-disabled":authorizing,onClick:()=>{if(!authorizing)preferences()}},symbol(glyphs.refresh),authorizing?"检查中":"重试")),
+          detail("help","检查与安装说明","打开或返回应用时检查 GitHub。后台任务约每 6 小时一次，执行时间由系统和网络决定。通知需单独授权。自动安装仅接受同包名、同签名的更高版本，可能需要系统确认。手动安装时请核对来源并保留旧应用。")),
+        h("button",{className:"disclosure-row","aria-expanded":showHistory,"aria-controls":"updateHistory",onClick:()=>setShowHistory(!showHistory)},
+          symbol("M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5m4-1v5l3 2"),h("span",{className:"more-title"},"历史更新",h("small",null,"查看此前版本的更新内容")),symbol(glyphs.arrow)),
+        h("div",{id:"updateHistory",hidden:!showHistory},
+          ...logs.slice(1).map(([label,summary,text])=>detail(label.replace(/\./g,""),label,text,summary))))));
 }
 function ExportSettings({version,openUpdates}) {
   const [state, update] = useState(null);
@@ -495,6 +533,143 @@ function WorkflowCards({workflows, workflow, select, busy}) {
       ))
   );
 }
+// Match WorkflowCards: move only the selection outline; hit targets and titles do not move.
+const promptModes=[["text","文字扩写"],["image","参考图"],["mixed","图文结合"]];
+function PromptModeIcon({mode}){
+  if(mode==="image")return symbol(icons.photos);
+  const line=(d,part)=>h("path",{d,className:part});
+  const layers=mode==="text"?[
+    line("M6 3h9l4 4v14H6Z","prompt-doc"),line("M15 3v5h4","prompt-fold"),
+    line("M9 11h7","prompt-line a"),line("M9 15h7","prompt-line b"),line("M9 18h4","prompt-line c")
+  ]:[
+    line("M3 5h14v11H3Z","prompt-photo"),
+    line("M4 14l3-3 3 2 3-4 4 5","prompt-ridge"),
+    h("circle",{cx:7,cy:8,r:1,fill:"currentColor",stroke:"none",className:"prompt-orb"}),
+    line("M9 19h12M21 8v11","prompt-stack"),line("M12 21h6","prompt-line c")
+  ];
+  return h("svg",{className:"line-icon prompt-mode-icon",width:24,height:24,viewBox:"0 0 24 24",fill:"none",stroke:"currentColor",strokeWidth:1.8,strokeLinecap:"round",strokeLinejoin:"round",focusable:"false","aria-hidden":true},...layers);
+}
+function PromptModes({mode,select,busy}){
+  const group=useRef(null),last=useRef(null);
+  React.useLayoutEffect(()=>{
+    const node=group.current.querySelector('[aria-pressed=true]'),previous=last.current;
+    last.current=node;
+    if(!node||!previous||previous===node||!node.offsetWidth||document.documentElement.dataset.motion==="reduce")return;
+    const frame=node.querySelector(".choice-frame");
+    if(!frame?.animate)return;
+    const x=previous.offsetLeft-node.offsetLeft,y=previous.offsetTop-node.offsetTop;
+    const motion=frame.animate([{transform:"translate("+x+"px,"+y+"px)",opacity:.3},
+      {transform:"translate(0,0)",opacity:1}],{duration:260,easing:"cubic-bezier(.2,0,0,1)"});
+    return ()=>motion.cancel();
+  },[mode]);
+  function move(e){
+    const keys=["ArrowRight","ArrowLeft","ArrowUp","ArrowDown","Home","End"];
+    if(busy||!keys.includes(e.key))return;
+    const buttons=Array.from(group.current.querySelectorAll("button")),at=buttons.indexOf(e.target);
+    if(at<0)return;
+    e.preventDefault();
+    const delta=[1,-1,-1,1,-at,buttons.length-at-1][keys.indexOf(e.key)];
+    const index=Math.max(0,Math.min(buttons.length-1,at+delta));
+    buttons[index].focus();select(promptModes[index][0]);
+  }
+  return h("div",{className:"prompt-modes",ref:group,role:"group","aria-label":"优化方式",onKeyDown:move},
+    ...promptModes.map(([id,label])=>h("button",{key:id,"aria-pressed":mode===id,disabled:busy,onClick:()=>select(id)},
+      h(PromptModeIcon,{mode:id}),h("span",{className:"prompt-mode-label"},label),
+      mode===id&&h("i",{className:"choice-mark","aria-hidden":true},symbol(glyphs.check)),
+      mode===id&&h("span",{className:"choice-frame","aria-hidden":true}))));
+}
+// Opt-in assistant: original ComfyUI prompts are never automatically overwritten.
+function PromptAssistant({ visible, busy, apply }) {
+  const [settings,setSettings]=useState(false);
+  const [cfg,setCfg]=useState(null),[key,setKey]=useState("");
+  const [mode,setMode]=useState("text"),[prompt,write]=useState("");
+  const [style,setStyle]=useState(()=>localStorage.promptStyle==="general"?"general":"krea");
+  const [image,setImage]=useState(null),[result,setResult]=useState("");
+  const [note,setNote]=useState(""),[working,setWorking]=useState(false);
+  const [confirmReset,setConfirmReset]=useState(false);
+  const active=useRef(null),resultRef=useRef(null);
+  useEffect(()=>()=>{active.current?.abort();request("/prompt/clear-image").catch(()=>{})},[]);
+  useEffect(()=>{if(visible&&!cfg&&!active.current)action("/prompt/config",{},setCfg);},[visible]);
+  useEffect(()=>{if(result&&visible&&resultRef.current)resultRef.current.scrollIntoView({block:"nearest"});},[!!result,visible]);
+  async function action(path,data={},done=()=>{}) {
+    if(active.current)return;
+    const c=active.current=new AbortController();
+    setWorking(true);setNote("");
+    const rewriting=path==="/prompt/rewrite";
+    if(rewriting)showToast("正在优化提示词…","pending","prompt-api");
+    try{const r=await request(path,{data,signal:c.signal});if(!c.signal.aborted){
+      done(r);
+      if(rewriting)showToast("提示词优化完成","ok","prompt-api");
+      else if(path==="/prompt/save")showToast("API 配置已保存");
+    }}
+    catch(e){setNote(e.message);if(rewriting)showToast(e.message,c.signal.aborted?"ok":"error","prompt-api");}
+    finally{if(active.current===c){active.current=null;setWorking(false);}}
+  }
+  function openSettings(){setKey("");action("/prompt/config",{},r=>{setCfg(r);setSettings(true)})}
+  const edit=(name,value)=>setCfg(old=>({...old,[name]:value}));
+  const needText=mode!=="image",needImage=mode!=="text";
+  const canRun=cfg?.configured && (!needText||prompt.trim()) && (!needImage||image) && !working;
+  const configuredHost=()=>{try{return new URL(cfg.url).host}catch{return "所配置的服务"}};
+  const changeStyle=v=>{setStyle(v);localStorage.promptStyle=v};
+  return h("div",{className:"page studio prompt-page"},
+    h("header",{className:"prompt-page-head"},
+      h("div",null,h("h1",null,"提示词"),h("p",null,"把灵感整理成可直接生图的提示词")),
+      h("button",{className:"tonal prompt-settings-button","aria-label":"API 设置",disabled:working,onClick:openSettings},symbol("M4 7h16M4 17h16M8 4v6m8 4v6"))),
+    !cfg&&!working&&h("button",{className:"tonal",onClick:()=>action("/prompt/config",{},setCfg)},"重新读取配置"),
+    !cfg&&!working&&note.includes("无法解密")&&h("div",{className:"prompt-actions"},
+      h("button",{className:"tonal",onClick:()=>setConfirmReset(!confirmReset)},confirmReset?"取消":"清除不可读配置"),
+      confirmReset&&h("button",{className:"tonal",onClick:()=>action("/prompt/reset",{},r=>{setCfg(r);setConfirmReset(false);setSettings(true)})},"确认清除")),
+    settings&&cfg?h("section",{className:"prompt-card prompt-settings"},
+        h("div",{className:"prompt-toolbar"},h("h2",null,"API 与生图总纲"),h("button",{className:"tonal","aria-label":"关闭 API 设置",disabled:working,onClick:()=>{setKey("");action("/prompt/config",{},r=>{setCfg(r);setSettings(false)})}},symbol(glyphs.close))),
+        h("p",{className:"help"},"兼容 OpenAI Chat Completions。参考图需视觉模型；仅使用 HTTPS。Key 加密留在手机，调用可能产生服务商费用。"),
+        h("label",null,"API 地址",h("input",{type:"url",value:cfg.url,disabled:working,onChange:e=>edit("url",e.target.value),placeholder:"https://api.example.com/v1",autoCapitalize:"none",autoComplete:"off"})),
+        h("label",null,"模型名称",h("input",{value:cfg.model,disabled:working,onChange:e=>edit("model",e.target.value),placeholder:"服务商提供的模型 ID",autoComplete:"off"})),
+        h("label",null,"API Key",h("input",{type:"password",value:key,disabled:working,onChange:e=>setKey(e.target.value),placeholder:cfg.configured?"已保存，留空沿用原 Key":"输入 API Key",autoComplete:"off",spellCheck:false})),
+        h("label",null,"生图总纲（Markdown / 文本）",h("textarea",{rows:7,value:cfg.guide,disabled:working,onChange:e=>edit("guide",e.target.value)})),
+        h("p",{className:"help"},"支持最大 256 KiB 文本，可先精简历史配置和不必要的个人信息。"),
+        h("div",{className:"prompt-actions"},h("button",{className:"tonal",disabled:working,onClick:()=>action("/prompt/choose-guide",{},r=>{if(typeof r.guide==="string")edit("guide",r.guide)})},"导入 .md"),
+          h("button",{className:"filled",disabled:working||!cfg.url.trim()||!cfg.model.trim(),onClick:()=>action("/prompt/save",{url:cfg.url,model:cfg.model,key,guide:cfg.guide},r=>{setCfg(r);setKey("");setNote("配置已加密保存");setSettings(false)})},"保存配置")),
+        cfg.configured&&h("div",{className:"prompt-actions"},
+          h("button",{className:"tonal",disabled:working,onClick:()=>action("/prompt/test",{},r=>setNote(r.message))},"测试已保存连接"),
+          h("button",{className:"tonal",disabled:working,onClick:()=>setConfirmReset(!confirmReset)},confirmReset?"取消清除":"清除配置"),
+          confirmReset&&h("button",{className:"tonal",disabled:working,onClick:()=>action("/prompt/reset",{},r=>{setCfg(r);setKey("");setImage(null);setConfirmReset(false);setNote("配置已清除")})},"确认清除")))
+    :h(React.Fragment,null,
+      h("section",{className:"prompt-model-card"},h("span",{className:"prompt-model-icon"},symbol(icons.draw)),
+        h("div",null,h("strong",null,cfg?.configured?cfg.model:"尚未配置模型"),h("small",null,cfg?.configured?"API 已配置 · "+configuredHost():"配置 API 后即可优化，无需连接电脑")),
+        !cfg?.configured&&h("button",{className:"tonal",disabled:working,onClick:openSettings},"配置")),
+      h("h2",{className:"group-heading"},"优化方式"),
+      h(PromptModes,{mode,busy:working,select:id=>{setMode(id);setNote("")}}),
+      h("section",{className:"prompt-card"},
+        h("div",{className:"prompt-toolbar"},h("h2",null,"写作风格"),h("span",{className:"help"},"按所用模型选择")),
+        h("div",{className:"style-choice",role:"group","aria-label":"写作风格"},
+          h("button",{className:"tonal","aria-pressed":style==="krea",disabled:working,onClick:()=>changeStyle("krea")},"Krea2 写实"),
+          h("button",{className:"tonal","aria-pressed":style==="general",disabled:working,onClick:()=>changeStyle("general")},"通用优化")),
+        h("p",{className:"help"},style==="krea"?"细致自然语言 · 构图锁、人物、穿搭、场景、光线和质感":"尊重原始意图，按画面需要补充细节")),
+      h("section",{className:"prompt-card prompt-input-card"},
+        h("h2",null,"输入素材"),
+        needText&&h("label",null,"初始提示词",h("textarea",{rows:6,value:prompt,disabled:working,onChange:e=>write(e.target.value),placeholder:"比如：雨夜街道，手机直闪，人物倚在窗边…"})),
+        needImage&&h("button",{className:"prompt-image-drop",disabled:working,onClick:()=>action("/prompt/choose-image",{},r=>{if(r.token)setImage(r)})},
+          image?.preview?h("img",{alt:"已选择的参考图",src:"data:image/jpeg;base64,"+image.preview}):symbol(icons.photos),
+          h("span",null,image?"更换参考图":"选择参考图",h("small",null,image?image.width+" × "+image.height+" · "+Math.ceil(image.bytes/1024)+" KiB":"从手机选择一张图片"))),
+        needImage&&image&&h("button",{className:"tonal",disabled:working,onClick:()=>action("/prompt/clear-image",{},()=>setImage(null))},"移除参考图"),
+        cfg?.configured&&h("p",{className:"help privacy-note"},symbol("M4 11V8a8 8 0 0 1 16 0v3M4 11h16v10H4ZM12 15v2"),"仅在点击优化时发送"+(needText?"初稿":"")+(needImage?(needText?"、参考图":"参考图"):"")+"和总纲至 "+configuredHost()+"。"),
+        h("div",{className:"prompt-actions primary-action"},
+          h("button",{className:"filled",disabled:!canRun,onClick:()=>action("/prompt/rewrite",{prompt:needText?prompt:"",token:needImage?(image?.token||""):"",style},r=>setResult(r.text))},
+            symbol(icons.draw),working?"处理中…":"优化提示词"),
+          working&&h("button",{className:"tonal",onClick:()=>active.current?.abort()},"取消"))),
+      result&&h("section",{className:"prompt-card prompt-result",ref:resultRef},
+        h("div",{className:"prompt-toolbar"},h("h2",null,"优化结果"),h("span",{className:"help"},result.length+" 字符")),
+        h("label",null,"可编辑结果",h("textarea",{rows:12,value:result,disabled:working,onChange:e=>setResult(e.target.value)})),
+        h("div",{className:"prompt-actions primary-action"},
+          h("button",{className:"filled",disabled:working||busy||!result.trim(),onClick:()=>{apply(result);showToast("已带入生图提示词")}},symbol(glyphs.check),"用于生图"),
+          h("button",{className:"tonal",disabled:working,onClick:async()=>{try{await navigator.clipboard.writeText(result);setNote("已复制");showToast("已复制提示词")}catch{setNote("复制失败，请长按选择文本")}}},"复制结果")),
+        busy&&h("p",{className:"help"},"电脑正在生图，完成后可应用结果。"))),
+    note&&h("p",{className:"prompt-note",role:"status","aria-live":"polite"},note),
+    working&&settings&&h("p",{role:"status",className:"help"},"正在处理…"),
+    working&&settings&&h("button",{className:"tonal",onClick:()=>active.current?.abort()},"取消")
+  );
+}
+
 function Studio({ visible, paired, photos, setDrawing, draft }) {
   const [workflow, select] = useState("turbo"),
     [prompt, write] = useState(""),
@@ -515,9 +690,11 @@ function Studio({ visible, paired, photos, setDrawing, draft }) {
   useEffect(() => {
     if (!draft || current.current) return;
     write(draft.prompt);
-    writeNegative(draft.negative||"");
-    const seed = String(draft.seed == null ? "" : draft.seed);
-    setSeed(/^\d+$/.test(seed) && Number(seed) <= 2147483647 ? seed : "");
+    if(!draft.promptOnly){
+      writeNegative(draft.negative||"");
+      const seed = String(draft.seed == null ? "" : draft.seed);
+      setSeed(/^\d+$/.test(seed) && Number(seed) <= 2147483647 ? seed : "");
+    }
     say("已填入提示词，请核对工作流和种子后生成。");
   }, [draft]);
   useEffect(() => () => current.current && current.current.abort(), []);
@@ -810,6 +987,12 @@ function symbol(d) {
         path("M10 4C11 10 12 11 18 12C12 13 11 14 10 20C9 14 8 13 2 12C8 11 9 10 10 4Z","spark"),
         path("M19 2v6m-3-3h6M19 16v4m-2-2h4","flecks")
       ]; break;
+    case icons.prompt:
+      layers=[
+        path("M5 3h9l4 4v14H5Z","frame prompt-nav-doc"),
+        path("M14 3v5h4M8 11h7M8 15h6M8 18h4","prompt-nav-lines"),
+        path("M20 1.8v4.4m-2.2-2.2h4.4","prompt-nav-star")
+      ];break;
     case icons.device:
       layers = [
         path("M5 4h14q3 0 3 3v7q0 3-3 3H5q-3 0-3-3V7q0-3 3-3ZM12 17v3M8 20h8","frame"),
@@ -954,7 +1137,7 @@ function Panel() {
   useEffect(()=>{
     if (!promptPending || !available || !device) return;
     if (updates) {setPromptPending(false);return;}
-    if (modal || viewing || drawing || tab===1 || document.hidden) return;
+    if (modal || viewing || drawing || tab===1 || tab===3 || document.hidden) return;
     setPromptPending(false);
     showUpdates("offer");
   },[device,available,promptPending,modal,viewing,tab,drawing,updates]);
@@ -1910,6 +2093,8 @@ function Panel() {
         },
       }),
     ),
+    h("div",{className:"pane",hidden:tab!==3 || !!active},
+      h(PromptAssistant,{visible:tab===3,busy:drawing,apply:prompt=>{reuse({prompt,promptOnly:true});go(1)}})),
     tab === 2 &&
       h(
         "div",
@@ -1935,6 +2120,7 @@ function Panel() {
         }),
       ),
     !active && h(Navigation, { tab, go, busy: drawing }),
+    h(JellyToast),
     active
       ? h(
           "div",

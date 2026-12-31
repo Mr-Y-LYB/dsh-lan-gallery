@@ -50,10 +50,10 @@ jobs:
           adb -s emulator-5554 shell getprop sys.boot_completed | grep -q 1 || { tail -40 "$RUNNER_TEMP/avd.log"; exit 1; }
           adb -s emulator-5554 shell cmd connectivity airplane-mode enable
           adb -s emulator-5554 shell input keyevent 82
-      - name: Fetch the verified previous source tree (50200)
+      - name: Fetch the verified previous source tree (50301)
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          ref: 77a9fe02a88baf08c7e777576768cc9a3a8a2fea
+          ref: 579963d941ce9d7ecc78f8ed7c2a4de985d361bc
           path: baseline
           persist-credentials: false
       - name: Install, open launcher and verify retained state after upgrade
@@ -67,7 +67,7 @@ jobs:
           python -m pip install PyYAML==6.0.2
           bash build.sh unsigned
           bash ../baseline/android/build.sh unsigned
-          BASELINE_APK="$PWD/../baseline/android/build/unsigned.apk" python -u test/upgrade.py
+          BASELINE_CODE=50301 BASELINE_APK="$PWD/../baseline/android/build/unsigned.apk" python -u test/upgrade.py
       - name: Verify foreground self-update with an isolated local HTTPS fixture
         working-directory: android
         env:

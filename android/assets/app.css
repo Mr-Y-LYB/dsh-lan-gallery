@@ -1694,3 +1694,120 @@ nav [aria-current] .power {stroke-dasharray:11}
 .lg-root .lg-dialog .install-actions .install-now:disabled {opacity:.66}
 .update-offer #offerTitle:focus {outline:none}
 .update-offer > :not(ul) {flex:none}
+
+/* Compact update center: version and check first, secondary controls folded. */
+.lg-root .updates .version-overview{margin:12px 0 0;padding:12px 12px 8px;border-radius:20px;background:var(--surface)}
+.lg-root .updates .build-line{padding:0;gap:8px}
+.lg-root .updates .version-identity{display:flex;align-items:center;gap:10px}
+.lg-root .updates .version-icon{width:44px;height:44px;border-radius:14px;background:var(--tint);color:var(--ink);display:grid;place-items:center;flex:none}
+.lg-root .updates .version-icon svg{width:24px;height:24px}
+.lg-root .updates .version-identity strong{font-weight:650;color:var(--fg)}
+.lg-root .updates .version-identity small{margin:2px 0 0}
+.lg-root .updates .build-line .check-now{padding:9px 12px;min-height:48px;color:var(--primary);background:var(--accent);font-size:.875rem}
+.lg-root .updates .build-line .check-now svg{width:18px;height:18px}
+.lg-root .updates .update-status:not(:empty){margin:8px 0 0;padding:0;min-height:20px;color:var(--muted)}
+.lg-root .updates .update-status strong{color:var(--accent)}
+.lg-root .updates .available-notes ul,.lg-root .updates .version-log ul{margin:6px 0 0;padding-inline-start:20px;color:var(--muted);font-size:.875rem;line-height:1.6}
+.lg-root .updates .available-notes li,.lg-root .updates .version-log li{margin-block:4px}
+.lg-root .updates .available-notes li::marker,.lg-root .updates .version-log li::marker{color:var(--accent)}
+.lg-root .updates .version-log{padding:14px 4px 12px}
+.lg-root .updates .version-log-head{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.lg-root .updates .version-log h3{border:0;margin:0;padding:0;color:var(--fg);font-weight:600}
+.lg-root .updates .more-updates{border-radius:16px;background:var(--surface);padding:0 10px}
+.lg-root .updates .disclosure-row{justify-content:flex-start;min-height:58px;padding:10px 2px;gap:10px}
+.lg-root .updates .disclosure-row .more-title{flex:1;color:var(--fg);font-weight:500}
+.lg-root .updates .disclosure-row .more-title small{margin:2px 0 0;font-size:.75rem;font-weight:400}
+.lg-root .updates .disclosure-row > svg:first-child{width:22px;height:22px;color:var(--accent)}
+.lg-root .updates .disclosure-row > svg:last-child{width:18px;height:18px;color:var(--muted)}
+.lg-root .updates .disclosure-row[aria-expanded=true] > svg:last-child{transform:rotate(90deg)}
+.lg-root .updates .disclosure-row[aria-controls="updateHistory"]{border-top:1px solid var(--line)}
+.lg-root .updates #updateOptions,.lg-root .updates #updateHistory{padding:0 2px 6px}
+.lg-root .updates .update-controls{margin:0}
+.lg-root .updates .available-notes .install-actions button.install-now{background:var(--accent);color:var(--primary);justify-content:center}
+.lg-root .updates .available-notes .release-link{background:none;color:var(--accent);padding-inline:4px}
+
+/* Prompt workspace: Material-style cards, consistent round line icons, four-tab nav. */
+.prompt-page{padding-bottom:24px;display:flex;flex-direction:column;gap:12px}
+.prompt-page .prompt-page-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.prompt-page .prompt-page-head h1{margin:0;font-size:clamp(1.65rem,5vw,2rem)}
+.prompt-page .prompt-page-head p{margin:4px 0 0;color:var(--muted);font-size:.875rem}
+.prompt-page .prompt-settings-button{width:48px;min-width:48px;height:48px;padding:0;display:grid;place-items:center;border-radius:50%;flex:none}
+.prompt-page .prompt-model-card{display:flex;align-items:center;gap:12px;padding:12px;border-radius:20px;background:var(--surface);min-width:0}
+.prompt-model-icon{width:44px;height:44px;border-radius:14px;color:var(--ink);background:var(--tint);display:grid;place-items:center;flex:none}
+.prompt-model-card>div{flex:1;min-width:0;overflow-wrap:anywhere}
+.prompt-model-card strong,.prompt-model-card small{display:block}
+.prompt-model-card small{margin-top:4px;color:var(--muted);font-size:.75rem}
+.prompt-page .group-heading{margin:4px 0 0}
+.prompt-modes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.prompt-modes button{position:relative;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:9px;min-height:88px;border:1px solid var(--line);border-radius:18px;background:var(--sheet);padding:12px;color:var(--fg);text-align:start;overflow:hidden}
+.prompt-modes button[aria-pressed=true]{background:var(--tint);border-color:var(--accent);color:var(--ink)}
+.prompt-modes button i{position:absolute;right:8px;top:8px;border-radius:50%;width:20px;height:20px;background:var(--accent);color:var(--primary);display:grid;place-items:center}
+.prompt-modes button i svg{width:14px;height:14px}
+.prompt-modes button>svg{width:24px;height:24px}
+.prompt-modes button span{font-size:.82rem;line-height:1.4;overflow-wrap:anywhere}
+.prompt-page .prompt-card{padding:14px 16px;background:var(--sheet);border:1px solid var(--line);border-radius:20px;display:grid;gap:12px;min-width:0}
+.prompt-page .prompt-card h2{font-size:1rem;font-weight:600;margin:0;color:var(--fg)}
+.prompt-page .prompt-toolbar{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.prompt-page .prompt-toolbar .help{margin:0}
+.prompt-page .style-choice{display:flex;gap:8px;flex-wrap:wrap}
+.prompt-page .style-choice button[aria-pressed=true]{background:var(--accent);color:var(--primary)}
+.prompt-page .prompt-card .help{margin:0;overflow-wrap:anywhere}
+.prompt-page .prompt-card label{display:grid;gap:6px;margin:0}
+.prompt-page .prompt-card textarea,.prompt-page .prompt-card input{box-sizing:border-box;width:100%;margin:0;min-width:0;max-width:100%}
+.prompt-page .prompt-image-drop{display:flex;align-items:center;gap:12px;min-height:84px;background:var(--surface);color:var(--fg);border:1px solid var(--line);border-radius:15px;padding:12px;text-align:left}
+.prompt-page .prompt-image-drop>svg{margin:8px;width:28px;height:28px;color:var(--accent);flex:none}
+.prompt-page .prompt-image-drop img{width:80px;height:80px;object-fit:contain;border-radius:8px;background:var(--bg);flex:none}
+.prompt-page .prompt-image-drop small{display:block;color:var(--muted);margin-top:4px;font-size:.75rem}
+.prompt-page .privacy-note{display:flex;align-items:flex-start;gap:6px}
+.prompt-page .privacy-note svg{width:16px;height:16px;flex:none;margin-top:2px}
+.prompt-page .prompt-actions{display:flex;gap:8px;flex-wrap:wrap}
+.prompt-page button{min-height:48px;min-width:48px}
+.prompt-page .primary-action button.filled{flex:1;display:flex;align-items:center;justify-content:center;gap:8px}
+.prompt-page .prompt-note{font-size:.875rem;line-height:1.5;color:var(--accent);padding:0 8px;overflow-wrap:anywhere}
+@media(min-width:740px){.prompt-page{max-width:760px;margin-inline:auto;width:min(100%,760px)}}
+@media(max-width:340px){.prompt-page .prompt-modes button{padding:10px 7px}.prompt-page .prompt-modes button i{right:4px}.lg-root nav button{min-width:0}}
+
+@media(max-width:699px){
+  .lg-root nav button{width:auto;flex:1 1 0;max-width:none;min-width:0;padding-inline:2px}
+  .lg-root nav button span{width:clamp(48px,17vw,66px)}
+}
+.prompt-page{box-sizing:border-box}
+.prompt-page .prompt-image-drop{justify-content:flex-start}
+.prompt-page .prompt-card .primary-action{margin-top:2px}
+.jelly-toast{position:absolute;z-index:100;pointer-events:none;bottom:calc(var(--nav) + 10px);left:50%;width:min(420px,calc(100% - 28px));transform:translateX(-50%)}
+.jelly-toast-card{position:relative;display:flex;align-items:center;gap:10px;min-height:56px;padding:12px 14px 15px;overflow:hidden;background:var(--sheet);color:var(--fg);border:1px solid var(--line);border-radius:18px;box-shadow:0 6px 24px #0003;transform-origin:50% 100%;animation:jelly-in 260ms cubic-bezier(.2,.8,.2,1) both}
+.jelly-icon{width:26px;height:26px;border-radius:50%;background:var(--accent);color:var(--primary);display:grid;place-items:center;flex:none;animation:jelly-icon-pop 230ms cubic-bezier(.34,1.45,.64,1) both}
+.jelly-icon svg{width:16px;height:16px}
+.jelly-toast-card[data-kind=error] .jelly-icon{background:var(--danger);color:var(--sheet)}
+.jelly-toast-card[data-kind=pending] .jelly-icon{background:var(--tint);color:var(--ink)}
+.jelly-toast-card[data-kind=pending] .jelly-icon svg{animation:jelly-spin 900ms linear infinite}
+.jelly-text{font-size:.875rem;line-height:1.45;font-weight:500;overflow-wrap:anywhere;min-width:0;flex:1}
+.jelly-progress{position:absolute;height:2px;bottom:5px;left:14px;right:14px;border-radius:2px;background:var(--accent);transform-origin:0 50%;animation:jelly-time 3400ms linear both;opacity:.65}
+@keyframes jelly-in{0%{opacity:.25;transform:translateY(18px) scale(.96,.91)}72%{opacity:1;transform:translateY(-3px) scale(1.012,1.025)}100%{opacity:1;transform:none}}
+@keyframes jelly-icon-pop{0%{transform:scale(.68)}75%{transform:scale(1.12)}100%{transform:none}}
+@keyframes jelly-spin{to{transform:rotate(360deg)}}
+@keyframes jelly-time{from{transform:scaleX(1)}to{transform:scaleX(0)}}
+:root[data-motion=reduce] .jelly-progress{display:none}
+
+/* Lucian-style moving outline and Kubai-style 24-grid layered pictograms.
+   All animated elements are decorative; target geometry and readable text stay fixed. */
+.prompt-modes{position:relative;isolation:isolate}
+.prompt-modes button{overflow:visible}
+.prompt-modes button[aria-pressed=true]{border-color:transparent}
+.prompt-modes button.lg-push:not(summary)::after{display:none}
+.prompt-modes .choice-frame{font-size:0;overflow:visible}
+.prompt-modes .choice-mark{z-index:1}
+.prompt-modes [aria-pressed=true] .choice-mark .tick{stroke-dasharray:22;animation:trace .28s var(--ease)}
+.prompt-modes .prompt-doc,.prompt-modes .prompt-photo{fill:currentColor;fill-opacity:0;transition:fill-opacity .18s}
+.prompt-modes [aria-pressed=true] .prompt-doc,.prompt-modes [aria-pressed=true] .prompt-photo,.prompt-modes [aria-pressed=true] .frame{fill-opacity:.12}
+.prompt-modes [aria-pressed=true] .prompt-line{stroke-dasharray:14;animation:prompt-write .28s var(--ease) both}
+.prompt-modes [aria-pressed=true] .prompt-line.b{animation-delay:.045s}
+.prompt-modes [aria-pressed=true] .prompt-line.c{animation-delay:.09s}
+.prompt-modes [aria-pressed=true] .orb,.prompt-modes [aria-pressed=true] .prompt-orb{animation:sunrise .30s var(--ease) both}
+.prompt-modes [aria-pressed=true] .ridge,.prompt-modes [aria-pressed=true] .prompt-ridge{animation:prompt-ridge-rise .26s var(--ease)}
+.prompt-modes [aria-pressed=true] .prompt-stack{animation:prompt-stack-slide .26s var(--ease)}
+@keyframes prompt-write{from{stroke-dashoffset:14;opacity:.3}to{stroke-dashoffset:0;opacity:1}}
+@keyframes prompt-ridge-rise{from{transform:translateY(2px);opacity:.45}to{transform:none;opacity:1}}
+@keyframes prompt-stack-slide{from{transform:translate(-2px,2px);opacity:.45}to{transform:none;opacity:1}}
+nav [aria-current] .prompt-nav-lines{stroke-dasharray:32;animation:prompt-write .30s var(--ease)}
+nav [aria-current] .prompt-nav-star{transform-origin:20px 4px;animation:glint .32s var(--ease)}

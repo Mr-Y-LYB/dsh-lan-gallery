@@ -62,7 +62,7 @@ with sync_playwright() as pw:
     pause(13)
     step("nav button:nth-child(2)")
     step(".choices button:nth-child(4)")
-    step("nav button:nth-child(3)")
+    step("nav button:nth-child(4)")
     step(".theme-row",hold=15)
     step(".appearance [role=radio]:nth-child(3)",4,14)
     step(".theme-row",hold=14)

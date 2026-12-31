@@ -6,6 +6,13 @@ from pathlib import Path
 import ssl,tempfile,shutil,hashlib,json,threading,http.server,os
 import subprocess as sp,re,time,xml.etree.ElementTree as ET
 pkg="cn.dsh.gallery.preview"
+root=Path(__file__).resolve().parents[2]
+manifest=ET.parse(root/"AndroidManifest.xml").getroot()
+ns="{http://schemas.android.com/apk/res/android}"
+BASE_CODE=int(manifest.attrib[ns+"versionCode"])
+BASE_VERSION=manifest.attrib[ns+"versionName"]
+NEXT_CODE=BASE_CODE+1
+NEXT_VERSION=BASE_VERSION+".1" if BASE_VERSION.count(".")==2 else BASE_VERSION.rsplit(".",1)[0]+"."+str(int(BASE_VERSION.rsplit(".",1)[1])+1)
 def adb(*args):
  return sp.check_output(["adb",*map(str,args)],timeout=35).decode(errors="replace").strip()
 def sh(*args):return adb('shell',*args)
@@ -46,10 +53,10 @@ class HTTPS(http.server.BaseHTTPRequestHandler):
  def do_GET(self):
   global attempts
   if self.path.startswith("/repos/Mr-Y-LYB/dsh-lan-gallery/releases?"):
-   data=json.dumps([dict(name="Dshgallery v0.5.3.2",tag_name="android-50302",draft=False,
-    prerelease=False,body="• 新版提醒测试\n• 更新确认测试",assets=[dict(name="DSH-Gallery-50302.apk",
+   data=json.dumps([dict(name=f"Dshgallery v{NEXT_VERSION}",tag_name=f"android-{NEXT_CODE}",draft=False,
+    prerelease=False,body="• 新版提醒测试\n• 更新确认测试",assets=[dict(name=f"DSH-Gallery-{NEXT_CODE}.apk",
     state="uploaded",size=len(blob),digest="sha256:"+hashlib.sha256(blob).hexdigest())])]).encode()
-  elif self.path.endswith("/DSH-Gallery-50302.apk"):
+  elif self.path.endswith(f"/DSH-Gallery-{NEXT_CODE}.apk"):
    attempts+=1
    self.send_response(302)
    self.send_header("Location","https://release-assets.githubusercontent.com/update.apk")
@@ -78,13 +85,13 @@ with tempfile.TemporaryDirectory() as td:
  change("AndroidManifest.xml","<application ",'<application android:networkSecurityConfig="@xml/testnet" ')
  change("src/UpdateJob.java","new URL(url).openConnection()", 'new URL("https://localhost:18443"+new URL(url).getFile()).openConnection()')
  run("bash","build.sh","preview",cwd=a)
- old=a/'build/DSH-Gallery-50301-preview.apk'
- change("AndroidManifest.xml",'versionCode="50301"','versionCode="50302"')
- change("AndroidManifest.xml",'versionName="0.5.3.1"','versionName="0.5.3.2"')
- change("assets/app.js",'["v0.5.3.1"','["v0.5.3.2"')
- (a/'releases/50302.md').write_text("v0.5.3.2\n")
+ old=a/f"build/DSH-Gallery-{BASE_CODE}-preview.apk"
+ change("AndroidManifest.xml",f'versionCode="{BASE_CODE}"',f'versionCode="{NEXT_CODE}"')
+ change("AndroidManifest.xml",f'versionName="{BASE_VERSION}"',f'versionName="{NEXT_VERSION}"')
+ change("assets/app.js",f'["v{BASE_VERSION}"',f'["v{NEXT_VERSION}"')
+ (a/f"releases/{NEXT_CODE}.md").write_text(f"v{NEXT_VERSION}\n")
  run("bash","build.sh","preview",cwd=a)
- blob=(a/'build/DSH-Gallery-50302-preview.apk').read_bytes()
+ blob=(a/f"build/DSH-Gallery-{NEXT_CODE}-preview.apk").read_bytes()
  attempts=0
  server=http.server.ThreadingHTTPServer(("127.0.0.1",18443),HTTPS)
  ctx=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER);ctx.load_cert_chain(cert,d/"loop.key")
@@ -100,7 +107,7 @@ with tempfile.TemporaryDirectory() as td:
   tap("检查更新");find("发现新版本")
   tap("关闭版本与更新")
   sh("am","force-stop",pkg)
-  launch();find("发现新版本");find("v0.5.3.2")
+  launch();find("发现新版本");find("v"+re.escape(NEXT_VERSION))
   tap("立即更新")
   find("Allow from this source|switch_widget","settings")
   back();find("尚未允许")
@@ -116,16 +123,16 @@ with tempfile.TemporaryDirectory() as td:
   tap("重试更新")
   tap("^Cancel$|^取消$","packageinstaller",25)
   find("已取消安装|系统未完成安装")
-  assert "versionCode=50301 " in sh("dumpsys","package",pkg)
-  print("PASS system cancellation retains 50301")
+  assert f"versionCode={BASE_CODE} " in sh("dumpsys","package",pkg)
+  print(f"PASS system cancellation retains {BASE_CODE}")
   # A resumed WebView may expose the original accessible action name until
   # it gets focus again. Both labels are the same primary install action.
   tap("^(重试更新|立即更新)$")
   tap("^Update$|^Install$|^安装$|^更新$","packageinstaller",25)
   for i in range(35):
-   if "versionCode=50302 " in sh("dumpsys","package",pkg):break
+   if f"versionCode={NEXT_CODE} " in sh("dumpsys","package",pkg):break
    time.sleep(1)
-  assert "versionCode=50302 " in sh("dumpsys","package",pkg)
+  assert f"versionCode={NEXT_CODE} " in sh("dumpsys","package",pkg)
   print("PASS upgraded package visible via package manager")
   # Package metadata changes before the replacing transaction and the
   # installer transition finish. Synchronize on the launcher, not am -W.
@@ -138,7 +145,8 @@ with tempfile.TemporaryDirectory() as td:
    except AssertionError:
     if turn:raise
   tap("^设备$");tap("版本与更新",scroll=True)
-  find("v0.5.3.2")
+  find("v"+re.escape(NEXT_VERSION))
+  tap("更新设置",scroll=True)
   find("自动安装更新",scroll=True)
   assert any(x=="自动安装更新" and k=="false" for _ in range(3) for x,b,p,c,k in dump())
   print("PASS foreground install, real PackageInstaller, matching signer, entry point and no auto opt-in")

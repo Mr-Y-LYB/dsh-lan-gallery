@@ -175,7 +175,7 @@ public final class Probe extends Instrumentation {
     expect("!document.querySelector('[role=dialog]')", "return from dialog");
     eval("document.querySelectorAll('nav button')[1].click()");
     expect("document.querySelector('.studio').offsetHeight>0", "studio tab");
-    eval("document.querySelectorAll('nav button')[2].click()");
+    eval("Array.from(document.querySelectorAll('nav button')).find(b=>b.innerText.trim()==='设备').click()");
     expect("document.querySelector('.devices').offsetHeight>0", "device tab");
     expect("document.querySelector('#folderValue').innerText.includes('Download/DSH Gallery')",
         "default folder label");
@@ -719,7 +719,22 @@ public final class Probe extends Instrumentation {
           byte[] blob = java.nio.file.Files.readAllBytes(f.toPath());
           check(Arrays.equals(synthetic, (byte[])call(activity, "wrap", blob, false)), "keystore retained");
           expect("localStorage.getItem('upgrade-test')==='stored'", "WebView state retained");
-          eval("document.querySelectorAll('nav button')[2].click()");
+          // Exercise actual native private storage via the packaged bridge, without a real provider.
+          eval("request('/prompt/save',{data:{url:'https://fixture.invalid/v1',model:'fixture-vision',key:'fixture-api-key-123456',guide:'fixture-guide-text'}}).then(r=>window.promptSaved=r).catch(e=>window.promptFailure=e.message)");
+          expect("window.promptSaved?.configured===true && !('key' in window.promptSaved) && window.promptSaved.url.endsWith('/chat/completions')","prompt API configuration through native bridge without key echo");
+          File protectedConfig=new File(getTargetContext().getNoBackupFilesDir(),"prompt-api.enc");
+          check(protectedConfig.isFile(),"encrypted API config file");
+          String stored=new String(java.nio.file.Files.readAllBytes(protectedConfig.toPath()),"ISO-8859-1");
+          check(!stored.contains("fixture-api-key-123456")&&!stored.contains("fixture-guide-text"),"no clear API key or guide in private file");
+          eval("request('/prompt/config').then(r=>window.promptReload=r)");
+          expect("window.promptReload?.guide==='fixture-guide-text' && !('key' in window.promptReload)","Keystore decrypt and native readback");
+          eval("request('/prompt/save',{data:{url:'https://other.invalid/v1',model:'fixture-vision',key:'',guide:'fixture-guide-text'}}).catch(e=>window.hostRejected=e.message)");
+          expect("window.hostRejected?.includes('重新输入')","key is never implicitly reused for a different endpoint");
+          eval("request('/prompt/reset').then(r=>window.promptReset=r)");
+          expect("window.promptReset?.configured===false","clear encrypted API config");
+          check(!protectedConfig.exists(),"API private config removed");
+
+          eval("Array.from(document.querySelectorAll('nav button')).find(b=>b.innerText.trim()==='设备').click()");
           expect("document.querySelector('.updates-row')", "device settings");
           eval("document.querySelector('.updates-row').click()");
           expect("document.querySelector('.updates .check-now')", "update controls");
