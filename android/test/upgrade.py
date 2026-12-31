@@ -101,6 +101,34 @@ def emulator(d,first,second,other,probe):
     exercise("after")
     print("PASS actual in-place upgrade, rejected mismatched signer, retained Keystore and WebView state")
 
+def schedule_regression(first,second):
+    """Android 15 specifically enforces ACCESS_NETWORK_STATE on network jobs."""
+    import time
+    serial=os.environ["ANDROID_SERIAL"]
+    assert re.fullmatch("emulator-[0-9]+",serial)
+    def adb(*args):return run("adb","-s",serial,*args).decode()
+    assert adb("shell","getprop","ro.kernel.qemu").strip()=="1"
+    assert int(adb("shell","getprop","ro.build.version.sdk").strip())>=34
+    assert identity not in adb("shell","pm","list","packages",identity)
+    def launch():
+        adb("shell","am","start","-W","-n",identity+"/cn.dsh.gallery.MainActivity")
+        time.sleep(2)
+    def registered():
+        dump=adb("shell","dumpsys","jobscheduler")
+        return any(re.search(r"/501:\s+.*"+re.escape(identity)+r"/cn\.dsh\.gallery\.UpdateJob",line)
+                   for line in dump.splitlines() if "JOB #" in line)
+    assert "Success" in adb("install",first)
+    launch()
+    assert not registered(),"baseline unexpectedly registered missing-permission job"
+    print("PASS old APK on Android 14+ reproduces absent registered job",flush=True)
+    assert "Success" in adb("install","-r",second)
+    launch()
+    for _ in range(15):
+        if registered():break
+        time.sleep(1)
+    assert registered(),"candidate failed to register periodic network job"
+    print("PASS new APK on Android 14+ registers periodic job with ACCESS_NETWORK_STATE",flush=True)
+
 with tempfile.TemporaryDirectory() as tmp:
     d=Path(tmp)
     (d/"build-tools").mkdir()
@@ -133,5 +161,7 @@ with tempfile.TemporaryDirectory() as tmp:
     probe=d/"probe.apk"
     run(bt/"apksigner","sign","--ks",d/"a.p12","--ks-pass","env:PIN","--out",probe,
         d/"probe-unsigned.apk",env={"PIN":a["PIN"]})
-    if os.environ.get("DSH_DISPOSABLE_AVD")=="yes":
+    if os.environ.get("DSH_SCHEDULE_ONLY")=="yes":
+        schedule_regression(first,second)
+    elif os.environ.get("DSH_DISPOSABLE_AVD")=="yes":
         emulator(d,first,second,other,probe)

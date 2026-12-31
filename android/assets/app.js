@@ -267,7 +267,29 @@ function UpdateSheet({version, initial, close, closing, compact}) {
   const [result, setResult]=useState(initial);
   const [config, configure]=useState({});
   const [authorizing, setAuthorizing]=useState(false);
+  const [scheduleBusy,setScheduleBusy]=useState(false);
+  const [scheduleHint,setScheduleHint]=useState("");
+  const scheduleLock=useRef(false);
   const serial=useRef(0);
+  async function retrySchedule(){
+    if(scheduleLock.current||authorizing)return;
+    scheduleLock.current=true;
+    setScheduleBusy(true);
+    setScheduleHint("");
+    showToast("正在重新安排后台检查…","pending","schedule-retry");
+    const id=++serial.current;
+    try{
+      const data=await request("/update/schedule");
+      if(id===serial.current)configure(data);
+      const message=data.restricted?"系统限制后台运行，请打开应用设置":
+        data.scheduled?"后台检查已安排":data.scheduleReason||"系统暂未接受后台检查，请稍后重试";
+      setScheduleHint(message);
+      showToast(message,data.scheduled&&!data.restricted?"ok":"error","schedule-retry");
+    }catch(e){
+      setScheduleHint(e.message||"重新安排后台检查失败");
+      showToast(e.message||"重新安排后台检查失败","error","schedule-retry");
+    }finally{scheduleLock.current=false;setScheduleBusy(false);}
+  }
   async function preferences(path="/update/config") {
     const id=++serial.current;
     setAuthorizing(true);
@@ -327,7 +349,7 @@ function UpdateSheet({version, initial, close, closing, compact}) {
     h("button",{"aria-expanded":expanded===id,"aria-controls":"log"+id,onClick:()=>expand(expanded===id?"":id)},
       h("span",null,label,summary && h("small",null,summary)),symbol(glyphs.arrow)),
     h("p",{hidden:expanded!==id,id:"log"+id},text));
-  const background=config.restricted?"系统限制后台运行":config.scheduled===false?"后台任务未排入系统":config.scheduled?"已安排后台检查":"正在读取后台状态";
+  const background=scheduleBusy?"正在重新安排…":config.restricted?"系统限制后台运行":config.scheduled===false?"后台任务未排入系统":config.scheduled?"已安排后台检查":"正在读取后台状态";
   return h("div",{className:"lg-scrim sheet-layer"+(closing?" closing":""),
         onClick:e=>{if(e.currentTarget===e.target)close()}},
     h("section",{className:"lg-dialog appearance updates",role:"dialog","aria-modal":true,"aria-labelledby":"updateTitle"},
@@ -357,7 +379,7 @@ function UpdateSheet({version, initial, close, closing, compact}) {
         h("ul",null,
           h("li",null,"选择工作流后手动设置基础宽高与常用画幅。"),
           h("li",null,"正向提示词一键清空，负面提示词默认折叠。"),
-          h("li",null,"应用更新显示真实下载进度，支持镜像与官方源回退。"),
+          h("li",null,"更新显示下载进度、镜像回退，并修复后台检查注册。"),
           h("li",null,"合并重复 API 设置入口；旧插件仍按原工作流生成。"))),
       h("div",{className:"more-updates"},
         h("button",{className:"disclosure-row","aria-expanded":showOptions,"aria-controls":"updateOptions",onClick:()=>setShowOptions(!showOptions)},
@@ -373,11 +395,12 @@ function UpdateSheet({version, initial, close, closing, compact}) {
             h("button",{className:"notify-row","aria-label":config.notify?"管理更新通知":"允许更新通知",
                 disabled:authorizing,onClick:()=>preferences("/update/notify")},
               h("span",null,"更新通知"),h("span",{className:"notify-meta"},h("small",null,config.notify==null?"读取中…":config.notify?"已允许":"未开启"),symbol(glyphs.arrow)))),
-          h("div",{className:"schedule-line","aria-live":"polite","aria-busy":authorizing},
+          h("div",{className:"schedule-line","aria-live":"polite"},
             h("span",null,background),
             config.restricted ? button("查看后台限制","应用设置",()=>preferences("/update/background"),"fix")
-              : config.scheduled===false && h("button",{"aria-label":"重试后台调度",className:"fix"+(authorizing?" lg-working":""),"aria-disabled":authorizing,onClick:()=>{if(!authorizing)preferences()}},symbol(glyphs.refresh),authorizing?"检查中":"重试")),
-          detail("help","检查与安装说明","打开或返回应用时检查 GitHub，无法连接时检查备用镜像。下载自动回退，校验原签名后才会安装。后台任务约每 6 小时一次，执行时间由系统和网络决定。通知需单独授权。自动安装仅接受同包名、同签名的更高版本，可能需要系统确认。手动安装时请核对来源并保留旧应用。")),
+              : config.scheduled===false && h("button",{"aria-label":"重试后台调度",className:"fix"+(scheduleBusy?" lg-working":""),"aria-disabled":scheduleBusy||authorizing,onClick:retrySchedule},symbol(glyphs.refresh),scheduleBusy?"安排中":"重试")),
+          scheduleHint&&!scheduleBusy&&h("small",{className:"schedule-hint",role:"status"},scheduleHint),
+          detail("help","检查与安装说明","打开或返回应用时检查 GitHub，无法连接时检查备用镜像。重试后台调度只会重新注册系统任务，不会重复下载。下载自动回退，校验原签名后才会安装。后台任务约每 6 小时一次，执行时间由系统和网络决定。通知需单独授权。自动安装仅接受同包名、同签名的更高版本，可能需要系统确认。手动安装时请核对来源并保留旧应用。")),
         h("button",{className:"disclosure-row","aria-expanded":showHistory,"aria-controls":"updateHistory",onClick:()=>setShowHistory(!showHistory)},
           symbol("M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5m4-1v5l3 2"),h("span",{className:"more-title"},"历史更新",h("small",null,"查看此前版本的更新内容")),symbol(glyphs.arrow)),
         h("div",{id:"updateHistory",hidden:!showHistory},

@@ -31,6 +31,11 @@ window.Phone={systemDark(){return matchMedia("(prefers-color-scheme:dark)").matc
          message: path==="/storage/default"?"已恢复默认保存位置":window.pick==="ok"?"保存位置已更新":"已取消，保存位置未改变",
          warning:localStorage.tree && window.revoked?"授权已失效，请重新选择":""};
     }
+    if(path==="/update/schedule"&&window.scheduleFixture){
+      const result={auto:true,allowed:true,notify:true,scheduled:window.scheduleFixture==="success",restricted:false,
+        scheduleReason:window.scheduleFixture==="success"?"":"系统暂未接受后台任务，请稍后重试"};
+      return setTimeout(()=>reply(id,"",result),500);
+    }
     if(path.startsWith("/update/")){
       if(path==="/update/enable")localStorage.install="yes";
       if(path==="/update/disable")localStorage.install="no";

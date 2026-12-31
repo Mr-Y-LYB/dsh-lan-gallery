@@ -1867,3 +1867,7 @@ nav [aria-current] .prompt-nav-star{transform-origin:20px 4px;animation:glint .3
 .studio .negative-state{font-size:.8125rem;color:var(--muted)}
 .studio .negative-editor{padding:0 12px 12px}
 .studio .negative-editor textarea{width:100%;box-sizing:border-box;margin:0;background:var(--sheet)}
+
+.updates .schedule-hint{display:block;margin:0 4px 6px;line-height:1.45;color:var(--muted);font-size:.75rem}
+.updates .schedule-line .lg-working svg{animation:turn .8s linear infinite}
+@media(prefers-reduced-motion:reduce){.updates .schedule-line .lg-working svg{animation:none}}

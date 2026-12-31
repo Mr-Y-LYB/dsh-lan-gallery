@@ -26,6 +26,7 @@ assert "application-label:'Dshgallery'" in text
 assert "sdkVersion:'29'" in text and "targetSdkVersion:'35'" in text
 assert [x for x in text.splitlines() if x.startswith("uses-permission:")] == [
     "uses-permission: name='android.permission.INTERNET'",
+    "uses-permission: name='android.permission.ACCESS_NETWORK_STATE'",
     "uses-permission: name='android.permission.RECEIVE_BOOT_COMPLETED'",
     "uses-permission: name='android.permission.POST_NOTIFICATIONS'",
     "uses-permission: name='android.permission.REQUEST_INSTALL_PACKAGES'",

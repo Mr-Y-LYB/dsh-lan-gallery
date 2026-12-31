@@ -548,7 +548,7 @@ public final class MainActivity extends Activity {
     if (!call.active() || g != gallery) throw new InterruptedIOException();
     JSONObject ok = new JSONObject().put("ok", true);
     if(path.startsWith("/prompt/")) return promptApi.dispatch(path,input,call);
-    if (path.equals("/update/config")) return UpdateJob.settings(this);
+    if (path.equals("/update/config") || path.equals("/update/schedule")) return UpdateJob.settings(this);
     if (path.equals("/update/disable")) {
       UpdateJob.disable(this);
       return UpdateJob.settings(this);

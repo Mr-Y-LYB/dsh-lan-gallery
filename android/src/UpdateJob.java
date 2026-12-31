@@ -27,17 +27,31 @@ public final class UpdateJob extends JobService {
     return prefs(c).getBoolean("auto",false) && c.getPackageManager().canRequestPackageInstalls();
   }
 
+  private static final class ScheduleResult {
+    final boolean registered;
+    final String reason;
+    ScheduleResult(boolean registered,String reason){this.registered=registered;this.reason=reason;}
+  }
   static boolean schedule(Context c,boolean now) {
+    return scheduleResult(c,now).registered;
+  }
+  private static ScheduleResult scheduleResult(Context c,boolean now) {
     try {
       JobScheduler jobs=c.getSystemService(JobScheduler.class);
       int id=now?NOW:PERIODIC;
-      if (jobs.getPendingJob(id)!=null) return true;
+      if(jobs==null)return new ScheduleResult(false,"系统任务服务不可用");
+      if (jobs.getPendingJob(id)!=null) return new ScheduleResult(true,"");
       JobInfo.Builder b=new JobInfo.Builder(id,new ComponentName(c,UpdateJob.class))
           .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY);
       if (!now) b.setPersisted(true).setPeriodic(6*60*60*1000L);
       else b.setMinimumLatency(0);
-      return jobs.schedule(b.build())==JobScheduler.RESULT_SUCCESS;
-    } catch(RuntimeException unavailable) {return false;}
+      boolean ok=jobs.schedule(b.build())==JobScheduler.RESULT_SUCCESS;
+      return new ScheduleResult(ok,ok?"":"系统拒绝排入后台任务");
+    } catch(SecurityException denied) {
+      return new ScheduleResult(false,"系统拒绝联网任务权限，请更新应用或检查后台限制");
+    } catch(RuntimeException unavailable) {
+      return new ScheduleResult(false,"系统暂未接受后台任务，请稍后重试");
+    }
   }
 
   static boolean notifyEnabled(Context c) {
@@ -64,10 +78,11 @@ public final class UpdateJob extends JobService {
   }
 
   static JSONObject settings(Context c) throws Exception {
+    ScheduleResult schedule=scheduleResult(c,false);
     return new JSONObject().put("auto",prefs(c).getBoolean("auto",false))
         .put("allowed",c.getPackageManager().canRequestPackageInstalls())
         .put("restricted",c.getSystemService(ActivityManager.class).isBackgroundRestricted())
-        .put("notify",notifyEnabled(c)).put("scheduled",schedule(c,false))
+        .put("notify",notifyEnabled(c)).put("scheduled",schedule.registered).put("scheduleReason",schedule.reason)
         .put("message",prefs(c).getString("status",""));
   }
 

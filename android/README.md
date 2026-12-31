@@ -175,3 +175,5 @@ adb shell am start -W -n cn.dsh.gallery.preview/cn.dsh.gallery.MainActivity
 ## 下载加速
 
 版本信息优先读取 GitHub 官方发布，连接失败时回退至项目 android-mirror 分支的 jsDelivr CDN 元数据。备用源可能存在缓存延迟。带 SHA-256 的标准安装包优先尝试 CDN；错误、慢速或校验失败后从 GitHub 官方 Release 重新下载。安装前校验文件长度、SHA-256（如发布信息存在）、包名、版本及 Android 原签名。下载时显示实时字节数、百分比、当前源和校验阶段。网络可用性及速度因地区而异。
+
+Android 14 及以上版本需要声明普通权限 `ACCESS_NETWORK_STATE` 才能注册带联网条件的后台更新任务。v0.5.5 补齐该权限，不需要额外弹窗授权；后台检查状态显示的是系统是否接受任务，而不是保证具体执行时刻。手动重试只重新注册任务，并显示成功或失败原因，不影响相邻的自动安装和通知设置。

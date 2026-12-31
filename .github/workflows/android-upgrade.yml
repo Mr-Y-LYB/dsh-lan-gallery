@@ -16,12 +16,18 @@ permissions:
 jobs:
   emulator:
     runs-on: ubuntu-24.04
-    timeout-minutes: 16
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        sdk: [30, 35]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - name: Prepare disposable Android 11 emulator
+      - name: Prepare disposable Android emulator
+        env:
+          EMULATOR_SDK: ${{ matrix.sdk }}
         run: |
           export JAVA_HOME="$JAVA_HOME_21_X64"
           echo "JAVA_HOME=$JAVA_HOME" >> "$GITHUB_ENV"
@@ -31,7 +37,7 @@ jobs:
             sudo setfacl -m "u:$(id -un):rw" /dev/kvm
           fi
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
-          image='system-images;android-30;google_apis;x86_64'
+          image="system-images;android-$EMULATOR_SDK;google_apis;x86_64"
           sdkmanager 'platform-tools' 'emulator' 'platforms;android-35' 'build-tools;35.0.0' "$image"
           export ANDROID_USER_HOME="$RUNNER_TEMP/android-user"
           export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
@@ -40,7 +46,7 @@ jobs:
           avd="$ANDROID_AVD_HOME/upgrade.avd"
           echo no | avdmanager create avd -n upgrade -k "$image" -d pixel_2 --path "$avd"
           test -s "$avd/config.ini"
-          printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-30\n' "$avd" > "$ANDROID_AVD_HOME/upgrade.ini"
+          printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-%s\n' "$avd" "$EMULATOR_SDK" > "$ANDROID_AVD_HOME/upgrade.ini"
           emulator -list-avds | tee "$RUNNER_TEMP/devices"
           grep -Fxq upgrade "$RUNNER_TEMP/devices"
           adb start-server
@@ -65,6 +71,7 @@ jobs:
         env:
           ANDROID_SERIAL: emulator-5554
           DSH_DISPOSABLE_AVD: 'yes'
+          DSH_SCHEDULE_ONLY: ${{ matrix.sdk == 35 && 'yes' || 'no' }}
         run: |
           python3 -m venv "$RUNNER_TEMP/test-venv"
           source "$RUNNER_TEMP/test-venv/bin/activate"
@@ -73,6 +80,7 @@ jobs:
           bash ../baseline/android/build.sh unsigned
           BASELINE_CODE=50400 BASELINE_APK="$PWD/../baseline/android/build/unsigned.apk" python -u test/upgrade.py
       - name: Verify foreground self-update with an isolated local HTTPS fixture
+        if: matrix.sdk == 30
         working-directory: android
         env:
           ANDROID_SERIAL: emulator-5554
