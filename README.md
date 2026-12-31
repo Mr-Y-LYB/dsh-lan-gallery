@@ -6,9 +6,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Mr-Y-LYB/dsh-lan-gallery/releases/tag/android-50400"><img src="https://img.shields.io/badge/Android-v0.5.4-116D66?style=flat&amp;logo=android&amp;logoColor=white&amp;labelColor=193748" alt="Android 正式版 v0.5.4"></a>
+  <a href="https://github.com/Mr-Y-LYB/dsh-lan-gallery/releases/tag/android-50500"><img src="https://img.shields.io/badge/Android-v0.5.5-116D66?style=flat&amp;logo=android&amp;logoColor=white&amp;labelColor=193748" alt="Android 正式版 v0.5.5"></a>
   <a href="android/AndroidManifest.xml"><img src="https://img.shields.io/badge/Android-10%2B-0768B3?style=flat&amp;labelColor=193748" alt="最低 Android 10"></a>
-  <a href="https://raw.githubusercontent.com/Mr-Y-LYB/dsh-lan-gallery/main/index.json"><img src="https://img.shields.io/github/package-json/v/Mr-Y-LYB/dsh-lan-gallery/main?label=DSH&amp;color=0768B3&amp;labelColor=193748" alt="DSH 插件 v0.5.3"></a>
+  <a href="https://raw.githubusercontent.com/Mr-Y-LYB/dsh-lan-gallery/main/index.json"><img src="https://img.shields.io/github/package-json/v/Mr-Y-LYB/dsh-lan-gallery/main?label=DSH&amp;color=0768B3&amp;labelColor=193748" alt="DSH 插件 v0.5.4"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/Mr-Y-LYB/dsh-lan-gallery?label=License&amp;color=116D66&amp;labelColor=193748" alt="MIT 许可证"></a>
   <a href="https://github.com/Mr-Y-LYB/dsh-lan-gallery/actions/workflows/android.yml"><img src="https://img.shields.io/github/actions/workflow/status/Mr-Y-LYB/dsh-lan-gallery/android.yml?branch=main&amp;label=Android%20CI&amp;labelColor=193748" alt="Android 主分支构建状态"></a>
 </p>
@@ -16,7 +16,8 @@
 <p align="center"><b>在手机上浏览电脑图库、离线保存原图、AI 优化提示词，并交给电脑上的 ComfyUI 生图。</b></p>
 
 <p align="center">
-  <a href="https://github.com/Mr-Y-LYB/dsh-lan-gallery/releases/download/android-50400/DSH-Gallery-50400.apk"><b>下载 Android 正式版</b></a>　·　
+  <a href="https://github.com/Mr-Y-LYB/dsh-lan-gallery/releases/download/android-50500/DSH-Gallery-50500.apk"><b>下载 Android 正式版</b></a>　·　
+  <a href="https://cdn.jsdelivr.net/gh/Mr-Y-LYB/dsh-lan-gallery@android-mirror/DSH-Gallery-50500.apk"><b>CDN 加速下载</b></a>　·　
   <a href="https://raw.githubusercontent.com/Mr-Y-LYB/dsh-lan-gallery/main/index.json"><b>获取 DSH 插件索引</b></a><br>
   <a href="#首次配对">首次配对</a>　·　
   <a href="#文档">文档</a>
@@ -24,19 +25,31 @@
 
 ## 选对安装入口
 
-**手机独立应用 · v0.5.4**<br>
-Android 10 及以上可[直接下载 APK](https://github.com/Mr-Y-LYB/dsh-lan-gallery/releases/download/android-50400/DSH-Gallery-50400.apk)。安装 Dshgallery 后打开「图库」，无需安装 DSH Go。首次从试装版转到正式版时，保留旧应用及其离线文件，在新应用中重新配对。后续版本在「设备 → 版本与更新」检查，v0.5.3.1 起可直接点击「立即更新」，按系统提示确认安装，无需启用自动安装或通知。若旧版内置升级受限，下载上述正式 APK 覆盖安装即可，无需卸载或清除数据。
+**手机独立应用 · v0.5.5**<br>
+Android 10 及以上可[直接下载 APK](https://github.com/Mr-Y-LYB/dsh-lan-gallery/releases/download/android-50500/DSH-Gallery-50500.apk)。安装 Dshgallery 后打开「图库」，无需安装 DSH Go。首次从试装版转到正式版时，保留旧应用及其离线文件，在新应用中重新配对。后续版本在「设备 → 版本与更新」检查，v0.5.3.1 起可直接点击「立即更新」，按系统提示确认安装，无需启用自动安装或通知。若旧版内置升级受限，下载上述正式 APK 覆盖安装即可，无需卸载或清除数据。
 
-[正式发布页](https://github.com/Mr-Y-LYB/dsh-lan-gallery/releases/tag/android-50400) · [APK 校验文件](https://github.com/Mr-Y-LYB/dsh-lan-gallery/releases/download/android-50400/DSH-Gallery-50400.apk.sha256) · [Android 使用说明](android/README.md)
+[正式发布页](https://github.com/Mr-Y-LYB/dsh-lan-gallery/releases/tag/android-50500) · [APK 校验文件](https://github.com/Mr-Y-LYB/dsh-lan-gallery/releases/download/android-50500/DSH-Gallery-50500.apk.sha256) · [CDN 备用下载](https://cdn.jsdelivr.net/gh/Mr-Y-LYB/dsh-lan-gallery@android-mirror/DSH-Gallery-50500.apk) · [Android 使用说明](android/README.md)
 
-**电脑端与 DSH Go 插件 · v0.5.3**<br>
-电脑需要运行 DeepSeek Harness 和「电脑图库」插件。已安装的兼容插件仍能看图。需要工作流发现、长提示词和进度时，请把电脑上的插件一并更新到 v0.5.3。使用目录链接或手工预览版时，请先看[迁移和回滚](docs/plugin.md#备份迁移与回滚)。想在 DSH Go 里使用生图面板、图库和会话工具，也可以在它的网页界面打开「插件 → 发现」，添加以下自定义索引。插件与独立应用分别更新，版本号无需相同。
+**电脑端与 DSH Go 插件 · v0.5.4**<br>
+电脑需要运行 DeepSeek Harness 和「电脑图库」插件。已安装的兼容插件仍能看图。需要工作流发现、长提示词、进度和基础分辨率控制时，请把电脑上的插件一并更新到 v0.5.4。使用目录链接或手工预览版时，请先看[迁移和回滚](docs/plugin.md#备份迁移与回滚)。想在 DSH Go 里使用生图面板、图库和会话工具，也可以在它的网页界面打开「插件 → 发现」，添加以下自定义索引。插件与独立应用分别更新，版本号无需相同。
 
 ~~~text
 https://raw.githubusercontent.com/Mr-Y-LYB/dsh-lan-gallery/main/index.json
 ~~~
 
-[插件安装说明](docs/plugin.md#安装和升级) · [查看索引](https://raw.githubusercontent.com/Mr-Y-LYB/dsh-lan-gallery/main/index.json) · [下载索引锁定的插件源码](https://github.com/Mr-Y-LYB/dsh-lan-gallery/archive/3cb1e7fb98c49a35681f1fe81b5b90f9fe910cb2.zip)
+[插件安装说明](docs/plugin.md#安装和升级) · [查看索引](https://raw.githubusercontent.com/Mr-Y-LYB/dsh-lan-gallery/main/index.json) · [下载索引锁定的插件源码](https://github.com/Mr-Y-LYB/dsh-lan-gallery/archive/beb7016be5b92928818b84009aa49e811210f6e9.zip)
+
+## 本次更新 · Android v0.5.5 / 插件 v0.5.4
+
+<p align="center">
+  <a href="docs/images/generate-resolution-055.png"><img width="42%" src="docs/images/generate-resolution-055.png" alt="紧凑生图页，折叠分辨率与负面提示词"></a>
+  <a href="docs/images/update-progress-055.png"><img width="42%" src="docs/images/update-progress-055.png" alt="更新下载弹层，显示实际字节进度与当前源"></a>
+</p>
+
+- 生图页支持电脑授权工作流的基础分辨率编辑、常用画幅、正向提示词一键清空；负面提示词默认折叠。
+- 更新弹窗显示下载进度、大小与速度；备用镜像不通、速度过慢或校验失败时重新选择 GitHub 官方源。CDN 与正式 APK 的 SHA-256 和签名一致；各地网络实际速度和可达性有所不同。
+- 修复 Android 14 及以上后台联网任务注册失败；重试显示独立状态与失败原因。
+- 提示词页只保留右上角 API 设置入口。截图为合成数据演示，不包含用户隐私。
 
 ## 首次配对
 
@@ -82,6 +95,7 @@ https://raw.githubusercontent.com/Mr-Y-LYB/dsh-lan-gallery/main/index.json
 
 - **工作流**　刷新已授权的模板列表。应用不会遍历电脑磁盘，旧插件仍可手动选择预设。
 - **长提示词**　手机和电脑均更新至 v0.5.3 后，单个任务序列化为 UTF-8 JSON 后最多 1 MiB，每个加密包不超过 12 KiB。传输中断可重试同一任务。旧插件另有 1600 字限制。
+- **分辨率**　电脑插件 v0.5.4 与手机 v0.5.5 支持部分已授权工作流的基础宽高修改。仅影响当次任务，不改电脑模板；不支持的模板保持原设置。
 - **生图进度**　通过电脑本机 ComfyUI 事件报告当前节点步数，数据足够时估算本阶段剩余时间。建议使用 Node.js 22.4 及以上。没有事件时仍可查看任务状态。
 
 ## 文档
