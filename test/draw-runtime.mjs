@@ -128,8 +128,15 @@ try{
   const task=first.jobs[0].task;
   await turn("status",{task});
   done=true;
-  const last=await turn("status",{task});
-  assert.deepEqual(last.jobs[0].result,{task});
+  // The actual submit returns before the upstream POST acknowledgement. A
+  // faster runner can reach status while that asynchronous POST is settling.
+  // Observe the same durable task until its completion; never enqueue again.
+  let last=await turn("status",{task});
+  for(let i=0;i<80&&!last.jobs.find(j=>j.task===task)?.result;i++){
+    await wait(50);
+    last=await req({op:"snapshot"});
+  }
+  assert.deepEqual(last.jobs.find(j=>j.task===task)?.result,{task});
   assert.equal((await req({op:"draw_result",task})).width,64);
   const toolResults=a.session.snapshotEvents(0,a.session.seq).filter(e=>e.type==="tool/result");
   assert(toolResults.length>=4&&!JSON.stringify(toolResults).includes("PRIVATE"));
