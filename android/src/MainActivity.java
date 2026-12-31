@@ -359,7 +359,7 @@ public final class MainActivity extends Activity {
     public void send(int id, String path, String value) {
       if (destroyed || !trusted) return;
       Request call = new Request();
-      if (value == null || path == null || value.length() > ("/draw".equals(path) || path.startsWith("/prompt/") ? 1048576 : 16000) || path.length() > 300) {
+      if (value == null || path == null || value.length() > ("/draw".equals(path) || path.startsWith("/prompt/") || path.equals("/chat") ? 1048576 : 16000) || path.length() > 300) {
         respond(call, id, "/draw".equals(path) ? "任务超过 1 MiB，原文已保留" : "输入无效或过长", null);
         return;
       }
@@ -547,7 +547,7 @@ public final class MainActivity extends Activity {
     Gallery g = call.session;
     if (!call.active() || g != gallery) throw new InterruptedIOException();
     JSONObject ok = new JSONObject().put("ok", true);
-    if(path.startsWith("/prompt/")) return promptApi.dispatch(path,input,call);
+    if(path.startsWith("/prompt/")) return promptApi.dispatch(path,input,call,chunk->{if(call.active())js("window.chatDelta && window.chatDelta("+id+","+JSONObject.quote(chunk)+")");});
     if (path.equals("/update/config") || path.equals("/update/schedule")) return UpdateJob.settings(this);
     if (path.equals("/update/disable")) {
       UpdateJob.disable(this);
@@ -684,6 +684,22 @@ public final class MainActivity extends Activity {
       call.check();
       if (gallery!=g) throw new RemoteError("连接已更改，请重新打开图库");
       return save(new Gallery.Image(info.outMimeType,new ByteArrayInputStream(r.data)), "Comfy-"+task,call);
+    }
+    if(path.equals("/chat")){
+      String op=input.optString("op");
+      if(!op.matches("ping|snapshot|submit|stop"))throw new RemoteError("不支持的会话操作");
+      if(!op.equals("ping")&&!input.optString("grant").matches(ID))throw new RemoteError("请先在电脑授权会话");
+      if(op.equals("submit")||op.equals("stop")){
+        if(!input.optString("task").matches(ID))throw new RemoteError("会话任务编号无效");
+      }
+      if(op.equals("submit")){
+        PromptWire.limited(input.optString("text"),ChatWire.MAX_TEXT);
+        byte[] photo=promptApi.remotePhoto(input.optString("token"));
+        input.remove("token");input.remove("image");
+        if(photo!=null)input.put("image",Base64.getEncoder().encodeToString(photo));
+        if(input.optString("text").trim().isEmpty()&&photo==null)throw new RemoteError("请输入消息或选择参考图");
+      }
+      return g.wire.request(call,"/chat",input).json();
     }
     if (path.equals("/draw")) {
       String op = input.getString("op");

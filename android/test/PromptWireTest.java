@@ -34,6 +34,24 @@ public class PromptWireTest {
     assert PromptWire.endpoint("https://test.invalid/v1/chat/completions").toString().equals("https://test.invalid/v1/chat/completions");
     for(String bad:new String[]{"http://test.invalid/v1","https://a:b@test.invalid/v1","https://test.invalid/v1?key=a","https://test.invalid/#foo"})
       fails(()->PromptWire.endpoint(bad),"HTTPS");
+    JSONObject saved=new JSONObject().put("url","https://api.deepseek.com/chat/completions").put("model","deepseek-flash").put("key","synthetic-stored-key").put("guide","never part of test");
+    JSONObject draft=new JSONObject().put("url","https://api.deepseek.com").put("model","deepseek-flash").put("key","");
+    JSONObject resolved=PromptWire.resolveConfig(draft,saved,false);
+    assert resolved.getString("key").equals("synthetic-stored-key")&&!resolved.has("guide");
+    draft.put("key","synthetic-new-key");
+    resolved=PromptWire.resolveConfig(draft,saved,false);
+    assert resolved.getString("key").equals("synthetic-new-key") && saved.getString("key").equals("synthetic-stored-key");
+    Fake draftRequest=new Fake(PromptWire.endpoint(resolved.getString("url")));
+    assert PromptWire.run(resolved,"",null,new Wire.Call(),true,u->draftRequest).has("message");
+    assert draftRequest.auth.equals("Bearer synthetic-new-key")&&!draftRequest.sent.toString("UTF-8").contains("never part of test");
+    draft.put("url","https://other.invalid").put("key","");
+    fails(()->PromptWire.resolveConfig(draft,saved,false),"地址变化");
+    draft.put("url","https://api.deepseek.com").put("key","Bearer synthetic");
+    fails(()->PromptWire.resolveConfig(draft,saved,false),"Bearer");
+    draft.put("key","synthetic\u200Bkey");
+    fails(()->PromptWire.resolveConfig(draft,saved,false),"不可见");
+    draft.put("key","synthetic-new-key").put("guide","retained");
+    assert PromptWire.resolveConfig(draft,saved,true).getString("guide").equals("retained");
     for(int mode=0;mode<3;mode++){
       String prompt=mode==1?"":"日落山脉";
       byte[] image=mode==0?null:new byte[]{1,2,3};
@@ -62,10 +80,10 @@ public class PromptWireTest {
     Fake fake=new Fake(PromptWire.endpoint(cfg.getString("url")));
     assert PromptWire.run(cfg,"",null,new Wire.Call(),true,u->fake).has("message");
     assert !fake.sent.toString("UTF-8").contains("自然光");
-    for(int status:new int[]{302,401,429,500}){
+    for(int status:new int[]{302,401,402,403,404,429,500}){
       Fake f=new Fake(PromptWire.endpoint(cfg.getString("url")));f.status=status;
       fails(()->PromptWire.run(cfg,"a",null,new Wire.Call(),false,u->f),
-        status==302?"重定向":status==401?"鉴权":status==429?"限流":"HTTP 500");
+        status==302?"重定向":status==429?"限流":"HTTP "+status);
       assert f.closed;
     }
     Fake truncated=new Fake(PromptWire.endpoint(cfg.getString("url")));

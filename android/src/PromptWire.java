@@ -44,6 +44,24 @@ final class PromptWire {
     if(!path.endsWith("/chat/completions"))path+="/chat/completions";
     return new URI("https",null,u.getHost(),u.getPort(),path,null,null).toURL();
   }
+  /** Resolve a draft without writing it; an existing credential never crosses to another endpoint. */
+  static JSONObject resolveConfig(JSONObject input,JSONObject saved,boolean includeGuide)throws Exception {
+    String url=endpoint(limited(input.getString("url"),2048)).toString();
+    String model=limited(input.getString("model").trim(),256);
+    String key=limited(input.optString("key").trim(),4096);
+    if(model.isEmpty())throw error("请输入模型名称");
+    if(key.isEmpty()){
+      if(!url.equals(saved.optString("url")))throw error("API 地址变化，请重新输入对应的 API Key");
+      key=saved.optString("key");
+    }
+    if(key.isEmpty())throw error("请输入有效 API Key");
+    // Authorization is a raw HTTP Bearer token. Reject pasted header names or invisible/control characters rather than silently altering them.
+    if(key.regionMatches(true,0,"Bearer ",0,7))throw error("请仅填写原始 API Key，不加 Bearer 前缀");
+    for(int i=0;i<key.length();i++)if(key.charAt(i)<=32||key.charAt(i)>126)throw error("API Key 含有空格或不可见字符，请重新复制原始 Key");
+    JSONObject cfg=new JSONObject().put("url",url).put("model",model).put("key",key);
+    if(includeGuide)cfg.put("guide",limited(input.optString("guide",DEFAULT_GUIDE),MAX_GUIDE));
+    return cfg;
+  }
   static JSONObject body(JSONObject cfg,String prompt,byte[] photo,boolean test,String style) throws Exception {
     JSONArray messages=new JSONArray();
     if(test)messages.put(new JSONObject().put("role","user").put("content","Reply with OK."));
@@ -62,6 +80,15 @@ final class PromptWire {
     if(!test&&photo==null){JSONObject msg=messages.getJSONObject(1);msg.put("content",msg.getJSONArray("content").getJSONObject(0).getString("text"));}
     return new JSONObject().put("model",cfg.getString("model")).put("messages",messages).put("stream",false);
   }
+  static Wire.RemoteError statusError(int code){
+        if(code==401)return error("API 鉴权失败（HTTP 401）：服务端拒绝该 Key，请核对服务商、Key 状态及权限");
+        if(code==403)return error("API 访问被拒绝（HTTP 403）：请检查服务商访问策略、网络出口及模型权限");
+        if(code==402)return error("API 余额不足（HTTP 402），请检查服务商账户");
+        if(code==404)return error("API 接口或模型不存在（HTTP 404），请核对地址和模型 ID");
+        if(code==429)return error("API 限流或额度不足，请稍后重试");
+        if(code>=300&&code<400)return error("API 重定向已阻止，请填写最终 HTTPS 地址");
+        return error("API 请求失败（HTTP "+code+"），请检查地址、模型和图片支持");
+  }
   static JSONObject run(JSONObject cfg,String prompt,byte[] img,Wire.Call call,boolean test,Transport transport)throws Exception{
     return run(cfg,prompt,img,call,test,transport,"general");
   }
@@ -75,12 +102,7 @@ final class PromptWire {
       c.setRequestProperty("Authorization","Bearer "+cfg.getString("key"));c.setFixedLengthStreamingMode(body.length);
       try(OutputStream out=c.getOutputStream()){call.check();out.write(body);}
       int code=c.getResponseCode();
-      if(code!=200){
-        if(code==401||code==403)throw error("API 鉴权失败，请核对 Key 和模型权限");
-        if(code==429)throw error("API 限流或额度不足，请稍后重试");
-        if(code>=300&&code<400)throw error("API 重定向已阻止，请填写最终 HTTPS 地址");
-        throw error("API 请求失败（HTTP "+code+"），请检查地址、模型和图片支持");
-      }
+      if(code!=200)throw statusError(code);
       JSONObject result;
       try(InputStream in=c.getInputStream()){result=new JSONObject(new String(read(in,MAX_RESPONSE,call),StandardCharsets.UTF_8));}
       JSONObject choice=result.getJSONArray("choices").getJSONObject(0);

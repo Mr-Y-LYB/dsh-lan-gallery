@@ -263,6 +263,26 @@ final class Wire {
     }
   }
 
+  private Reply chatUpload(Call call,JSONObject input)throws Exception {
+    byte[] bytes=input.toString().getBytes(UTF_8);
+    if(bytes.length>4*1024*1024)throw new RemoteError("对话附件超过 4 MiB，请减少图片或文字");
+    String task=input.getString("task"),grant=input.getString("grant");
+    try{
+      JSONObject begin=new JSONObject().put("op","begin").put("task",task).put("grant",grant)
+        .put("size",bytes.length).put("digest",hex(MessageDigest.getInstance("SHA-256").digest(bytes)));
+      JSONObject ready=send(call,"/chat",begin,0,null,true).json();
+      int total=(bytes.length+PIECE-1)/PIECE,start=ready.getInt("next");
+      if(ready.getInt("part")!=PIECE||start<0||start>total)throw new RemoteError("电脑返回无效上传状态");
+      for(int i=start;i<total;i++){
+        call.check();byte[] part=Arrays.copyOfRange(bytes,i*PIECE,Math.min(bytes.length,(i+1)*PIECE));
+        JSONObject frame=new JSONObject().put("op","piece").put("task",task).put("grant",grant)
+          .put("index",i).put("data",Base64.getUrlEncoder().withoutPadding().encodeToString(part));
+        if(send(call,"/chat",frame,0,null,true).json().getInt("next")!=i+1)throw new RemoteError("对话分片未确认");
+      }
+      return send(call,"/chat",new JSONObject().put("op","finish").put("task",task).put("grant",grant),0,null,true);
+    }finally{Arrays.fill(bytes,(byte)0);}
+  }
+
   Reply request(Call call, String path, JSONObject input) throws Exception {
     return send(call, path, input, 0, null, true);
   }
@@ -288,6 +308,10 @@ final class Wire {
       if("submit".equals(input.optString("op")) && (plainRequest.length+28>DRAW_LIMIT || input.has("negative_prompt")))
         return upload(call,input);
       if(plainRequest.length+28>DRAW_LIMIT)throw new RemoteError("加密分片超过 12 KiB");
+    }
+    if(path.equals("/chat")&&input!=null){
+      if("submit".equals(input.optString("op"))&&plainRequest.length+28>DRAW_LIMIT)return chatUpload(call,input);
+      if(plainRequest.length+28>DRAW_LIMIT)throw new RemoteError("对话加密分片超过 12 KiB");
     }
     byte[] data = crypt("request", plainRequest, true);
     try {
@@ -318,7 +342,7 @@ final class Wire {
               }
               return null;
             }
-            int maxReply=path.startsWith("/v/") ? 768*1024 : 64 << 20;
+            int maxReply=path.equals("/chat")?2*1024*1024:path.startsWith("/v/") ? 768*1024 : 64 << 20;
             byte[] plain = crypt("reply/" + id, read(in, maxReply), false);
             int end = split(plain);
             JSONObject head = new JSONObject(new String(plain, 0, end, UTF_8));

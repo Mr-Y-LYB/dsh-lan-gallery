@@ -1,7 +1,7 @@
 {
   "name": "dsh-lan-gallery",
-  "version": "0.5.4",
-  "description": "在 DSH Go 原生界面看电脑图库、保存原图，或通过面板和会话调用电脑上的 ComfyUI。",
+  "version": "0.6.0",
+  "description": "电脑图库与 ComfyUI 联动、手机独立对话工作台和桌面 DSH 授权会话桥接。",
   "type": "module",
   "main": "lib/index.js",
   "exports": {
@@ -44,13 +44,17 @@
   },
   "peerDependencies": {
     "@deepseek-ai/schemastery": ">=3.18.0",
-    "react": ">=18.2.0 <19"
+    "react": ">=18.2.0 <19",
+    "@deepseek-ai/dsh-llm": "*"
   },
   "peerDependenciesMeta": {
     "@deepseek-ai/schemastery": {
       "optional": true
     },
     "react": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-llm": {
       "optional": true
     }
   },

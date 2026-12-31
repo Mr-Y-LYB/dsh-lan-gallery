@@ -103,3 +103,10 @@ https://raw.githubusercontent.com/Mr-Y-LYB/dsh-lan-gallery/main/index.json
 - [图片目录与 Python 环境](docs/plugin.md#图片来源) · [连接、隐私与排错](docs/plugin.md#连接与隐私)
 - [Android 构建与测试](android/README.md) · [维护者签名与发布](android/ci/README.md)
 - [插件兼容说明](docs/plugin.md) · [v0.5.3 更新说明](docs/release-v0.5.3.md) · [MIT 许可证](LICENSE)
+
+
+## 提示词对话工作台（v0.6.0）
+
+- API 直连：多轮图文、流式回复、加密历史，回复可编辑/复制/用于生图。
+- 电脑 DSH：复用已有配对通道，由电脑明确授权一个真实会话，工具及审批保持 DSH 原规则。
+- 仅 API 直连不依赖电脑。完整操作和兼容限制见 [对话工作台指南](docs/chat.md)。

@@ -23,6 +23,7 @@ window.trackFrames=ms=>new Promise(resolve=>{
 ''')
     p.goto("https://gallery.invalid/index.html")
     p.get_by_role("button",name="提示词",exact=True).click()
+    p.get_by_role("button",name="快速优化",exact=True).click()
     expect(p.get_by_text("fixture-vision")).to_be_visible()
     p.wait_for_timeout(350)
     cdp=p.context.new_cdp_session(p)

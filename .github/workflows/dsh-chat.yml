@@ -1,0 +1,28 @@
+name: Dshgallery DSH chat integration
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, 'android/v*']
+    paths: ['lib/chat.js', 'lib/index.js', 'lib/remote.js', 'test/dsh-runtime.mjs', '.github/workflows/dsh-chat.yml']
+permissions:
+  contents: read
+jobs:
+  dsh-runtime:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903 # v6.0.0
+        with:
+          node-version: "24.24.0"
+          package-manager-cache: false
+      - name: Prepare official test runtime
+        run: |
+          node -v
+          test "$(node -p 'process.versions.node.split(".")[0]')" -ge 24
+          npm install --prefix "$RUNNER_TEMP/dsh-fixture" --ignore-scripts --no-audit --no-fund @deepseek-ai/dsh-agent-loop-testkit@0.4.0-rc.2 @deepseek-ai/dsh-attachment-local@0.4.0-rc.2 sharp@0.35.5
+          ln -s "$RUNNER_TEMP/dsh-fixture/node_modules" node_modules
+      - name: Exercise real AgentLoop, native attachment and tool permission
+        run: node test/dsh-runtime.mjs

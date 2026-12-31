@@ -1,0 +1,42 @@
+import {conversationBridge} from "../lib/chat.js";
+import {encryptedServer,newKey} from "../lib/remote.js";
+import {createHmac,createCipheriv,randomBytes} from "node:crypto";
+import {createServer} from "node:http";
+import {tmpdir} from "node:os";
+import {mkdtemp,rm} from "node:fs/promises";
+import {resolve,join,delimiter} from "node:path";
+import {spawn} from "node:child_process";
+import assert from "node:assert/strict";
+const d=await mkdtemp(join(tmpdir(),"chat-test-")),android=resolve(process.argv[2]||"../android");
+const events=[],log=[],handlers=new Map();
+const agent={id:"fixture-session",status:"idle",session:{header:{},get seq(){return events.length},snapshotEvents:(a,b)=>events.slice(a,b)},followup(msg){events.push({type:"user/message",seq:events.length,data:msg});this.status="running";handlers.get("agent/status")?.({agent:this,status:"running"})}};
+const ctx={agents:{list:()=>[agent],get:id=>id===agent.id?agent:null},attachments:{admitPromptContent:async c=>c},on:(k,v)=>handlers.set(k,v)};
+const bridge=conversationBridge(ctx,{makeMessage:async content=>({source:{kind:"user"},content})});bridge.authorize(agent.id);
+const key=newKey();
+const s=encryptedServer(key,()=>assert.fail(),undefined,async x=>{log.push(x.op);return bridge.remote(x)});
+const start=async server=>new Promise(ok=>server.listen(0,"127.0.0.1",()=>ok(server.address().port)));
+const port=await start(s);let lost=0,max=0;
+function encrypt(kind,plain){
+ const k=createHmac("sha256",Buffer.from(key,"hex")).update("dsh-gallery/v1/"+kind).digest();
+ const iv=randomBytes(12),c=createCipheriv("aes-256-gcm",k,iv),data=Buffer.concat([c.update(JSON.stringify(plain)),c.final()]);
+ return Buffer.concat([iv,c.getAuthTag(),data]);
+}
+const proxy=createServer(async(req,res)=>{
+ if(req.url==="/address"){res.end(JSON.stringify({message:encrypt("address",{url:"https://fixture.trycloudflare.com",time:Date.now()}).toString("base64url")}));return}
+ const chunks=[];for await(const b of req)chunks.push(b);
+ const body=Buffer.concat(chunks);max=Math.max(max,body.length);assert(body.length<=12288&&!body.includes("雨夜"));
+ const r=await fetch("http://127.0.0.1:"+port+"/v1",{method:"POST",body});const data=Buffer.from(await r.arrayBuffer());
+ if((lost===0&&log.at(-1)==="piece")||(lost===1&&log.at(-1)==="finish")){lost++;res.destroy();return}
+ res.writeHead(r.status,{"content-type":"application/octet-stream"});res.end(data);
+});
+const proxyPort=await start(proxy);
+function run(args){return new Promise((ok,fail)=>{const p=spawn("java",args,{stdio:"inherit"});p.on("error",fail);p.on("exit",n=>n===0?ok():fail(Error("Java exit "+n)))})}
+try{
+ const jar=join(android,"build/android-json.jar");
+ await run(["-m","jdk.compiler/com.sun.tools.javac.Main","-encoding","UTF-8","-cp",jar,"-d",d,join(android,"src/Wire.java"),join(android,"../test/ChatClient.java")]);
+ await run(["-ea","-cp",d+delimiter+jar,"cn.dsh.gallery.ChatClient",key,String(proxyPort)]);
+ assert.equal(lost,2);assert(max<=12288);assert.equal(events.length,1);
+ assert.equal(events[0].data.content[0].text,"雨夜山景🌙".repeat(12000));
+ assert.equal(Buffer.from(events[0].data.content[1].data,"base64").length,65536);
+ console.log("PASS authenticated native Wire chat upload, loss of piece and finish reply, privacy, exact bytes");
+}finally{s.close();proxy.close();await rm(d,{recursive:true,force:true})}

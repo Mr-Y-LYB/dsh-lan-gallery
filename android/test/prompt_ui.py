@@ -12,6 +12,7 @@ Phone.send=(id,path,value)=>{
  setTimeout(()=>{
   let r={},error="";
   if(path==="/prompt/config")r=savedCfg;
+  if(path==="/prompt/chat-list")r={sessions:[]};
   if(path==="/prompt/save"){
     savedCfg={url:data.url,model:data.model,guide:data.guide,configured:true};r=savedCfg;
   }
@@ -52,8 +53,13 @@ with sync_playwright() as pw:
     p.locator(".prompt-page").evaluate("e=>e.scrollTop=0")
     p.wait_for_timeout(200)
     p.screenshot(path="build/prompt-page-settings.png")
+    button("测试当前连接").click()
+    expect(p.get_by_text("连接成功（文字请求） · 测试不会保存修改")).to_be_visible()
+    assert p.evaluate("promptCalls.filter(([x])=>x==='/prompt/test').at(-1)[1].key")=="fake-key-never-sent"
+    assert not p.evaluate("promptCalls.some(([x])=>x==='/prompt/save')")
     button("保存配置").click()
     expect(p.get_by_text("vision-example")).to_be_visible()
+    button("快速优化").click()
     expect(p.get_by_label("初始提示词")).to_be_visible()
     assert button("优化提示词").is_disabled()
     p.get_by_label("初始提示词").fill("黄昏山脉")
@@ -102,8 +108,10 @@ with sync_playwright() as pw:
     expect(p.get_by_label("可编辑结果")).to_have_value("手动校对后的提示词")
     button("API 设置").click()
     expect(p.get_by_label("API Key")).to_have_value("")
-    button("测试已保存连接").click()
-    expect(p.get_by_text("连接成功（文字请求）")).to_be_visible()
+    expect(p.get_by_text("Key 已加密保存，不会回显。测试使用当前填写的配置。")).to_be_visible()
+    button("测试当前连接").click()
+    expect(p.get_by_text("连接成功（文字请求） · 测试不会保存修改")).to_be_visible()
+    assert p.evaluate("promptCalls.filter(([x])=>x==='/prompt/test').at(-1)[1].key")==""
     button("关闭 API 设置").click()
     button("生图").click()
     assert not p.locator(".prompt-page:visible").count()

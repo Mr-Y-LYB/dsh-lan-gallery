@@ -99,6 +99,8 @@ def emulator(d,first,second,other,probe):
     exercise("cold")
     adb("shell","am","force-stop",identity)
     exercise("after")
+    adb("shell","am","force-stop",identity)
+    exercise("chat-cold")
     print("PASS actual in-place upgrade, rejected mismatched signer, retained Keystore and WebView state")
 
 def schedule_regression(first,second):

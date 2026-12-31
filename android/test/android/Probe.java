@@ -679,6 +679,15 @@ public final class Probe extends Instrumentation {
       }
       note("Opening real launcher");
       open();
+      if(stage!=null && stage.equals("chat-cold")){
+        eval("request('/prompt/chat-list').then(r=>window.coldChatIndex=r)");
+        expect("window.coldChatIndex?.sessions?.length===1","encrypted chat survives process restart");
+        eval("request('/prompt/chat-open',{data:{session:window.coldChatIndex.sessions[0].id}}).then(r=>window.coldChat=r)");
+        expect("window.coldChat?.messages?.length===2 && window.coldChat.messages[1].text==='fixture assistant answer' && !('image' in window.coldChat.messages[0])","native history readback after restart with no raw attachment");
+        eval("request('/prompt/chat-delete',{data:{session:window.coldChat.id}}).then(r=>window.coldChatDeleted=r)");
+        expect("window.coldChatDeleted?.sessions?.length===0","explicit chat deletion");
+        result.putString("stream","\nPASS upgrade chat-cold\n");finish(Activity.RESULT_OK,result);return;
+      }
       if (stage != null) {
         if (stage.equals("after")) {
           // Exercise the packaged bridge. No paired service exists on the disposable device.
@@ -712,6 +721,8 @@ public final class Probe extends Instrumentation {
           }
           eval("localStorage.setItem('upgrade-test','stored')");
           expect("localStorage.getItem('upgrade-test')==='stored'", "saved synthetic preference");
+          eval("request('/prompt/save',{data:{url:'https://fixture.invalid/v1',model:'fixture-vision',key:'fixture-api-key-123456',guide:'fixture-guide-text'}}).then(r=>window.preUpgradePrompt=r)");
+          expect("window.preUpgradePrompt?.configured===true && !('key' in window.preUpgradePrompt)","saved API configuration on previous APK");
           seedCold(synthetic);
           Thread.sleep(1800);
         } else {
@@ -719,9 +730,9 @@ public final class Probe extends Instrumentation {
           byte[] blob = java.nio.file.Files.readAllBytes(f.toPath());
           check(Arrays.equals(synthetic, (byte[])call(activity, "wrap", blob, false)), "keystore retained");
           expect("localStorage.getItem('upgrade-test')==='stored'", "WebView state retained");
-          // Exercise actual native private storage via the packaged bridge, without a real provider.
-          eval("request('/prompt/save',{data:{url:'https://fixture.invalid/v1',model:'fixture-vision',key:'fixture-api-key-123456',guide:'fixture-guide-text'}}).then(r=>window.promptSaved=r).catch(e=>window.promptFailure=e.message)");
-          expect("window.promptSaved?.configured===true && !('key' in window.promptSaved) && window.promptSaved.url.endsWith('/chat/completions')","prompt API configuration through native bridge without key echo");
+          // Read the existing previous-version encrypted config after upgrading and restarting.
+          eval("request('/prompt/config').then(r=>window.promptSaved=r)");
+          expect("window.promptSaved?.configured===true && !('key' in window.promptSaved) && window.promptSaved.url.endsWith('/chat/completions')","previous API configuration retained without key echo");
           File protectedConfig=new File(getTargetContext().getNoBackupFilesDir(),"prompt-api.enc");
           check(protectedConfig.isFile(),"encrypted API config file");
           String stored=new String(java.nio.file.Files.readAllBytes(protectedConfig.toPath()),"ISO-8859-1");
@@ -730,6 +741,20 @@ public final class Probe extends Instrumentation {
           expect("window.promptReload?.guide==='fixture-guide-text' && !('key' in window.promptReload)","Keystore decrypt and native readback");
           eval("request('/prompt/save',{data:{url:'https://other.invalid/v1',model:'fixture-vision',key:'',guide:'fixture-guide-text'}}).catch(e=>window.hostRejected=e.message)");
           expect("window.hostRejected?.includes('重新输入')","key is never implicitly reused for a different endpoint");
+          eval("request('/prompt/chat-new',{data:{guide:false,style:'general'}}).then(r=>window.nativeChat=r)");
+          expect("window.nativeChat?.id && window.nativeChat.messages.length===0","new encrypted local chat via real WebView bridge");
+          Field pf=activity.getClass().getDeclaredField("promptApi");pf.setAccessible(true);Object api=pf.get(activity);
+          org.json.JSONArray chats=(org.json.JSONArray)call(api,"chats");
+          org.json.JSONObject chat=chats.getJSONObject(0);
+          chat.put("title","fixture chat title");
+          chat.getJSONArray("messages").put(new org.json.JSONObject().put("role","user").put("text","fixture private prompt").put("image","AQID"))
+            .put(new org.json.JSONObject().put("role","assistant").put("text","fixture assistant answer"));
+          call(api,"saveChats",chats);
+          File protectedChat=new File(getTargetContext().getNoBackupFilesDir(),"prompt-chat.enc");
+          String chatBytes=new String(java.nio.file.Files.readAllBytes(protectedChat.toPath()),"ISO-8859-1");
+          check(!chatBytes.contains("fixture private prompt")&&!chatBytes.contains("fixture assistant answer")&&!chatBytes.contains("AQID"),"encrypted message and image history");
+          eval("request('/prompt/chat-open',{data:{session:window.nativeChat.id}}).then(r=>window.nativeChatRead=r)");
+          expect("window.nativeChatRead?.messages?.length===2 && window.nativeChatRead.messages[0].hasImage && !('image' in window.nativeChatRead.messages[0])","chat history exposes text and attachment marker only");
           eval("request('/prompt/reset').then(r=>window.promptReset=r)");
           expect("window.promptReset?.configured===false","clear encrypted API config");
           check(!protectedConfig.exists(),"API private config removed");
