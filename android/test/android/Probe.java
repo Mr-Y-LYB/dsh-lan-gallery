@@ -84,7 +84,7 @@ public final class Probe extends Instrumentation {
         "DOM status "
             + eval(
                 "[location.pathname,document.readyState,typeof Phone,typeof"
-                    + " React,!!document.querySelector('.lg-root'),!!document.querySelector('.welcome')]"));
+                    + " React,!!document.querySelector('.lg-root'),!!document.querySelector('.welcome'),document.querySelectorAll('.lg-cell').length,document.getElementById('app')?.childElementCount,document.body.innerText.slice(0,300)]"));
     throw new AssertionError(name);
   }
 

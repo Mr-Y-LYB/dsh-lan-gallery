@@ -90,6 +90,9 @@ def emulator(d,first,second,other,probe):
     def exercise(stage):
         result=adb("shell","am","instrument","-w","-e","stage",stage,"cn.dsh.gallery.probe/.Probe")
         print(result,flush=True)
+        if "PASS upgrade "+stage not in result:
+            log=adb("logcat","-d","-t","2000")
+            print("\n".join(line for line in log.splitlines() if "chromium" in line or "AndroidRuntime" in line or "Uncaught" in line)[-12000:],flush=True)
         assert "PASS upgrade "+stage in result
     exercise("before")
     assert "INSTALL_FAILED_UPDATE_INCOMPATIBLE" in adb("install","-r",other,reject=True)
