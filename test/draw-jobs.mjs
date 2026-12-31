@@ -27,7 +27,7 @@ class Events{
   close(){}
   progress(prompt_id){this.onmessage({data:JSON.stringify({type:"progress",data:{node:"4",value:6,max:8,prompt_id}})})}
 }
-const service=(scope=key)=>drawing(config,{scope,generatedDir:dir,pythonPath:"python3"},Events);
+const service=(scope=key)=>drawing(config,{scope,generatedDir:dir,pythonPath:process.env.GALLERY_PYTHON||"python3"},Events);
 let draw=service(),resolve,mode="delayed",offline=false,cleared=false;
 const server=encryptedServer(key,()=>assert.fail(),x=>draw(x));
 await new Promise(ok=>server.listen(0,"127.0.0.1",ok));

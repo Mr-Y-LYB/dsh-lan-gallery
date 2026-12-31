@@ -5,8 +5,8 @@ from ui_fixture import mock, serve
 
 fixture = r"""
 const prior = Phone.send.bind(Phone);
-window.retries = 0;
-Phone.retryChatIme = () => { ++retries };
+window.retries = [];
+Phone.retryChatIme = repeat => { retries.push(repeat) };
 const events = [];
 function add(role,text) {
   events.push({id:events.length,role,text,reasoning:"PRIVATE",result:"PRIVATE"});
@@ -56,15 +56,18 @@ with sync_playwright() as pw:
     field=p.get_by_label("对话消息")
     field.tap()
     expect(field).to_be_focused()
-    p.wait_for_timeout(650)
+    p.wait_for_function("retries.length===1")
+    assert p.evaluate("retries")==[False]
     field.evaluate("e=>e.click()")
-    assert p.evaluate("retries")==0
-    field.tap()
-    assert p.evaluate("retries")==1
-    field.dispatch_event("compositionstart")
     p.wait_for_timeout(650)
+    assert p.evaluate("retries")==[False]
     field.tap()
-    assert p.evaluate("retries")==1
+    p.wait_for_function("retries.length===2")
+    assert p.evaluate("retries")==[False,True]
+    field.dispatch_event("compositionstart")
+    field.tap()
+    p.wait_for_timeout(650)
+    assert p.evaluate("retries")==[False,True]
     field.dispatch_event("compositionend")
     draft="中文草稿\n"*12
     field.fill(draft)
@@ -76,7 +79,28 @@ with sync_playwright() as pw:
           return b.top>=0&&b.bottom<=page.getBoundingClientRect().bottom+1&&page.scrollWidth<=page.clientWidth+1}""",timeout=3000)
         expect(field).to_have_value(draft)
         expect(field).to_be_focused()
-    assert p.evaluate("retries")==1
+    assert p.evaluate("retries")==[False,True]
+    # Re-enter the app's tab multiple times. Leaving must cancel an armed check,
+    # no keyboard request can occur on resume alone, and the next trusted tap
+    # must recheck the native connection even when this is a first tap.
+    for _ in range(2):
+        button("图库").tap()
+        button("提示词").tap()
+        expect(field).to_have_value(draft)
+        expect(field).not_to_be_focused()
+        before=p.evaluate("retries.length")
+        p.evaluate("window.dispatchEvent(new Event('foreground'))")
+        p.wait_for_timeout(650)
+        assert p.evaluate("retries.length")==before
+        field.tap()
+        p.wait_for_function("n=>retries.length===n+1",arg=before)
+        assert p.evaluate("retries.at(-1)")==False
+        expect(field).to_have_value(draft)
+        field.tap()
+        button("图库").tap()
+        p.wait_for_timeout(650)
+        assert p.evaluate("retries.length")==before+1
+        button("提示词").tap()
     button("电脑 DSH").tap()
     expect(field).to_be_disabled()
     groups=p.locator(".chat-tools button")
@@ -121,7 +145,8 @@ with sync_playwright() as pw:
     button("API 直连").tap()
     expect(field).to_have_value(draft)
     expect(field).not_to_be_focused()
-    assert p.evaluate("retries")==1
+    p.wait_for_timeout(650)
+    assert p.evaluate("retries")==[False,True,False,False]
     assert not errors,errors
     print("PASS chat re-tap, composition, draft, short screens, 169 events, live/error folding, themes, privacy")
     browser.close()

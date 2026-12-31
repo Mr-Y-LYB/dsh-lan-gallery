@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main, 'android/v*']
-    paths: ['lib/chat.js', 'lib/index.js', 'lib/remote.js', 'lib/comfy.js', 'lib/draw-*.js', 'lib/generation.js', 'test/dsh-runtime.mjs', 'test/draw-runtime.mjs', 'test/remote-parity.mjs', 'test/draw-review.mjs', 'test/gallery-prompts.mjs', 'test/gallery-loopback.mjs', 'test/native-delivered.mjs', '.github/workflows/dsh-chat.yml']
+    paths: ['lib/chat.js', 'lib/index.js', 'lib/remote.js', 'lib/comfy.js', 'lib/draw-*.js', 'lib/generation.js', 'test/dsh-runtime.mjs', 'test/draw-runtime.mjs', 'test/remote-parity.mjs', 'test/draw-review.mjs', 'test/gallery-prompts.mjs', 'test/gallery-loopback.mjs', 'test/native-delivered.mjs', 'test/long-turn.mjs', '.github/workflows/dsh-chat.yml']
 permissions:
   contents: read
 jobs:
@@ -30,6 +30,7 @@ jobs:
           echo "$RUNNER_TEMP/dsh-preview-venv/bin" >> "$GITHUB_PATH"
       - name: Exercise real AgentLoop, native attachment and tool permission
         run: |
+          node test/long-turn.mjs
           node test/dsh-runtime.mjs
           node test/draw-runtime.mjs
           node test/remote-parity.mjs

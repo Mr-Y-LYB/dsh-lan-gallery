@@ -340,6 +340,7 @@ function UpdateSheet({version, initial, close, closing, compact}) {
       h("ul",{id:"offerNotes"},...updateItems(result.notes).map((x,i)=>h("li",{key:i},x))),
       h(InstallNow,{key:result.code,offer:result,compact:true,close})));
   const logs=[
+    ["v0.6.4","长任务与输入法修正","修复长任务的本轮消息关联、重连恢复以及微信输入法再次进入会话的问题。"],
     ["v0.6.3","电脑会话与更新可靠性","新建真实电脑会话、选择模型、同步电脑原生交付图片。比较更新源并延后前台自动安装。"],
     ["v0.6.2","独立生图结果与参数兼容","电脑 DSH 对话和生图结果分栏，加载预览使用简洁动效。修复多保存节点、重新编码和放大工作流中历史图的提示词与生成参数读取。需同步更新电脑插件。"],
     ["v0.6.1","电脑原生会话与批量生图","手机原样收发电脑 DSH 会话；可选本机工具支持同轮多图及工作流实际配置核验。真实进度、授权结果、完整生成提示词和断线恢复；工具记录折叠及微信输入法兼容。"],
@@ -352,6 +353,7 @@ function UpdateSheet({version, initial, close, closing, compact}) {
     ["v0.5.1","独立图库与生图","支持加密配对、离线原图、预览与参数并行加载、导出目录和更新检测。"]
   ];
   const currentNotes={
+    "v0.6.4":["修复 DSH 长任务生图消息关联和任务恢复。","生图提交失败时明确提示，不应擅自使用其他远程后端。","优化微信输入法重新进入会话时的输入连接。"],
     "v0.6.3":["电脑 DSH 新建真实会话并选择已授权模型。","同步电脑会话实际交付的图库图片。","比较更新清单，防止旧缓存误判；自动安装在退到后台后进行。"],
     "v0.6.2":["独立生图结果栏目，切换保留草稿。","优化采样卡片、清空按钮和预览加载。","修复历史原图多保存节点生成参数缺失。"],
     "v0.6.1":["原生电脑 DSH 远控、工具过程折叠。","可选批量本机任务、真实进度及完整提示词。","优化输入法、短屏布局及断线恢复。"]
@@ -819,24 +821,50 @@ function ChatDrawJobs({units,grant,visible,delivered=[]}){
     ...shown.map(rows=>rows.length>1?h(ChatDrawBatch,{key:grant+rows[0].task,rows,grant,autoTasks,settled}):
       h(ChatDrawJob,{key:grant+rows[0].task,job:rows[0],grant,settled,auto:autoTasks.includes(rows[0].task)}))));
 }
-// A second deliberate tap can repair a stalled IME. No focus(), timers or
-// synthetic clicks. Leave the first tap, selection and composition to WebView.
-function useChatIme(){
-  const readyAt=useRef(Infinity),composing=useRef(false);
-  function settle(){readyAt.current=performance.now()+550}
+// WebView handles normal focus and composition. After a genuine composer tap,
+// check only if the same editor is still idle after the native keyboard has
+// had time to connect. Invalidate delayed work on input, navigation or pause.
+function useChatIme(enabled){
+  const timer=useRef(0),fieldRef=useRef(null),lastTap=useRef(null),lastEdit=useRef(-Infinity);
+  const composing=useRef(false),live=useRef(enabled);live.current=enabled;
+  function cancel(){clearTimeout(timer.current);timer.current=0}
+  function reset(){cancel();lastTap.current=null;lastEdit.current=-Infinity}
+  function editing(){cancel();lastEdit.current=performance.now()}
+  function eligible(field){
+    return live.current&&field===fieldRef.current&&field===document.activeElement&&field.isConnected&&
+      !field.disabled&&!field.readOnly&&field.getClientRects().length!==0&&
+      field.selectionStart===field.selectionEnd&&!composing.current&&!document.hidden&&document.hasFocus();
+  }
+  React.useLayoutEffect(()=>{
+    if(!enabled){reset();const field=fieldRef.current;if(field===document.activeElement)field.blur()}
+    return cancel;
+  },[enabled]);
+  useEffect(()=>{
+    const invalidate=()=>{reset()};
+    const outside=e=>{if(e.target!==fieldRef.current)cancel()};
+    for(const name of ["visibilitychange","pagehide","foreground","blur"])window.addEventListener(name,invalidate);
+    document.addEventListener("pointerdown",outside,true);
+    return()=>{cancel();document.removeEventListener("pointerdown",outside,true);for(const name of ["visibilitychange","pagehide","foreground","blur"])window.removeEventListener(name,invalidate)};
+  },[]);
   return {
-    onFocus:settle,
-    onBlur:()=>{readyAt.current=Infinity;composing.current=false},
-    onCompositionStart:()=>{composing.current=true},
-    onCompositionEnd:()=>{composing.current=false;settle()},
-    onInput:settle,
+    onFocus:e=>{reset();fieldRef.current=e.currentTarget;composing.current=false},
+    onBlur:()=>{reset();fieldRef.current=null;composing.current=false},
+    onCompositionStart:()=>{cancel();composing.current=true},
+    onCompositionEnd:()=>{composing.current=false;editing()},
+    onInput:editing,
     onClick:e=>{
-      const field=e.currentTarget;
-      if(!e.isTrusted||e.detail!==1||composing.current||performance.now()<readyAt.current||
-         field!==document.activeElement||field.disabled||field.selectionStart!==field.selectionEnd||
-         document.hidden||!document.hasFocus())return;
-      settle();
-      window.Phone?.retryChatIme?.();
+      const field=e.currentTarget,now=performance.now();
+      if(!e.isTrusted||e.detail!==1||!eligible(field)||now-lastEdit.current<550)return;
+      const previous=lastTap.current;
+      const repeat=previous?.field===field&&now-previous.time>=550;
+      lastTap.current={field,time:now};
+      cancel();
+      const value=field.value,caret=field.selectionStart;
+      timer.current=setTimeout(()=>{
+        timer.current=0;
+        if(eligible(field)&&field.value===value&&field.selectionStart===caret&&performance.now()-lastEdit.current>=550)
+          window.Phone?.retryChatIme?.(repeat);
+      },600);
     }
   };
 }
@@ -876,8 +904,9 @@ function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBus
   const mounted=useRef(true),pollAbort=useRef(null),scrollNear=useRef(true),pane=useRef(null),entry=useRef(null);
   const [resultGrant,setResultGrant]=useState(null),[openedGrant,setOpenedGrant]=useState(null),[management,setManagement]=useState(null);
   const savedScroll=useRef(0);
-  const remoteMode=engine==="dsh",ime=useChatIme();
+  const remoteMode=engine==="dsh";
   const showResults=!!(remoteMode&&online&&remote?.available&&resultGrant===remote.grant);
+  const ime=useChatIme(activeTab&&!showResults);
   React.useLayoutEffect(()=>{
     const field=draftField.current,page=field?.closest(".chat-page");
     if(!activeTab||showResults||!page||!window.ResizeObserver)return;

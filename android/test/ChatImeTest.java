@@ -9,14 +9,24 @@ public final class ChatImeTest {
         "com.google.android.inputmethod.latin", "com.samsung.android.honeyboard",
         "com.vivo.ime", "com.sohu.inputmethod.sogou.vivo", "com.sohu.inputmethod.sogou",
         "com.baidu.input", "com.iflytek.inputmethod", "com.touchtype.swiftkey", weType}) {
-      for (boolean shown : new boolean[]{false, true}) {
-        assert ChatIme.action(pkg, shown, 650, false, false) == NONE;
-        assert ChatIme.action(pkg, shown, 0, true, false) == NONE;
-        assert ChatIme.action(pkg, shown, 0, false, true) == NONE;
-        assert ChatIme.action(pkg, shown, 0, false, false)
-            == (!weType.equals(pkg) ? NONE : shown ? RECONNECT : SHOW);
-      }
+      for (boolean shown : new boolean[]{false, true}) for (boolean active : new boolean[]{false, true})
+        for (boolean accepting : new boolean[]{false, true}) for (boolean repeat : new boolean[]{false, true})
+          for (int overlap : new int[]{0,650}) {
+            assert ChatIme.action(pkg, shown, overlap, true, false, active, accepting, repeat) == NONE;
+            assert ChatIme.action(pkg, shown, overlap, false, true, active, accepting, repeat) == NONE;
+            if (!weType.equals(pkg)) {
+              assert ChatIme.action(pkg, shown, overlap, false, false, active, accepting, repeat) == NONE;
+            } else if (!active || !accepting) {
+              // Re-entry stale/inactive input destination, including visible docked keyboard.
+              assert ChatIme.action(pkg, shown, overlap, false, false, active, accepting, repeat) == RECONNECT;
+            } else if (shown && overlap > 0) {
+              assert ChatIme.action(pkg, shown, overlap, false, false, active, accepting, repeat) == NONE;
+            } else {
+              assert ChatIme.action(pkg, shown, overlap, false, false, active, accepting, repeat)
+                  == (repeat ? RECONNECT : shown ? NONE : SHOW);
+            }
+          }
     }
-    System.out.println("PASS chat IME policy: docked, zero insets, hidden, hardware, touch exploration");
+    System.out.println("PASS chat IME policy: stale re-entry, hidden, docked, floating, hardware, touch exploration, other IMEs");
   }
 }
