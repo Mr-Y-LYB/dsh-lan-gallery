@@ -71,7 +71,8 @@ try{
   };
   async function authorize(agent){
     bridge.authorize(agent.id);
-    grant=(await req({op:"ping"})).grant;
+    const snapshot=await req({op:"ping"});assert.equal(snapshot.localDraw,true);
+    grant=snapshot.grant;
   }
   async function turn(tool,args,fail=false){
     op=tool;params=args;
@@ -109,4 +110,4 @@ try{
   assert.equal(submits,1);
   bridge.clear();await req({op:"draw_result",task},409);
   console.log("PASS encrypted /chat → official DSH AgentLoop → native permission gate → dshgallery tools → synthetic ComfyUI, private data, regrant and result scope");
-}finally{server?.close();globalThis.fetch=native;await ctx.fiber.dispose();await rm(dir,{recursive:true,force:true})}
+}finally{server?.close();globalThis.fetch=native;await ctx.fiber.dispose();await rm(dir,{recursive:true,force:true,maxRetries:5,retryDelay:100})}

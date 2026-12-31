@@ -24,7 +24,7 @@ try{
  await req({op:"submit",grant:newKey(),task:newKey(),text:"forbidden"},409);
  bridge.authorize(a.id);
  const state=await req({op:"ping"}), grant=state.grant, task=newKey();
- assert.equal(state.session,a.id);assert(!JSON.stringify(state).includes("unrelated secret"));
+ assert.equal(state.session,a.id);assert.equal(state.localDraw,false);assert(!JSON.stringify(state).includes("unrelated secret"));
  await req({op:"submit",grant,task,text:"山景自然光"});
  await req({op:"submit",grant,task,text:"山景自然光"});assert.equal(a.calls,1);
  await req({op:"submit",grant,task,text:"changed"},400);assert.equal(b.calls,0);

@@ -340,6 +340,7 @@ function UpdateSheet({version, initial, close, closing, compact}) {
       h("ul",{id:"offerNotes"},...updateItems(result.notes).map((x,i)=>h("li",{key:i},x))),
       h(InstallNow,{key:result.code,offer:result,compact:true,close})));
   const logs=[
+    ["v0.6.1","本机生图与稳定联动","明确调用电脑本机工作流；长任务断线后按原任务编号恢复，真实节点进度和授权预览；支持模板开放的采样参数。补充 ComfyUI PNG 参数读取、工具过程折叠及微信输入法兼容。"],
     ["v0.6.0","双引擎对话工作台","API 直连多轮对话、加密历史、流式输出、图文参考；电脑 DSH 明确授权会话联动，复制、编辑和用于生图；改进 API 错误诊断。"],
     ["v0.5.5","尺寸控制与下载加速","支持基础宽高、常用画幅、一键清空和折叠负面提示词。下载进度与镜像回退，API 入口去重。"],
     ["v0.5.4","AI 提示词优化","支持自定义多模态 API、Markdown 总纲、三种输入方式与结果确认。"],
@@ -653,15 +654,135 @@ function ChatBubble({text,hasImage}){
     hasImage&&h("span",{className:"chat-attachment"},productIcon("image"),"参考图"),
     h("div",{className:"chat-message-text"},text));
 }
+// Only the three public tool events from the desktop bridge are displayable.
+// A snapshot can begin mid-turn. Never infer call/result pairs or expose payloads.
+function chatRows(messages,running){
+  const rows=[];
+  let tools=null,turn="partial";
+  for(const [index,m] of messages.entries()){
+    if(m.role==="user"||m.role==="assistant"){
+      if(m.role==="user"){turn=m.id??index;tools=null}
+      rows.push({message:m,index});
+      continue;
+    }
+    if(m.role!=="tool"||typeof m.text!=="string")continue;
+    const failed=m.text==="工具执行失败",done=m.text==="工具执行完成";
+    if(!failed&&!done&&!/^正在调用工具：[\p{L}\p{N}_.:/-]{1,100}$/u.test(m.text))continue;
+    if(!tools){
+      tools={turn,events:[],errors:0,pending:0};
+      rows.push({tools});
+    }
+    tools.events.push(m);
+    if(failed)tools.errors++;
+    if(done||failed)tools.pending=Math.max(0,tools.pending-1);
+    else tools.pending++;
+  }
+  if(tools&&running&&tools.pending)tools.running=true;
+  return rows;
+}
+function ChatTools({tools}){
+  const [open,setOpen]=useState(false),id=React.useId(),group=useRef(null);
+  React.useLayoutEffect(()=>{
+    if(!open)return;
+    const node=group.current,pane=node.parentElement;
+    const box=node.getBoundingClientRect(),bounds=pane.getBoundingClientRect();
+    // Reveal the list without scrolling the toggle out of a short viewport.
+    pane.scrollTop+=Math.max(0,Math.min(box.top-bounds.top,box.bottom-bounds.bottom));
+  },[open]);
+  const {events,errors,running}=tools;
+  const summary=[running?"正在调用工具":"工具记录",events.length+" 条",errors?errors+" 条失败":""].filter(Boolean).join(" · ");
+  return h("div",{className:"chat-tools",ref:group,"data-running":!!running,"data-error":!!errors},
+    h("button",{type:"button","aria-expanded":open,"aria-controls":id,onClick:()=>setOpen(!open)},
+      productIcon("workflow"),h("span",{"aria-live":"polite","aria-atomic":true},summary),symbol(glyphs.arrow)),
+    h("ol",{id,hidden:!open,"aria-label":"工具执行记录",tabIndex:0},
+      open&&events.map(m=>h("li",{key:m.id,className:m.text==="工具执行失败"?"danger":undefined},m.text))));
+}
+// Only explicitly registered Dshgallery jobs from the current grant arrive here.
+// A tool return is not an image completion. Keep preview requests in this view,
+// never in localStorage or the independent API conversation.
+const chatJobTerminal=new Set(["done","failed","cancelled"]);
+function ChatDrawJob({job,grant,auto}){
+  const [preview,setPreview]=useState(null),[loading,setLoading]=useState(false),[error,setError]=useState("");
+  const active=useRef(null);
+  const {task,state,phase,code}=job;
+  const load=useCallback(async()=>{
+    if(active.current||state!=="done")return;
+    const controller=new AbortController();active.current=controller;setLoading(true);setError("");
+    try{
+      const r=await request("/chat",{signal:controller.signal,data:{op:"draw_result",grant,task}});
+      if(controller.signal.aborted)return;
+      if(r.task!==task||r.state!=="done"||typeof r.preview!=="string"||r.preview.length>23000||
+         !/^[A-Za-z0-9+/]+={0,2}$/.test(r.preview)||
+         !Number.isSafeInteger(r.width)||!Number.isSafeInteger(r.height)||r.width<1||r.height<1){
+        setError("暂时无法读取预览，请重试或前往图库。");return;
+      }
+      setPreview({data:r.preview,width:r.width,height:r.height});
+    }catch(_){if(!controller.signal.aborted)setError("预览连接中断，请重试。")}
+    finally{if(active.current===controller){active.current=null;if(!controller.signal.aborted)setLoading(false)}}
+  },[grant,task,state]);
+  useEffect(()=>()=>{active.current?.abort();active.current=null},[grant,task,state]);
+  useEffect(()=>{if(auto&&state==="done"&&!preview)load()},[auto,state,load]);
+  const measured=state==="running"&&phase==="steps"&&Number.isSafeInteger(job.value)&&Number.isSafeInteger(job.max)&&job.max>0&&job.value>=0&&job.value<=job.max;
+  const label=state==="done"?"生成完成":state==="failed"?"生成失败":state==="cancelled"?"已取消":
+    state==="accepted"?"已受理":state==="queued"?(Number.isSafeInteger(job.position)&&job.position>0?"排队中 · 第 "+job.position+" 位":"排队中"):
+    state==="checking"?(code==="offline"?"连接中断，等待恢复":code==="result_unavailable"?"等待结果可用":"正在核实原任务"):
+    phase==="saving"?"正在保存结果":phase==="preparing"?"正在准备工作流":measured?"当前节点进度":"正在生成";
+  return h("article",{className:"chat-draw-job","data-state":state},
+    h("div",{className:"chat-draw-heading"},productIcon("image"),h("strong",{role:"status"},label),h("small",null,"#"+task.slice(-8))),
+    !chatJobTerminal.has(state)&&h("div",{className:"job-track-line",role:"progressbar","aria-label":measured?"当前节点进度":"生图状态",
+      "aria-valuemin":0,"aria-valuemax":measured?job.max:100,"aria-valuenow":measured?job.value:undefined,
+      "aria-valuetext":measured?job.value+" / "+job.max:label},
+      h("i",{style:measured?{transform:"scaleX("+job.value/job.max+")"}:undefined})),
+    measured&&h("small",{className:"chat-draw-detail"},job.value+" / "+job.max+" · "+Math.floor(job.value/job.max*100)+"%",
+      Number.isSafeInteger(job.eta)&&job.eta>0&&job.eta<86400?" · 本阶段约剩 "+(job.eta>=90?Math.ceil(job.eta/60)+" 分钟":job.eta+" 秒"):""),
+    state==="checking"&&h("small",{className:"chat-draw-detail"},"原任务保留，不会重复提交。"),
+    state==="done"&&(preview?h("div",{className:"chat-draw-preview"},
+      h("img",{src:"data:image/jpeg;base64,"+preview.data,alt:"生成结果预览",
+        style:{width:Math.max(24,Math.min(280,Math.round(228*preview.width/preview.height)))+"px"}}),
+      h("small",null,preview.width+" × "+preview.height+" · 原图可到图库保存")):
+      h("button",{className:"tonal",disabled:loading,onClick:load},loading?"加载预览…":error?"重试预览":"查看预览")),
+    error&&h("small",{className:"chat-draw-detail",role:"status"},error));
+}
+function ChatDrawJobs({jobs,grant}){
+  const [expanded,setExpanded]=useState(false);
+  const valid=Array.isArray(jobs)?jobs.filter(j=>j?.source==="dshgallery"&&/^[a-f0-9]{32}$/.test(j.task)&&
+    ["accepted","queued","running","checking","done","failed","cancelled"].includes(j.state)).slice(-16):[];
+  if(!valid.length)return null;
+  const visible=expanded?valid:valid.slice(-3),newestDone=[...valid].reverse().find(j=>j.state==="done");
+  return h("section",{className:"chat-draw-jobs","aria-label":"Dshgallery 本地生图任务"},
+    h("div",{className:"chat-draw-title"},h("span",null,"本机生图"),h("small",null,"Dshgallery · "+valid.length+" 项")),
+    valid.length>3&&h("button",{className:"tonal chat-draw-fold","aria-expanded":expanded,onClick:()=>setExpanded(!expanded)},expanded?"收起较早任务":"展开其余 "+(valid.length-3)+" 项"),
+    ...visible.map((job)=>h(ChatDrawJob,{key:grant+job.task,job,grant,auto:newestDone?.task===job.task})));
+}
+// A second deliberate tap can repair a stalled IME. No focus(), timers or
+// synthetic clicks. Leave the first tap, selection and composition to WebView.
+function useChatIme(){
+  const readyAt=useRef(Infinity),composing=useRef(false);
+  function settle(){readyAt.current=performance.now()+550}
+  return {
+    onFocus:settle,
+    onBlur:()=>{readyAt.current=Infinity;composing.current=false},
+    onCompositionStart:()=>{composing.current=true},
+    onCompositionEnd:()=>{composing.current=false;settle()},
+    onInput:settle,
+    onClick:e=>{
+      const field=e.currentTarget;
+      if(!e.isTrusted||e.detail!==1||composing.current||performance.now()<readyAt.current||
+         field!==document.activeElement||field.disabled||field.selectionStart!==field.selectionEnd||
+         document.hidden||!document.hasFocus())return;
+      settle();
+      window.Phone?.retryChatIme?.();
+    }
+  };
+}
 const ChatMessageRow=React.memo(function ChatMessageRow({message:m,busy,apply,setEdit,setNote,entryDelay}){
   return h("article",{className:"chat-message "+m.role+(entryDelay!=null?" outgoing":""),style:entryDelay!=null?{"--entry-delay":entryDelay+"ms"}:undefined},
-    m.role==="tool"?h("small",null,m.text):h(React.Fragment,null,
-      m.role==="assistant"&&h("small",{className:"chat-role"},h("i",null,productIcon("bot-message-square")),"助手"),
-      h(ChatBubble,{text:m.text,hasImage:m.hasImage}),
-      m.role==="assistant"&&h("div",{className:"chat-reply-actions"},
-        h("button",{className:"tonal",onClick:()=>navigator.clipboard.writeText(m.text).then(()=>showToast("已复制")).catch(()=>setNote("复制失败，请长按文字"))},productIcon("copy"),"复制"),
-        h("button",{className:"tonal",onClick:()=>setEdit({text:m.text})},productIcon("pencil"),"编辑"),
-        h("button",{className:"tonal",disabled:busy,onClick:()=>{apply(m.text);showToast("已带入生图提示词")}},productIcon("file-input"),"用于生图"))));
+    m.role==="assistant"&&h("small",{className:"chat-role"},h("i",null,productIcon("bot-message-square")),"助手"),
+    h(ChatBubble,{text:m.text,hasImage:m.hasImage}),
+    m.role==="assistant"&&h("div",{className:"chat-reply-actions"},
+      h("button",{className:"tonal",onClick:()=>navigator.clipboard.writeText(m.text).then(()=>showToast("已复制")).catch(()=>setNote("复制失败，请长按文字"))},productIcon("copy"),"复制"),
+      h("button",{className:"tonal",onClick:()=>setEdit({text:m.text})},productIcon("pencil"),"编辑"),
+      h("button",{className:"tonal",disabled:busy,onClick:()=>{apply(m.text);showToast("已带入生图提示词")}},productIcon("file-input"),"用于生图")));
 });
 // Independent API conversations and one desktop-authorized live DSH session.
 function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBusy}){
@@ -672,9 +793,21 @@ function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBus
   const [image,setImage]=useState(null),[live,setLive]=useState("");
   const attachDraft=useCallback(node=>{draftField.current=node;if(node){node.value=draftBuffer.current;requestAnimationFrame(()=>sizeChatDraft(node))}},[]);
   const [guide,setGuide]=useState(true),[edit,setEdit]=useState(null),[remove,setRemove]=useState(false);
-  const [online,setOnline]=useState(false),pending=useRef(null),remoteRef=useRef(null),sendTask=useRef(null),liveRef=useRef(""),frame=useRef(0),endRef=useRef(null);
+  const [online,setOnline]=useState(false),pending=useRef(null),remoteRef=useRef(null),sendTask=useRef(null),liveRef=useRef(""),frame=useRef(0);
   const mounted=useRef(true),pollAbort=useRef(null),scrollNear=useRef(true),pane=useRef(null),entry=useRef(null);
-  const remoteMode=engine==="dsh";
+  const remoteMode=engine==="dsh",ime=useChatIme();
+  React.useLayoutEffect(()=>{
+    const field=draftField.current,page=field?.closest(".chat-page");
+    if(!activeTab||!page||!window.ResizeObserver)return;
+    function fit(){
+      if(document.activeElement===field&&page.scrollHeight>page.clientHeight)
+        page.scrollTop=page.scrollHeight;
+    }
+    const observer=new ResizeObserver(fit);
+    observer.observe(page);observer.observe(field.parentElement);
+    field.addEventListener("focus",fit);
+    return()=>{observer.disconnect();field.removeEventListener("focus",fit)};
+  },[activeTab]);
   const inputDraft=value=>{
     chatDrafts[engine]=value;draftBuffer.current=value;
     const next=!!value.trim();if(next!==draftFlag.current){draftFlag.current=next;setHasDraft(next)}
@@ -714,12 +847,17 @@ function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBus
         if(!alive||controller.signal.aborted)return;
         acceptRemote(r,!old);setOnline(true);setNote("");
       }catch(e){if(!alive||controller.signal.aborted)return;setOnline(false);remoteRef.current=null;setRemote(null);setNote(e.message);}
-      if(alive)timer=setTimeout(poll,remoteRef.current?.status==="running"?1200:4000);
+      if(alive)timer=setTimeout(poll,remoteRef.current?.status==="running"||
+        (Array.isArray(remoteRef.current?.jobs)&&remoteRef.current.jobs.some(j=>!chatJobTerminal.has(j.state)))?1200:4000);
     }
     poll();
     return()=>{alive=false;clearTimeout(timer);controller?.abort();pollAbort.current=null};
   },[remoteMode,activeTab]);
-  useEffect(()=>{if(scrollNear.current)endRef.current?.scrollIntoView({block:"end",behavior:"instant"})},[live,current,remote?.cursor,remote?.stream]);
+  useEffect(()=>{
+    const node=pane.current;
+    if(scrollNear.current&&node&&!node.querySelector(".chat-tools:focus-within"))
+      node.scrollTop=node.scrollHeight;
+  },[live,current,remote?.cursor,remote?.stream,remote?.jobs?.length]);
   async function doAction(work){
     if(pending.current)return;
     const c=pending.current=new AbortController();setWorking(true);onBusy(true);setNote("");
@@ -777,6 +915,12 @@ function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBus
       h("span",{className:"chat-status-dot","data-online":!!available}),
       h("div",{className:"chat-status-text"},h("strong",null,remoteMode?(online&&remote?.available?"电脑 DSH 已授权":"电脑 DSH 未连接"):cfg?.configured?cfg.model:"尚未配置模型"),
         h("small",null,remoteMode?(remote?.waiting?"DSH 等待电脑端确认或回答":remoteRunning?"会话正在执行":"保留电脑插件与原权限"):"API 直连 · 本机加密历史")),
+      remoteMode&&available&&remote?.localDraw&&h("button",{type:"button",className:"tonal chat-local-draw",
+        "aria-label":"使用本机工作流",disabled:working||remoteRunning,onClick:()=>{
+          const prefix="请使用 Dshgallery 本机工作流生图，先确认可用模板和实际参数，不调用第三方网关。\n";
+          if(!draftBuffer.current.startsWith(prefix))setDraft(prefix+draftBuffer.current);
+          showToast("已填入本机生图指令，可继续编辑");
+        }},productIcon("workflow"),h("span",null,"本机生图")),
       !remoteMode&&h("button",{className:"tonal chat-round","aria-label":"历史对话",disabled:working,onClick:()=>setHistory(!history)},productIcon("history")),
       !remoteMode&&h("button",{className:"tonal chat-round","aria-label":"新建对话",disabled:working,onClick:newDraft},productIcon("message-square-plus"))),
     history&&!remoteMode&&h(ChatSheet,{title:"本机对话",close:()=>{setHistory(false);setRemove(false)}},h("section",{className:"chat-history"},sessions.length===0?h("p",{className:"help"},"还没有历史对话。"):
@@ -788,16 +932,18 @@ function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBus
       !rows.length&&!replyText&&h("div",{className:"chat-empty"},h("span",{className:"chat-empty-art"},symbol(remoteMode?icons.device:icons.prompt)),
         h("h2",null,remoteMode?"把电脑 DSH 带在身边":"从一句灵感开始"),h("p",null,remoteMode?"在电脑图库的配对面板选中并授权一个空闲 DSH 会话。连接后会显示真实对话和回复。":"发送文字或参考图，接着追问、调整构图、细节和风格。"),
         !remoteMode&&!cfg?.configured&&h("p",{className:"help"},"使用右上角 API 设置后即可开始。")),
-      ...rows.map((m,i)=>h(ChatMessageRow,{key:m.id??i,message:m,busy,apply,setEdit,setNote,entryDelay:i===sentIndex?entryDelay:null})),
+      ...chatRows(rows,remoteRunning).map(({tools,message:m,index:i})=>tools?
+        h(ChatTools,{key:"tools-"+remote?.session+"-"+tools.turn,tools}):
+        h(ChatMessageRow,{key:m.id??i,message:m,busy,apply,setEdit,setNote,entryDelay:i===sentIndex?entryDelay:null})),
       sentIndex<0&&(sending||remoteSending)&&(sendingDraft||image)&&h("article",{className:"chat-message user outgoing"},h(ChatBubble,{text:sendingDraft,hasImage:!!image})),
       replyText&&h("article",{className:"chat-message assistant live"},h("small",{className:"chat-role"},h("i",null,productIcon("bot-message-square")),"助手 · 回复中"),h(ChatBubble,{text:replyText})),
       (sending||remoteRunning)&&!replyText&&h("p",{className:"chat-wait",role:"status"},remote?.waiting?"等待电脑端确认或回答":"正在处理…"),
-      h("div",{ref:endRef})),
+      remoteMode&&available&&activeTab&&h(ChatDrawJobs,{key:remote.grant,grant:remote.grant,jobs:remote.jobs})),
     note&&h("p",{className:"prompt-note",role:"status"},note),
     edit&&h(ChatSheet,{title:"编辑提示词",close:()=>setEdit(null)},h("div",{className:"chat-edit"},h("textarea",{"aria-label":"编辑提示词",value:edit.text,rows:6,onChange:e=>setEdit({text:e.target.value})}),h("div",{className:"prompt-actions"},h("button",{className:"tonal",onClick:()=>setEdit(null)},"取消"),h("button",{className:"filled",disabled:busy||!edit.text.trim(),onClick:()=>{apply(edit.text);setEdit(null);showToast("已带入生图提示词")}},"用于生图")))),
     h("div",{className:"chat-composer"},
       image&&h("div",{className:"chat-image-preview"},image.preview&&h("img",{src:"data:image/jpeg;base64,"+image.preview,alt:"待发送参考图"}),h("span",null,"参考图已就绪"),h("button",{className:"tonal chat-round","aria-label":"移除参考图",disabled:working,onClick:()=>doAction(async signal=>{await request("/prompt/clear-image",{signal});setImage(null)})},symbol(glyphs.close))),
-      h("textarea",{"aria-label":"对话消息",ref:attachDraft,rows:1,disabled:working||remoteRunning,placeholder:"输入消息，继续修改提示词…",onChange:e=>{inputDraft(e.target.value);sizeChatDraft(e.target)}}),
+      h("textarea",{"aria-label":"对话消息",ref:attachDraft,...ime,rows:1,disabled:working||remoteRunning,placeholder:"输入消息，继续修改提示词…",onChange:e=>{inputDraft(e.target.value);sizeChatDraft(e.target)}}),
       h("div",{className:"chat-composer-actions"},
         h("button",{className:"tonal chat-round","aria-label":"添加参考图",disabled:working||remoteRunning||(remoteMode&&!remote?.image),onClick:()=>doAction(async signal=>{const r=await request("/prompt/choose-image",{signal});if(r.token)setImage(r)})},productIcon("image-plus")),
         h("small",null,remoteMode?"经加密连接发送到电脑":cfg?.configured?((current?.guide??guide)?"发送对话与所选总纲":"发送对话至已配置 API"):"配置 API 后可发送"),

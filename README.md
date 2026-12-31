@@ -39,6 +39,15 @@ https://raw.githubusercontent.com/Mr-Y-LYB/dsh-lan-gallery/main/index.json
 
 [插件安装说明](docs/plugin.md#安装和升级) · [查看索引](https://raw.githubusercontent.com/Mr-Y-LYB/dsh-lan-gallery/main/index.json) · [下载索引锁定的插件源码](https://github.com/Mr-Y-LYB/dsh-lan-gallery/archive/e51415bf2a1b5b88943795732c5c8f6b8950e447.zip)
 
+## v0.6.1 开发候选（尚未正式发布）
+
+- 电脑 DSH 会话可明确选择 Dshgallery 本机生图工具，按已配置的 ComfyUI 模板运行；任务异步受理并保留编号，断线后查询同一任务和节点进度。授权会话可预览结果，原图在图库保存。
+- 仅提供模板实际支持的参数，不能静默换档、模型、采样器或工作流；第三方 Qwen 网关的能力、版本与 Dshgallery 独立。
+- 图库从标准 ComfyUI PNG 参数块读取可验证信息，不把缺失数据猜成默认值。
+- 聊天工具步骤按轮次折叠。对微信输入法的局部兼容及短屏键盘布局进行修复，仍需真实设备复测。
+
+正式 APK、插件索引和下载入口在发布验证完成前仍指向 v0.6.0。参见[对话工作台指南](docs/chat.md)和[候选更新记录](android/releases/60100.md)。
+
 ## 本次更新 · Android / 电脑插件 v0.6.0
 
 - **API 直连**：手机无需电脑即可多轮图文聊天、流式接收回复，历史加密保存。

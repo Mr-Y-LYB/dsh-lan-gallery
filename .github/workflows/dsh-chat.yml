@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main, 'android/v*']
-    paths: ['lib/chat.js', 'lib/index.js', 'lib/remote.js', 'test/dsh-runtime.mjs', '.github/workflows/dsh-chat.yml']
+    paths: ['lib/chat.js', 'lib/index.js', 'lib/remote.js', 'lib/comfy.js', 'lib/draw-*.js', 'lib/generation.js', 'test/dsh-runtime.mjs', 'test/draw-runtime.mjs', '.github/workflows/dsh-chat.yml']
 permissions:
   contents: read
 jobs:
@@ -25,4 +25,6 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/dsh-fixture" --ignore-scripts --no-audit --no-fund @deepseek-ai/dsh-agent-loop-testkit@0.4.0-rc.2 @deepseek-ai/dsh-attachment-local@0.4.0-rc.2 sharp@0.35.5
           ln -s "$RUNNER_TEMP/dsh-fixture/node_modules" node_modules
       - name: Exercise real AgentLoop, native attachment and tool permission
-        run: node test/dsh-runtime.mjs
+        run: |
+          node test/dsh-runtime.mjs
+          node test/draw-runtime.mjs

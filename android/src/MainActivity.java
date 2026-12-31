@@ -10,6 +10,9 @@ import android.net.Uri;
 import android.os.*;
 import android.security.keystore.*;
 import android.view.*;
+import android.view.accessibility.AccessibilityManager;
+import android.view.inputmethod.InputMethodInfo;
+import android.view.inputmethod.InputMethodManager;
 import android.webkit.*;
 import java.io.*;
 import java.net.*;
@@ -348,7 +351,43 @@ public final class MainActivity extends Activity {
   // Main thread only. A stale visual-state callback cannot unlock a newer viewer.
   private long privacyEpoch;
 
+  // WebView normally owns the input connection. Only a real repeat tap in
+  // the chat composer asks for this check, never resume, polling or page load.
+  private void retryChatIme(int owner) {
+    if (Build.VERSION.SDK_INT < 34 || owner != page || !trusted || destroyed || paused
+        || isFinishing() || view == null || !view.isAttachedToWindow() || !view.isShown()
+        || !view.hasWindowFocus() || !view.hasFocus()) return;
+    try {
+      WindowInsets insets = view.getRootWindowInsets();
+      if (insets == null) return;
+      int base = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout()).bottom;
+      int overlap = Math.max(0, insets.getInsets(WindowInsets.Type.ime()).bottom - base);
+      if (overlap > 0) return; // No need to query the current IME for docked keyboards.
+      InputMethodManager imm = getSystemService(InputMethodManager.class);
+      AccessibilityManager accessibility = getSystemService(AccessibilityManager.class);
+      if (imm == null || accessibility == null || !imm.isActive(view)) return;
+      InputMethodInfo ime = imm.getCurrentInputMethodInfo();
+      Configuration config = getResources().getConfiguration();
+      ChatIme.Action action = ChatIme.action(ime == null ? null : ime.getPackageName(),
+          insets.isVisible(WindowInsets.Type.ime()), overlap,
+          config.keyboard != Configuration.KEYBOARD_NOKEYS
+              && config.hardKeyboardHidden != Configuration.HARDKEYBOARDHIDDEN_YES,
+          accessibility.isTouchExplorationEnabled());
+      if (action == ChatIme.Action.NONE) return;
+      if (action == ChatIme.Action.RECONNECT) imm.restartInput(view);
+      imm.showSoftInput(view, InputMethodManager.SHOW_IMPLICIT);
+    } catch (RuntimeException ignored) {
+      // A switching IME or detached window must not interrupt native editing.
+    }
+  }
+
   final class Bridge {
+    @JavascriptInterface
+    public void retryChatIme() {
+      int owner = page;
+      if (trusted && !destroyed) runOnUiThread(() -> MainActivity.this.retryChatIme(owner));
+    }
+
     @JavascriptInterface
     public void cancel(int id) {
       Call call = calls.get(id);
