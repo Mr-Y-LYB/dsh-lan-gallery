@@ -163,7 +163,10 @@ final class PromptApi {
   }
   private synchronized JSONObject listChats()throws Exception{
     JSONArray saved=chats(),out=new JSONArray();
-    for(int i=saved.length()-1;i>=0;i--)out.put(chatSummary(saved.getJSONObject(i)));
+    java.util.ArrayList<JSONObject> ordered=new java.util.ArrayList<>();
+    for(int i=0;i<saved.length();i++)ordered.add(saved.getJSONObject(i));
+    ordered.sort((a,b)->Long.compare(b.optLong("updated"),a.optLong("updated")));
+    for(JSONObject row:ordered)out.put(chatSummary(row));
     return new JSONObject().put("sessions",out);
   }
   private synchronized JSONObject newChat(JSONObject input)throws Exception{
@@ -194,7 +197,11 @@ final class PromptApi {
       messages=row.getJSONArray("messages");
       JSONObject m=new JSONObject().put("role","user").put("text",text);
       if(img!=null)m.put("image",java.util.Base64.getEncoder().encodeToString(img));
-      messages.put(m);chatBusy=true;
+      messages.put(m);
+      // Reserve enough storage for a maximally sized JSON-escaped reply before billing a provider call.
+      if(saved.toString().getBytes(StandardCharsets.UTF_8).length>CHAT_LIMIT-ChatWire.MAX_TEXT*6-1024)
+        throw error("本机对话空间不足，请删除不需要的对话后重试");
+      chatBusy=true;
     }
     try{
       String answer=ChatWire.run(cfg,messages,row.optBoolean("guide"),row.optString("style"),call,url->(HttpsURLConnection)url.openConnection(),delta);

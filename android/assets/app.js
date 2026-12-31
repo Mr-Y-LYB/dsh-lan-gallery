@@ -626,9 +626,10 @@ function PromptModes({mode,select,busy}){
       mode===id&&h("span",{className:"choice-frame","aria-hidden":true}))));
 }
 const chatDrafts={api:"",dsh:""};
+let apiChatSelection; // undefined: first visit; null: intentionally new conversation
 // Independent API conversations and one desktop-authorized live DSH session.
 function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBusy}){
-  const [sessions,setSessions]=useState([]),[current,setCurrent]=useState(null),[history,setHistory]=useState(false);
+  const [sessions,setSessions]=useState([]),[current,setCurrent]=useState(null),[history,setHistory]=useState(false),[historyReady,setHistoryReady]=useState(false);
   const [remote,setRemote]=useState(null),[note,setNote]=useState(""),[working,setWorking]=useState(false),[generating,setGenerating]=useState(false);
   const [draft,setDraftState]=useState(()=>chatDrafts[engine]||""),[image,setImage]=useState(null),[live,setLive]=useState("");
   const [guide,setGuide]=useState(true),[edit,setEdit]=useState(null),[remove,setRemove]=useState(false);
@@ -650,7 +651,13 @@ function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBus
   useEffect(()=>{
     if(!activeTab)return;
     if(!remoteMode){
-      let alive=true;request("/prompt/chat-list").then(async r=>{if(!alive)return;setSessions(r.sessions||[]);if(!current&&r.sessions?.length){const latest=await request("/prompt/chat-open",{data:{session:r.sessions[0].id}});if(alive)setCurrent(latest)}}).catch(e=>alive&&setNote(e.message));
+      let alive=true;request("/prompt/chat-list").then(async r=>{
+        if(!alive)return;setSessions(r.sessions||[]);
+        const id=apiChatSelection===undefined?r.sessions?.[0]?.id:apiChatSelection;
+        if(!current&&id&&r.sessions?.some(s=>s.id===id)){
+          const selected=await request("/prompt/chat-open",{data:{session:id}});if(alive){apiChatSelection=id;setCurrent(selected)}
+        }
+      }).catch(e=>alive&&setNote(e.message)).finally(()=>alive&&setHistoryReady(true));
       return()=>{alive=false};
     }
     let alive=true,timer,controller;
@@ -677,9 +684,9 @@ function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBus
     finally{if(pending.current===c){pending.current=null;if(mounted.current){setWorking(false);onBusy(false)}}}
   }
   async function open(id){return doAction(async signal=>{
-    const r=await request("/prompt/chat-open",{signal,data:{session:id}});setCurrent(r);setHistory(false);setRemove(false);setLive("");scrollNear.current=true;
+    const r=await request("/prompt/chat-open",{signal,data:{session:id}});apiChatSelection=r.id;setCurrent(r);setHistory(false);setRemove(false);setLive("");scrollNear.current=true;
   })}
-  function newDraft(){setCurrent(null);setHistory(false);setRemove(false);setLive("");setNote("");scrollNear.current=true}
+  function newDraft(){apiChatSelection=null;setCurrent(null);setHistory(false);setRemove(false);setLive("");setNote("");scrollNear.current=true}
   async function deleteCurrent(){if(!current)return;return doAction(async signal=>{
     const r=await request("/prompt/chat-delete",{signal,data:{session:current.id}});setSessions(r.sessions||[]);newDraft();
   })}
@@ -701,7 +708,7 @@ function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBus
     setGenerating(true);
     return doAction(async signal=>{
       let row=current;
-      if(!row){row=await request("/prompt/chat-new",{signal,data:{guide,style}});setCurrent(row)}
+      if(!row){row=await request("/prompt/chat-new",{signal,data:{guide,style}});apiChatSelection=row.id;setCurrent(row)}
       setLive("");liveRef.current="";
       const r=await request("/prompt/chat-send",{signal,data:{session:row.id,text,token},delta:chunk=>{
         liveRef.current+=chunk;
@@ -712,7 +719,7 @@ function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBus
     }).finally(()=>{setGenerating(false);cancelAnimationFrame(frame.current);frame.current=0;setLive("");liveRef.current=""});
   }
   const sending=generating&&!remoteMode,rows=remoteMode?(remote?.messages||[]):(current?.messages||[]);
-  const available=remoteMode?online&&remote?.available:cfg?.configured;
+  const available=remoteMode?online&&remote?.available:cfg?.configured&&historyReady;
   const remoteRunning=remoteMode&&remote?.status==="running";
   const replyText=remoteMode?remote?.stream:live;
   return h("section",{className:"chat-workbench","data-engine":engine},
