@@ -1414,6 +1414,11 @@ function Studio({ visible, paired, photos, setDrawing, draft }) {
           failures=0;
         } catch(e){
           setSteps(null);
+          // The legacy status endpoint reports a confirmed execution failure as
+          // HTTP 400 rather than a typed terminal state. It is not lost ACK.
+          if(!catalog.jobs&&!signal.aborted&&e.message==="工作流执行失败"){
+            remember("");retryTask.current=null;say(e.message);return;
+          }
           if(signal.aborted || !/连接|网络|中断|暂不可用|超时|fetch failed/.test(e.message) || ++failures>3)throw e;
           say("连接中断，正在恢复任务状态…");
           continue;
