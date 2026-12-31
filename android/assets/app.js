@@ -316,7 +316,7 @@ function UpdateSheet({version, initial, close, closing, compact}) {
       h("ul",{id:"offerNotes"},...updateItems(result.notes).map((x,i)=>h("li",{key:i},x))),
       h(InstallNow,{key:result.code,offer:result,compact:true,close})));
   const logs=[
-    ["v0.5.5","工作流尺寸与清空","支持电脑授权模板的基础宽高、常用画幅及提示词一键清空。"],
+    ["v0.5.5","尺寸控制与下载加速","支持基础宽高、常用画幅、一键清空和折叠负面提示词。下载进度与镜像回退，API 入口去重。"],
     ["v0.5.4","AI 提示词优化","支持自定义多模态 API、Markdown 总纲、三种输入方式与结果确认。"],
     ["v0.5.3.1","精简更新提醒","支持前台直接更新，授权与安装确认分开处理。"],
     ["v0.5.3","长提示词与分片续传","修复断网重启后部分已缓存原图白屏。电脑插件支持 1 MiB 任务、负面提示词和节点进度。修复生图原图保存，仅看图详情限制截屏和录屏。修复触控跳转残影。"],
@@ -356,9 +356,9 @@ function UpdateSheet({version, initial, close, closing, compact}) {
         h("div",{className:"version-log-head"},h("h3",null,"本次更新")),
         h("ul",null,
           h("li",null,"选择工作流后手动设置基础宽高与常用画幅。"),
-          h("li",null,"生图提示词支持一键清空。"),
+          h("li",null,"正向提示词一键清空，负面提示词默认折叠。"),
           h("li",null,"应用更新显示真实下载进度，支持镜像与官方源回退。"),
-          h("li",null,"兼容旧版电脑插件，默认尺寸和原工作流保持不变。"))),
+          h("li",null,"合并重复 API 设置入口；旧插件仍按原工作流生成。"))),
       h("div",{className:"more-updates"},
         h("button",{className:"disclosure-row","aria-expanded":showOptions,"aria-controls":"updateOptions",onClick:()=>setShowOptions(!showOptions)},
           symbol("M4 7h16M4 17h16M8 3v8m8 2v8"),h("span",{className:"more-title"},"更新设置",h("small",null,(config.auto?"自动安装开启":"自动安装关闭")+" · "+(config.notify?"通知已允许":"通知未开启"))),symbol(glyphs.arrow)),
