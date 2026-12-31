@@ -11,19 +11,45 @@ final class Updates {
       "https://api.github.com/repos/Mr-Y-LYB/dsh-lan-gallery/releases?per_page=30";
   static final String MIRROR = "https://cdn.jsdelivr.net/gh/Mr-Y-LYB/dsh-lan-gallery@android-mirror/";
   static final String MIRROR_FEED = MIRROR + "releases.json";
+  static final String RAW_FEED = "https://raw.githubusercontent.com/Mr-Y-LYB/dsh-lan-gallery/android-mirror/releases.json";
   static final int LIMIT = 1024 * 1024;
 
   static JSONObject check(Wire.Call call, long current, Wire.Transport transport) throws Exception {
-    try {
-      return readFeed(call,current,transport,FEED).put("source","github");
-    } catch(Exception primary) {
-      call.check();
-      try {
-        JSONObject fallback=readFeed(call,current,transport,MIRROR_FEED);
-        if(!canonical(fallback)) throw new IOException("invalid mirror metadata");
-        return fallback.put("source","mirror");
-      } catch(Exception unavailable) {call.check();throw primary;}
+    JSONObject primary=null, mirror=null, raw=null; Exception first=null;
+    try { primary=readFeed(call,current,transport,FEED).put("source","github"); }
+    catch(Exception e){call.check();first=e;}
+    // A successful HTTP response can still be an older cached release list.
+    // Verify the signed-release mirror even when GitHub responds successfully.
+    try { mirror=trustedMirror(call,current,transport,MIRROR_FEED); }
+    catch(Exception e){call.check();if(first==null)first=e;}
+    JSONObject best=choose(primary,mirror);
+    // When redundancy is unavailable or the feeds disagree and neither knows
+    // of a newer APK, try the repository's original mirror manifest (not CDN).
+    if((best==null||best.optLong("code",0)<=current)
+        &&(primary==null||mirror==null||primary.optLong("code")!=mirror.optLong("code"))){
+      try {raw=trustedMirror(call,current,transport,RAW_FEED);}
+      catch(Exception e){call.check();if(first==null)first=e;}
+      best=choose(best,raw);
     }
+    call.check();
+    if(best==null){if(first!=null)throw first;throw new IOException("no update feed");}
+    return best.put("sourcesChecked",(primary==null?0:1)+(mirror==null?0:1)+(raw==null?0:1));
+  }
+
+  private static JSONObject trustedMirror(Wire.Call call,long current,Wire.Transport transport,String address) throws Exception {
+    JSONObject data=readFeed(call,current,transport,address);
+    if(!canonical(data))throw new IOException("invalid mirror metadata");
+    return data.put("source","mirror");
+  }
+
+  private static JSONObject choose(JSONObject a,JSONObject b) throws Exception {
+    if(a==null)return b;if(b==null)return a;
+    long left=a.optLong("code"),right=b.optLong("code");
+    if(left==right&&left>0&&canonical(a)&&canonical(b)&&
+       (a.optLong("size")!=b.optLong("size")||!a.optString("digest").equals(b.optString("digest"))))
+      throw new Wire.RemoteError("更新源安装包校验信息不一致，请稍后重试");
+    if(left!=right)return left>right?a:b;
+    return !canonical(a)&&canonical(b)?b:a;
   }
 
   private static JSONObject readFeed(Wire.Call call,long current,Wire.Transport transport,String address) throws Exception {
@@ -33,8 +59,10 @@ final class Updates {
     try {
       connection.setInstanceFollowRedirects(false);
       connection.setUseCaches(false);
-      connection.setConnectTimeout(5000);
-      connection.setReadTimeout(6500);
+      connection.setConnectTimeout(address.equals(FEED)?5000:3500);
+      connection.setReadTimeout(address.equals(FEED)?6500:4500);
+      connection.setRequestProperty("Cache-Control","no-cache");
+      connection.setRequestProperty("Pragma","no-cache");
       connection.setRequestProperty("User-Agent", "DSH-Gallery-Android");
       connection.setRequestProperty("Accept", "application/vnd.github+json");
       call.check();

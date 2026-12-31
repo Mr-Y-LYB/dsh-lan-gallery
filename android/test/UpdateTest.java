@@ -28,7 +28,7 @@ public final class UpdateTest {
   static JSONObject check(Fake f) throws Exception {
     try {
       return Updates.check(new Wire.Call(),50106,url->{
-        if(url.equals(Updates.MIRROR_FEED))throw new IOException("mirror unavailable");
+        if(url.equals(Updates.MIRROR_FEED)||url.equals(Updates.RAW_FEED))throw new IOException("mirror unavailable");
         assert url.equals(Updates.FEED);
         return f;
       });
@@ -36,6 +36,7 @@ public final class UpdateTest {
       assert f.closed && !f.getInstanceFollowRedirects() && !f.getDoOutput();
       assert f.getRequestProperty("Authorization")==null && f.getRequestProperty("Cookie")==null;
       assert f.getConnectTimeout()>0 && f.getReadTimeout()>0;
+      assert "no-cache".equals(f.getRequestProperty("Cache-Control"));
     }
   }
   public static void main(String[] args) throws Exception {
@@ -94,6 +95,23 @@ public final class UpdateTest {
     byte[] feed=new JSONArray().put(valid).toString().getBytes(StandardCharsets.UTF_8);
     JSONObject mirrored=Updates.check(new Wire.Call(),50400,url->url.equals(Updates.FEED)?new Fake(429,new byte[0]):new Fake(200,feed));
     assert mirrored.getString("source").equals("mirror") && mirrored.getLong("code")==50500;
+    JSONObject old=entry("android-50400").put("name","Dshgallery v0.5.4");
+    old.getJSONArray("assets").getJSONObject(0).put("name","DSH-Gallery-50400.apk").put("size",3).put("digest",hash);
+    byte[] stale=new JSONArray().put(old).toString().getBytes(StandardCharsets.UTF_8);
+    JSONObject fromFreshMirror=Updates.check(new Wire.Call(),50400,url->url.equals(Updates.FEED)?new Fake(200,stale):new Fake(200,feed));
+    assert fromFreshMirror.getLong("code")==50500&&fromFreshMirror.getString("source").equals("mirror")&&fromFreshMirror.getInt("sourcesChecked")==2;
+    JSONObject fromFreshPrimary=Updates.check(new Wire.Call(),50400,url->url.equals(Updates.FEED)?new Fake(200,feed):new Fake(200,stale));
+    assert fromFreshPrimary.getLong("code")==50500&&fromFreshPrimary.getString("source").equals("github");
+    JSONObject fromRaw=Updates.check(new Wire.Call(),50400,url->url.equals(Updates.FEED)?new Fake(429,new byte[0]):url.equals(Updates.MIRROR_FEED)?new Fake(200,stale):new Fake(200,feed));
+    assert fromRaw.getLong("code")==50500&&fromRaw.getInt("sourcesChecked")==2;
+    JSONObject onlyOne=Updates.check(new Wire.Call(),50400,url->{if(url.equals(Updates.FEED))return new Fake(200,stale);throw new IOException("unavailable");});
+    assert onlyOne.getLong("code")==50400&&onlyOne.getInt("sourcesChecked")==1;
+    JSONObject conflict=new JSONObject(valid.toString());
+    conflict.getJSONArray("assets").getJSONObject(0).put("digest","sha256:"+"0".repeat(64));
+    byte[] wrong=new JSONArray().put(conflict).toString().getBytes(StandardCharsets.UTF_8);
+    try{Updates.check(new Wire.Call(),50400,url->new Fake(200,url.equals(Updates.FEED)?feed:wrong));throw new AssertionError("conflicting signed metadata");}
+    catch(Wire.RemoteError expected){}
+    System.out.println("PASS stale success, both source orders, stale CDN with failed GitHub and current raw branch, one-source uncertainty, conflicting digest refusal");
     File temp=File.createTempFile("mirror-test",".apk");
     try {
       java.util.List<String> progress=new java.util.ArrayList<>();

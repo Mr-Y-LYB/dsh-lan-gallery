@@ -1,5 +1,5 @@
 """Publish only the already-released, signed public APK to a dedicated CDN branch."""
-import base64, hashlib, json, os, pathlib, re, subprocess
+import base64, hashlib, json, os, pathlib, re, subprocess, urllib.request
 
 def api(path, method="GET", value=None):
     args=["gh","api",path,"--method",method]
@@ -62,4 +62,13 @@ def main():
     if parent:api(f"{prefix}/git/refs/heads/{branch}","PATCH",dict(sha=commit,force=False))
     else:api(f"{prefix}/git/refs","POST",dict(ref=ref,sha=commit))
     print(f"Mirror source ready: {name} sha256:{digest}, commit {commit}")
+    # Purge only the mutable update manifest, never immutable APKs. A CDN
+    # delay must not invalidate the already verified release and raw manifest.
+    try:
+        url="https://purge.jsdelivr.net/gh/Mr-Y-LYB/dsh-lan-gallery@android-mirror/releases.json"
+        with urllib.request.urlopen(urllib.request.Request(url,headers={"User-Agent":"Dshgallery-release"}),timeout=20) as response:
+            result=json.loads(response.read(16384))
+        print("CDN manifest purge:",result.get("status","requested"))
+    except Exception as exc:
+        print("::warning::CDN manifest cache refresh unavailable; signed release and raw mirror remain valid:",type(exc).__name__)
 if __name__=="__main__":main()

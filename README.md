@@ -39,6 +39,13 @@ https://raw.githubusercontent.com/Mr-Y-LYB/dsh-lan-gallery/main/index.json
 
 [插件安装说明](docs/plugin.md#安装和升级) · [查看索引](https://raw.githubusercontent.com/Mr-Y-LYB/dsh-lan-gallery/main/index.json) · [下载索引锁定的插件源码](https://github.com/Mr-Y-LYB/dsh-lan-gallery/archive/0d8e50e6144059c3f8a93d1819d267bdbce3ffc5.zip)
 
+## v0.6.3（开发测试中）
+
+- 手机经电脑明确授权后可新建真实 DSH 会话、选择电脑已配置的模型；旧会话与原生工具审批保留。
+- 「生图结果」同时显示电脑会话实际交付、已在图库索引中的图片，不只统计插件自有生图任务。
+- 比较官方与备用更新清单，避免缓存旧版本误判；授权自动安装延后至应用退出前台。
+- [本轮更新记录](android/releases/60300.md)（正式发布前仍使用上方 v0.6.2 下载）。
+
 ## 本次更新 · Android / 电脑插件 v0.6.2
 
 - 修复多保存节点导致部分历史图片的生成参数与完整提示词缺失；按唯一的实际输出路径识别对应采样阶段。

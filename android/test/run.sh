@@ -23,7 +23,9 @@ python test/ui.py
 python test/prompt_ui.py
 python test/chat_ui.py
 python test/chat_interaction.py
+node ../test/native-delivered.mjs
 python test/chat_jobs.py
+python test/chat_delivery.py
 python test/resolution_ui.py
 python test/jobs_ui.py
 python test/update_center.py

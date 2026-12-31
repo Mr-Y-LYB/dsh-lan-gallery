@@ -457,7 +457,7 @@ public final class MainActivity extends Activity {
               }
               if(path.equals("/update/enable")){
                 UpdateJob.prefs(MainActivity.this).edit().putBoolean("auto",true).apply();
-                if(UpdateJob.allowed(MainActivity.this))UpdateJob.schedule(MainActivity.this,true);
+                UpdateJob.requestAutomatic(MainActivity.this);
               }
             } else if (Build.VERSION.SDK_INT>=33 &&
                   checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=
@@ -615,7 +615,7 @@ public final class MainActivity extends Activity {
       try {
         JSONObject info=UpdateJob.lookup(this,call);
         if ("new".equals(info.getString("state")) && UpdateJob.allowed(this) && call.active())
-          UpdateJob.schedule(this,true);
+          UpdateJob.requestAutomatic(this);
         updateOffer="new".equals(info.optString("state"))?new JSONObject(info.toString()):null;
         if(call.active() && recoverGrant(info))info.put("resumeGrant",true);
         info.remove("file");
@@ -726,9 +726,9 @@ public final class MainActivity extends Activity {
     }
     if(path.equals("/chat")){
       String op=input.optString("op");
-      if(!op.matches("ping|snapshot|submit|stop|draw_result"))throw new RemoteError("不支持的会话操作");
+      if(!op.matches("ping|snapshot|submit|stop|draw_result|models|model_select|new_session"))throw new RemoteError("不支持的会话操作");
       if(!op.equals("ping")&&!input.optString("grant").matches(ID))throw new RemoteError("请先在电脑授权会话");
-      if(op.equals("submit")||op.equals("stop")||op.equals("draw_result")){
+      if(op.equals("submit")||op.equals("stop")||op.equals("draw_result")||op.equals("model_select")||op.equals("new_session")){
         if(!input.optString("task").matches(ID))throw new RemoteError("会话任务编号无效");
       }
       if(op.equals("submit")){
@@ -955,6 +955,18 @@ public final class MainActivity extends Activity {
   public void onWindowFocusChanged(boolean focused) {
     super.onWindowFocusChanged(focused);
     if (!focused) js("window.releaseFeedback && window.releaseFeedback()");
+  }
+
+  @Override
+  protected void onStart() {
+    super.onStart();
+    UpdateJob.activityStarted();
+  }
+
+  @Override
+  protected void onStop() {
+    super.onStop();
+    UpdateJob.activityStopped(this);
   }
 
   @Override

@@ -320,7 +320,7 @@ function UpdateSheet({version, initial, close, closing, compact}) {
     try {
       const data=await request("/updates",{signal:controller.current.signal});
       setResult(data);
-      showToast(data.state==="new"?"发现新版本 "+data.version:data.state==="current"?(data.source==="mirror"?"备用源暂未发现新版本":"已是最新版本"):"暂无可用发布","ok","update-check");
+      showToast(data.state==="new"?"发现新版本 "+data.version:data.state==="current"?(data.source==="mirror"?"备用源暂未发现新版本":data.sourcesChecked===1?"当前更新源暂未发现新版本":"已是最新版本"):"暂无可用发布","ok","update-check");
     } catch(e) {
       setFailure(e.message);
       setResult(null);
@@ -340,6 +340,7 @@ function UpdateSheet({version, initial, close, closing, compact}) {
       h("ul",{id:"offerNotes"},...updateItems(result.notes).map((x,i)=>h("li",{key:i},x))),
       h(InstallNow,{key:result.code,offer:result,compact:true,close})));
   const logs=[
+    ["v0.6.3","电脑会话与更新可靠性","新建真实电脑会话、选择模型、同步电脑原生交付图片。比较更新源并延后前台自动安装。"],
     ["v0.6.2","独立生图结果与参数兼容","电脑 DSH 对话和生图结果分栏，加载预览使用简洁动效。修复多保存节点、重新编码和放大工作流中历史图的提示词与生成参数读取。需同步更新电脑插件。"],
     ["v0.6.1","电脑原生会话与批量生图","手机原样收发电脑 DSH 会话；可选本机工具支持同轮多图及工作流实际配置核验。真实进度、授权结果、完整生成提示词和断线恢复；工具记录折叠及微信输入法兼容。"],
     ["v0.6.0","双引擎对话工作台","API 直连多轮对话、加密历史、流式输出、图文参考；电脑 DSH 明确授权会话联动，复制、编辑和用于生图；改进 API 错误诊断。"],
@@ -350,6 +351,11 @@ function UpdateSheet({version, initial, close, closing, compact}) {
     ["v0.5.2","新版图标、可拖动参数面板与工作流发现","改善主题与点击反馈。支持完整编辑和复制长提示词，自动读取电脑已授权的工作流。"],
     ["v0.5.1","独立图库与生图","支持加密配对、离线原图、预览与参数并行加载、导出目录和更新检测。"]
   ];
+  const currentNotes={
+    "v0.6.3":["电脑 DSH 新建真实会话并选择已授权模型。","同步电脑会话实际交付的图库图片。","比较更新清单，防止旧缓存误判；自动安装在退到后台后进行。"],
+    "v0.6.2":["独立生图结果栏目，切换保留草稿。","优化采样卡片、清空按钮和预览加载。","修复历史原图多保存节点生成参数缺失。"],
+    "v0.6.1":["原生电脑 DSH 远控、工具过程折叠。","可选批量本机任务、真实进度及完整提示词。","优化输入法、短屏布局及断线恢复。"]
+  };
   const detail=(id,label,text,summary)=>h("div",{key:id,className:"disclosure"},
     h("button",{"aria-expanded":expanded===id,"aria-controls":"log"+id,onClick:()=>expand(expanded===id?"":id)},
       h("span",null,label,summary && h("small",null,summary)),symbol(glyphs.arrow)),
@@ -370,7 +376,7 @@ function UpdateSheet({version, initial, close, closing, compact}) {
             symbol(glyphs.refresh),checking?"检查中":"检查更新")),
         h("div",{role:"status","aria-live":"polite",className:"update-status"},
           result && h("strong",null,checking?"正在检查…":newer?"发现新版本"+(result.version?" · "+result.version:""):
-              result.state==="current"?(result.source==="mirror"?"备用源暂未发现新版本":"当前已是最新版本"):"暂无可用的 Android 发布"),
+              result.state==="current"?(result.source==="mirror"?"备用源暂未发现新版本":result.sourcesChecked===1?"当前更新源暂未发现新版本":"当前已是最新版本"):"暂无可用的 Android 发布"),
           !result && !failure && h("span",null,"随时检查 GitHub 最新版本"),
           config.message && h("p",null,config.message)),
         failure && h("p",{role:"alert"},failure),
@@ -381,11 +387,7 @@ function UpdateSheet({version, initial, close, closing, compact}) {
             ()=>request("/releases").catch(e=>setFailure(e.message)),"release-link"))),
       h("div",{className:"version-log"},
         h("div",{className:"version-log-head"},h("h3",null,"本次更新")),
-        h("ul",null,
-          h("li",null,"API 直连多轮图文对话、流式回复及加密历史。"),
-          h("li",null,"与电脑授权的真实 DSH 会话联动。"),
-          h("li",null,"尖尾消息气泡、弹性切换与底部弹层。"),
-          h("li",null,"统一功能图标与 API 连接诊断。"))),
+        h("ul",null,...(currentNotes[version]||logs.find(row=>row[0]===version)?.[2].split("。").filter(Boolean)||["当前版本的更新记录请查看历史更新。"]).map((line,i)=>h("li",{key:i},line)))) ,
       h("div",{className:"more-updates"},
         h("button",{className:"disclosure-row","aria-expanded":showOptions,"aria-controls":"updateOptions",onClick:()=>setShowOptions(!showOptions)},
           productIcon("sliders"),h("span",{className:"more-title"},"更新设置",h("small",null,(config.auto?"自动安装开启":"自动安装关闭")+" · "+(config.notify?"通知已允许":"通知未开启"))),symbol(glyphs.arrow)),
@@ -770,7 +772,38 @@ function chatDrawGroups(jobs){
   });
   return units;
 }
-function ChatDrawJobs({units,grant,visible}){
+function ChatDelivered({rows,visible}){
+  const signature=rows.map(r=>r.id).join(",");
+  const [ready,setReady]=useState(""),[retry,setRetry]=useState(0),[error,setError]=useState(false);
+  useEffect(()=>{
+    if(!visible||ready===signature)return;
+    const c=new AbortController();setError(false);
+    request("/list",{signal:c.signal}).then(async()=>{
+      if(c.signal.aborted)return;
+      // One encrypted thumbnail batch for the most recent six results, then
+      // let WebView lazily fetch historical cards only when they are visible.
+      const ids=rows.slice(-6).map(r=>r.id);
+      if(ids.length)try{await request("/tiles/"+ids.join(","),{signal:c.signal})}catch{}
+      if(!c.signal.aborted)setReady(signature);
+    }).catch(()=>{if(!c.signal.aborted)setError(true)});
+    return()=>c.abort();
+  },[signature,visible,retry]);
+  const groups=new Map();
+  for(const row of rows){if(!groups.has(row.turn))groups.set(row.turn,[]);groups.get(row.turn).push(row)}
+  return h("section",{className:"chat-delivered","aria-label":"电脑会话交付图片"},
+    ...[...groups.values()].reverse().map((images,index)=>h("section",{key:images[0].turn,className:"chat-draw-batch"},
+      h("div",{className:"chat-draw-batch-title"},productIcon("image"),h("strong",null,index===0?"最近交付":"历史交付"),h("small",null,images.length+" 张")),
+      h("div",{className:"chat-native-grid"},...images.map((row,i)=>h(ChatDeliveredImage,{key:row.id,row,index:i,visible:visible&&ready===signature}))))),
+    error&&h("button",{className:"tonal",onClick:()=>setRetry(x=>x+1)},"重试图片同步"));
+}
+function ChatDeliveredImage({row,index,visible}){
+  const [failed,setFailed]=useState(false),[retry,setRetry]=useState(0);
+  return h("div",{className:"chat-native-image"},visible&&!failed?
+    h("img",{key:retry,loading:"lazy",src:API+"/t/"+row.id+".jpg",alt:"交付图片 "+(index+1),onError:()=>setFailed(true)}):
+    failed?h("button",{className:"tonal",onClick:()=>{setFailed(false);setRetry(x=>x+1)}},"重试预览"):null,
+    h("small",null,"第 "+(index+1)+" 张"));
+}
+function ChatDrawJobs({units,grant,visible,delivered=[]}){
   // This pane is not mounted before the user opens it. Keep the previews only
   // in the current grant and limit automatic preview requests across all jobs.
   const [loaded,setLoaded]=useState([]);
@@ -778,13 +811,13 @@ function ChatDrawJobs({units,grant,visible}){
   const valid=units.flat(),shown=[...units].reverse();
   const ready=shown.filter(rows=>rows.every(j=>chatJobTerminal.has(j.state))).flat().filter(j=>j.state==="done");
   const autoTasks=visible?ready.filter(j=>!loaded.includes(j.task)).slice(0,2).map(j=>j.task):[];
-  if(!valid.length)return h("div",{className:"chat-empty chat-results-empty"},h("span",{className:"chat-empty-art"},productIcon("image")),
+  if(!valid.length&&!delivered.length)return h("div",{className:"chat-empty chat-results-empty"},h("span",{className:"chat-empty-art"},productIcon("image")),
     h("h2",null,"还没有生图结果"),h("p",null,"当前授权会话的生图任务会在这里显示，原图仍会自动保存至图库。"));
-  return h("section",{className:"chat-draw-jobs","aria-label":"Dshgallery 本地生图任务","data-grid":shown.filter(r=>r.length===1&&r[0].state==="done").length>1},
+  return h(React.Fragment,null,delivered.length>0&&h(ChatDelivered,{rows:delivered,visible}),valid.length>0&&h("section",{className:"chat-draw-jobs","aria-label":"Dshgallery 本地生图任务","data-grid":shown.filter(r=>r.length===1&&r[0].state==="done").length>1},
     h("div",{className:"chat-draw-title"},h("span",null,"本机生图"),h("small",null,valid.filter(j=>j.state==="done").length+" 张完成 · "+valid.length+" 项")),
     ready.length>0&&h("p",{className:"chat-results-note"},"原图已自动入图库"),
     ...shown.map(rows=>rows.length>1?h(ChatDrawBatch,{key:grant+rows[0].task,rows,grant,autoTasks,settled}):
-      h(ChatDrawJob,{key:grant+rows[0].task,job:rows[0],grant,settled,auto:autoTasks.includes(rows[0].task)})));
+      h(ChatDrawJob,{key:grant+rows[0].task,job:rows[0],grant,settled,auto:autoTasks.includes(rows[0].task)}))));
 }
 // A second deliberate tap can repair a stalled IME. No focus(), timers or
 // synthetic clicks. Leave the first tap, selection and composition to WebView.
@@ -827,7 +860,7 @@ function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBus
   const [guide,setGuide]=useState(true),[edit,setEdit]=useState(null),[remove,setRemove]=useState(false);
   const [online,setOnline]=useState(false),pending=useRef(null),remoteRef=useRef(null),sendTask=useRef(null),liveRef=useRef(""),frame=useRef(0);
   const mounted=useRef(true),pollAbort=useRef(null),scrollNear=useRef(true),pane=useRef(null),entry=useRef(null);
-  const [resultGrant,setResultGrant]=useState(null),[openedGrant,setOpenedGrant]=useState(null);
+  const [resultGrant,setResultGrant]=useState(null),[openedGrant,setOpenedGrant]=useState(null),[management,setManagement]=useState(null);
   const savedScroll=useRef(0);
   const remoteMode=engine==="dsh",ime=useChatIme();
   const showResults=!!(remoteMode&&online&&remote?.available&&resultGrant===remote.grant);
@@ -852,6 +885,7 @@ function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBus
   function acceptRemote(r,full=false){
     const old=remoteRef.current;
     if(!r.available){remoteRef.current=null;setRemote(r);return;}
+    if(old&&old.grant!==r.grant){setResultGrant(null);setOpenedGrant(null);setManagement(null);sendTask.current=null;entry.current=null;scrollNear.current=true}
     const same=old?.grant===r.grant&&!full;
     const messages=same?[...(old.messages||[])]:[];
     const ids=new Set(messages.map(m=>m.id));
@@ -880,8 +914,9 @@ function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBus
       try{
         const r=await request("/chat",{signal:controller.signal,data:old?{op:"snapshot",grant:old.grant,after:old.cursor}:{op:"ping"}});
         if(!alive||controller.signal.aborted)return;
+        if(old&&remoteRef.current?.grant!==old.grant){timer=setTimeout(poll,500);return;}
         acceptRemote(r,!old);setOnline(true);setNote("");
-      }catch(e){if(!alive||controller.signal.aborted)return;setOnline(false);remoteRef.current=null;setRemote(null);setNote(e.message);}
+      }catch(e){if(!alive||controller.signal.aborted)return;if(old&&remoteRef.current?.grant!==old.grant){timer=setTimeout(poll,500);return;}setOnline(false);remoteRef.current=null;setRemote(null);setNote(e.message);}
       if(alive)timer=setTimeout(poll,remoteRef.current?.status==="running"||
         (Array.isArray(remoteRef.current?.jobs)&&remoteRef.current.jobs.some(j=>!chatJobTerminal.has(j.state)))?1200:4000);
     }
@@ -909,6 +944,32 @@ function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBus
   async function deleteCurrent(){if(!current)return;return doAction(async signal=>{
     const r=await request("/prompt/chat-delete",{signal,data:{session:current.id}});setSessions(r.sessions||[]);newDraft();
   })}
+  function chooseModel(){
+    const grant=remoteRef.current?.grant;
+    return doAction(async signal=>{
+      const r=await request("/chat",{signal,data:{op:"models",grant}});
+      if(remoteRef.current?.grant===grant)setManagement({type:"models",grant,models:r.models||[]});
+    })
+  }
+  function changeModel(id){
+    const grant=management?.grant;
+    if(!grant||remoteRef.current?.grant!==grant)return;
+    return doAction(async signal=>{
+      const r=await request("/chat",{signal,data:{op:"model_select",grant,task:id}});
+      acceptRemote(r,true);setManagement(null);showToast("电脑会话模型已切换");
+    })
+  }
+  function newRemote(){
+    const grant=management?.grant;
+    if(!grant||remoteRef.current?.grant!==grant)return;
+    const task=Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,"0")).join("");
+    setManagement(null);
+    return doAction(async signal=>{
+      const r=await request("/chat",{signal,data:{op:"new_session",grant,task}});
+      if(!r.available||r.grant===grant)throw Error("新会话尚未确认，请在电脑查看");
+      acceptRemote(r,true);showToast("已新建电脑会话");
+    })
+  }
   function send(){
     if(working||(!draftBuffer.current.trim()&&!image))return;
     const text=draftBuffer.current,token=image?.token||"";scrollNear.current=true;
@@ -944,7 +1005,9 @@ function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBus
   const available=remoteMode?online&&remote?.available:cfg?.configured&&historyReady;
   const remoteRunning=remoteMode&&remote?.status==="running";
   const units=remoteMode&&available?chatDrawGroups(remote.jobs):[],drawJobs=units.flat();
-  const finished=drawJobs.filter(j=>j.state==="done").length,activeDraw=drawJobs.filter(j=>!chatJobTerminal.has(j.state)).length;
+  const delivered=remoteMode&&available&&Array.isArray(remote.delivered)?remote.delivered.filter(r=>/^[a-f0-9]{32}$/.test(r?.id)&&Number.isSafeInteger(r.turn)&&Number.isSafeInteger(r.seq)).slice(-64):[];
+  const latestTurn=delivered.at(-1)?.turn;
+  const finished=delivered.length?delivered.filter(r=>r.turn===latestTurn).length:drawJobs.filter(j=>j.state==="done").length,activeDraw=drawJobs.filter(j=>!chatJobTerminal.has(j.state)).length;
   useEffect(()=>{
     if(!showResults||!activeTab)return;
     const back=()=>{setResultGrant(null);return true};
@@ -966,9 +1029,13 @@ function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBus
     h("div",{className:"chat-status-bar"},
       h("span",{className:"chat-status-dot","data-online":!!available}),
       h("div",{className:"chat-status-text"},h("strong",null,remoteMode?(online&&remote?.available?"电脑 DSH 已授权":"电脑 DSH 未连接"):cfg?.configured?cfg.model:"尚未配置模型"),
-        h("small",null,remoteMode?(remote?.waiting?"DSH 等待电脑端确认或回答":remoteRunning?"会话正在执行":"原会话 · 电脑执行"):"API 直连 · 本机加密历史")),
+        h("small",null,remoteMode?(remote?.waiting?"DSH 等待电脑端确认或回答":remoteRunning?"会话正在执行":remote?.management?.model?"电脑执行 · "+remote.management.model:"原会话 · 电脑执行"):"API 直连 · 本机加密历史")),
       !remoteMode&&h("button",{className:"tonal chat-round","aria-label":"历史对话",disabled:working,onClick:()=>setHistory(!history)},productIcon("history")),
-      !remoteMode&&h("button",{className:"tonal chat-round","aria-label":"新建对话",disabled:working,onClick:newDraft},productIcon("message-square-plus"))),
+      !remoteMode&&h("button",{className:"tonal chat-round","aria-label":"新建对话",disabled:working,onClick:newDraft},productIcon("message-square-plus")),
+      remoteMode&&available&&remote.management?.models&&h("button",{className:"tonal chat-round","aria-label":"选择电脑模型",disabled:working||remoteRunning,onClick:chooseModel},productIcon("sliders")),
+      remoteMode&&available&&remote.management?.create&&h("button",{className:"tonal chat-round","aria-label":"新建电脑会话",disabled:working||remoteRunning,onClick:()=>setManagement({type:"new",grant:remote.grant})},productIcon("message-square-plus"))),
+    management?.type==="new"&&h(ChatSheet,{title:"新建电脑会话",close:()=>setManagement(null)},h("div",{className:"chat-edit"},h("p",null,"使用当前会话的电脑工作目录、Agent 预设和模型，新会话不继承历史消息。旧会话会保留在电脑。"),h("div",{className:"prompt-actions"},h("button",{className:"tonal",onClick:()=>setManagement(null)},"取消"),h("button",{className:"filled",disabled:working,onClick:newRemote},"新建并连接")))),
+    management?.type==="models"&&h(ChatSheet,{title:"选择电脑模型",close:()=>setManagement(null)},h("section",{className:"chat-history"},management.models.length===0?h("p",{className:"help"},"电脑暂未提供可用模型。"):management.models.map(m=>h("button",{className:"chat-history-row",key:m.id,disabled:working,onClick:()=>changeModel(m.id),"aria-pressed":!!m.selected},h("span",null,m.label),h("small",null,m.provider),m.selected?h("span",null,"✓"):symbol(glyphs.arrow))))),
     remoteMode&&available&&h("div",{className:"chat-view-tabs",role:"group","aria-label":"电脑 DSH 栏目"},
       h("button",{type:"button","aria-pressed":!showResults,onClick:()=>switchResults(false)},productIcon("bot-message-square"),"对话"),
       h("button",{type:"button","aria-pressed":showResults,onClick:()=>switchResults(true),"aria-label":"生图结果"+(finished?"，"+finished+" 张完成":"")+(activeDraw?"，"+activeDraw+" 项进行中":"")},
@@ -990,7 +1057,7 @@ function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBus
       replyText&&h("article",{className:"chat-message assistant live"},h("small",{className:"chat-role"},h("i",null,productIcon("bot-message-square")),"助手 · 回复中"),h(ChatBubble,{text:replyText})),
       (sending||remoteRunning)&&!replyText&&h("p",{className:"chat-wait",role:"status"},remote?.waiting?"等待电脑端确认或回答":"正在处理…")),
     remoteMode&&available&&activeTab&&openedGrant===remote.grant&&h("div",{className:"chat-results-pane",hidden:!showResults,role:"region","aria-label":"生图结果列表"},
-      h(ChatDrawJobs,{key:remote.grant,grant:remote.grant,units,visible:showResults})),
+      h(ChatDrawJobs,{key:remote.grant,grant:remote.grant,units,visible:showResults,delivered})),
     note&&h("p",{className:"prompt-note",role:"status"},note),
     edit&&h(ChatSheet,{title:"编辑提示词",close:()=>setEdit(null)},h("div",{className:"chat-edit"},h("textarea",{"aria-label":"编辑提示词",value:edit.text,rows:6,onChange:e=>setEdit({text:e.target.value})}),h("div",{className:"prompt-actions"},h("button",{className:"tonal",onClick:()=>setEdit(null)},"取消"),h("button",{className:"filled",disabled:busy||!edit.text.trim(),onClick:()=>{apply(edit.text);setEdit(null);showToast("已带入生图提示词")}},"用于生图")))),
     h("div",{className:"chat-composer",hidden:showResults},
