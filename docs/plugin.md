@@ -34,7 +34,7 @@
 
 ## 电脑生图设置
 
-启动本机 ComfyUI（127.0.0.1:8188）。图库的 generatedDir 指向 ComfyUI 输出目录，pythonPath 指向装有 Pillow 的 Python。仅在电脑端新建 `~/.dsh/comfy-go.json`，将工作流键映射到本机 JSON 绝对路径，例如 `{"turbo":"D:/Workflows/turbo_API.json"}`，重启 Harness。
+启动本机 ComfyUI（127.0.0.1:8188）。图库的 generatedDir 指向 ComfyUI 输出目录，pythonPath 指向装有 Pillow 的 Python。仅在电脑端新建 `~/.dsh/comfy-go.json`，将工作流键映射到本机 JSON 绝对路径，例如 `{"turbo":"<工作流 JSON 的绝对路径>"}`，重启 Harness。
 
 | 键 | 面板名称 |
 | --- | --- |
@@ -69,8 +69,8 @@
 Windows 检测到创作图库目录时默认作为电脑端，手机默认作为接收端。在电脑的 ~/.dsh/lan-gallery-device.json 中可配置本机目录，已有文件请保留其他字段。此文件也保存配对密钥，不要上传。
 
     {
-      "generatedDir": "D:/Pictures/generated",
-      "pythonPath": "D:/Python/python.exe"
+      "generatedDir": "<ComfyUI 输出目录>",
+      "pythonPath": "<已安装 Pillow 的 Python 路径>"
     }
 
 - 配置 generatedDir 后，列出该目录及所有子目录的 PNG、JPEG、WebP，跳过符号链接和目录联接。按文件修改时间倒序，通过创作图库 job.json 的 external_path 匹配生成参数。确认移走后原图进入同级 gallery-trash/<标识>/，保留创作图库自己的副本。
@@ -90,9 +90,9 @@ Windows 电脑可在 ~/.dsh/lan-gallery-device.json 设置 "useSystemProxy": tru
 
 电脑插件 0.5.4 与 Dshgallery Android 0.5.5 支持基础 latent 宽高控制。仅在授权模板可唯一追溯到固定宽高的 EmptyLatentImage 或 EmptySD3LatentImage 时开放。范围 64–4096、8 的倍数，总像素不超过 4194304。修改仅作用于当次任务的内存副本；不改工作流文件、采样参数、批量数或随机种子。后续缩放节点仍决定最终输出尺寸；旧版客户端或未开放模板继续按原默认生成。
 
-## 可恢复的本机生图（候选版）
+## 可恢复的本机生图
 
-电脑上的工作流文件决定效果和支持项。Turbo 是由电脑主人明确配置的模板。不会按名字替换模型、覆盖 LoRA 和 Rebalance、强制指定 8+4 或 40+4 步，也不会调整 ComfyUI 启动参数。手机「生图」和 [电脑会话工具](chat.md#dshgallery-生图工具和状态候选版) 共用下列校验逻辑。
+电脑上的工作流文件决定效果和支持项。Turbo 是由电脑主人明确配置的模板。不会按名字替换模型、覆盖 LoRA 和 Rebalance、强制指定 8+4 或 40+4 步，也不会调整 ComfyUI 启动参数。手机「生图」和 [电脑会话工具](chat.md#可选-dshgallery-生图工具和状态) 共用下列校验逻辑。
 
 - 加密 `/draw` 的 `ping` 带 `catalog:true` 时返回 `jobs:2`、`workflows[].resolution` 和 `workflows[].controls`。stages 是模板各 KSampler 的默认步数。steps、cfg、sampler_name、scheduler 仅改唯一可识别的基础 KSampler，其他阶段保留模板值。数值限于 1–150 步、CFG 0–50 和节点声明范围的交集。枚举取自本机 `/object_info/KSampler`。动态线缆、歧义和缺失的选项不开放。
 - 种子允许 0–2147483647，省略时随机，后续采样种子依次加一。仅唯一独立的负面文本节点开放 negative_prompt。ConditioningZeroOut 不会被替换成另一个编码器。尺寸仅在可追溯到唯一空 latent 时开放。仅 API 模板明确有唯一 LoadImage → VAEEncode → 基础 KSampler 时允许 reference_task，必须是同范围已完成且原图未变的任务，generatedDir 必须为 ComfyUI 输出根目录。不能直接传图片路径、节点 ID 或任意工作流，聊天附件也不会自动导入。请求不支持的字段会被拒绝。

@@ -16,7 +16,7 @@ await writeFile(join(dir,"private.png"),Buffer.alloc(200,11));
 await symlink(dir,join(flat,"outside"),"junction");
 await writeFile(join(job,"job.json"),JSON.stringify({external_path:path,seed:0,prompt:"test"}));
 let close,server;
-const ctx={effect(fn){close=fn()},inject(deps,fn){fn({effect:f=>f(),webServer:{register(route){server=createServer(route.handler)}}})}};
+const ctx={effect(fn){close=fn()},inject(deps,fn){if(deps.includes("webServer"))fn({effect:f=>f(),webServer:{register(route){server=createServer(route.handler)}}})}};
 apply(ctx,{role:"source",generatedDir:flat,galleryDir:db,port:8972,token:"fixture"});
 await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
 const url="http://127.0.0.1:"+server.address().port+"/api/lan-gallery";
