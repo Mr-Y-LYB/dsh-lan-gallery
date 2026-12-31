@@ -24,6 +24,10 @@ jobs:
           test "$(node -p 'process.versions.node.split(".")[0]')" -ge 24
           npm install --prefix "$RUNNER_TEMP/dsh-fixture" --ignore-scripts --no-audit --no-fund @deepseek-ai/dsh-agent-loop-testkit@0.4.0-rc.2 @deepseek-ai/dsh-attachment-local@0.4.0-rc.2 sharp@0.35.5
           ln -s "$RUNNER_TEMP/dsh-fixture/node_modules" node_modules
+          python3 -m venv "$RUNNER_TEMP/dsh-preview-venv"
+          "$RUNNER_TEMP/dsh-preview-venv/bin/python" -m pip install 'pillow==11.3.0'
+          "$RUNNER_TEMP/dsh-preview-venv/bin/python" -c 'from PIL import Image; print("Pillow preview runtime ready")'
+          echo "$RUNNER_TEMP/dsh-preview-venv/bin" >> "$GITHUB_PATH"
       - name: Exercise real AgentLoop, native attachment and tool permission
         run: |
           node test/dsh-runtime.mjs

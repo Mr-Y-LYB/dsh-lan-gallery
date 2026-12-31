@@ -137,7 +137,8 @@ try{
     last=await req({op:"snapshot"});
   }
   assert.deepEqual(last.jobs.find(j=>j.task===task)?.result,{task});
-  assert.equal((await req({op:"draw_result",task})).width,64);
+  const preview=await req({op:"draw_result",task});
+  assert.equal(preview.width,64,"Expected JPEG preview; status="+preview.state+" code="+preview.code);
   const toolResults=a.session.snapshotEvents(0,a.session.seq).filter(e=>e.type==="tool/result");
   assert(toolResults.length>=4&&!JSON.stringify(toolResults).includes("PRIVATE"));
   const old=grant;
