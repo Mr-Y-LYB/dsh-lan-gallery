@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Mr-Y-LYB/dsh-lan-gallery/releases/tag/android-60101"><img src="https://img.shields.io/badge/Android-v0.6.1-116D66?style=flat&amp;logo=android&amp;logoColor=white&amp;labelColor=193748" alt="Android 正式版 v0.6.1"></a>
+  <a href="https://github.com/Mr-Y-LYB/dsh-lan-gallery/releases/tag/android-60200"><img src="https://img.shields.io/badge/Android-v0.6.2-116D66?style=flat&amp;logo=android&amp;logoColor=white&amp;labelColor=193748" alt="Android 正式版 v0.6.2"></a>
   <a href="android/AndroidManifest.xml"><img src="https://img.shields.io/badge/Android-10%2B-0768B3?style=flat&amp;labelColor=193748" alt="最低 Android 10"></a>
   <a href="https://raw.githubusercontent.com/Mr-Y-LYB/dsh-lan-gallery/main/index.json"><img src="https://img.shields.io/github/package-json/v/Mr-Y-LYB/dsh-lan-gallery/main?label=DSH&amp;color=0768B3&amp;labelColor=193748" alt="DSH 插件 v0.6.2"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/Mr-Y-LYB/dsh-lan-gallery?label=License&amp;color=116D66&amp;labelColor=193748" alt="MIT 许可证"></a>
@@ -16,8 +16,8 @@
 <p align="center"><b>在手机上浏览电脑图库、离线保存原图、AI 优化提示词，并交给电脑上的 ComfyUI 生图。</b></p>
 
 <p align="center">
-  <a href="https://github.com/Mr-Y-LYB/dsh-lan-gallery/releases/download/android-60101/DSH-Gallery-60101.apk"><b>下载 Android 正式版</b></a>　·　
-  <a href="https://cdn.jsdelivr.net/gh/Mr-Y-LYB/dsh-lan-gallery@android-mirror/DSH-Gallery-60101.apk"><b>CDN 加速下载</b></a>　·　
+  <a href="https://github.com/Mr-Y-LYB/dsh-lan-gallery/releases/download/android-60200/DSH-Gallery-60200.apk"><b>下载 Android 正式版</b></a>　·　
+  <a href="https://cdn.jsdelivr.net/gh/Mr-Y-LYB/dsh-lan-gallery@android-mirror/DSH-Gallery-60200.apk"><b>CDN 加速下载</b></a>　·　
   <a href="https://raw.githubusercontent.com/Mr-Y-LYB/dsh-lan-gallery/main/index.json"><b>获取 DSH 插件索引</b></a><br>
   <a href="#首次配对">首次配对</a>　·　
   <a href="#文档">文档</a>
@@ -25,10 +25,10 @@
 
 ## 选对安装入口
 
-**手机独立应用 · v0.6.1**<br>
-Android 10 及以上可[直接下载 APK](https://github.com/Mr-Y-LYB/dsh-lan-gallery/releases/download/android-60101/DSH-Gallery-60101.apk)。安装 Dshgallery 后打开「图库」，无需安装 DSH Go。已有原签名正式版或 v0.6.1 签名测试版可覆盖升级，保留原数据；旧的独立试装包则需首次配对。后续版本在「设备 → 版本与更新」检查，v0.5.3.1 起可直接点击「立即更新」，按系统提示确认安装，无需启用自动安装或通知。若旧版内置升级受限，下载上述正式 APK 覆盖安装即可，无需卸载或清除数据。
+**手机独立应用 · v0.6.2**<br>
+Android 10 及以上可[直接下载 APK](https://github.com/Mr-Y-LYB/dsh-lan-gallery/releases/download/android-60200/DSH-Gallery-60200.apk)。安装 Dshgallery 后打开「图库」，无需安装 DSH Go。已有原签名正式版或 v0.6.1 签名测试版可覆盖升级，保留原数据；旧的独立试装包则需首次配对。后续版本在「设备 → 版本与更新」检查，v0.5.3.1 起可直接点击「立即更新」，按系统提示确认安装，无需启用自动安装或通知。若旧版内置升级受限，下载上述正式 APK 覆盖安装即可，无需卸载或清除数据。
 
-[正式发布页](https://github.com/Mr-Y-LYB/dsh-lan-gallery/releases/tag/android-60101) · [APK 校验文件](https://github.com/Mr-Y-LYB/dsh-lan-gallery/releases/download/android-60101/DSH-Gallery-60101.apk.sha256) · [CDN 备用下载](https://cdn.jsdelivr.net/gh/Mr-Y-LYB/dsh-lan-gallery@android-mirror/DSH-Gallery-60101.apk) · [Android 使用说明](android/README.md)
+[正式发布页](https://github.com/Mr-Y-LYB/dsh-lan-gallery/releases/tag/android-60200) · [APK 校验文件](https://github.com/Mr-Y-LYB/dsh-lan-gallery/releases/download/android-60200/DSH-Gallery-60200.apk.sha256) · [CDN 备用下载](https://cdn.jsdelivr.net/gh/Mr-Y-LYB/dsh-lan-gallery@android-mirror/DSH-Gallery-60200.apk) · [Android 使用说明](android/README.md)
 
 **电脑端与 DSH Go 插件 · v0.6.2**<br>
 电脑需要运行 DeepSeek Harness 和「电脑图库」插件。已安装的兼容插件仍能看图。要使用手机的「电脑 DSH」会话联动，请将电脑插件更新到 v0.6.2，并使用兼容的 DSH Agent 接口。原工作流发现、长提示词、进度和基础分辨率控制继续保留。使用目录链接或手工预览版时，请先看[迁移和回滚](docs/plugin.md#备份迁移与回滚)。想在 DSH Go 里使用生图面板、图库和会话工具，也可以在它的网页界面打开「插件 → 发现」，添加以下自定义索引。插件与独立应用分别更新，版本号无需相同。
@@ -37,7 +37,7 @@ Android 10 及以上可[直接下载 APK](https://github.com/Mr-Y-LYB/dsh-lan-ga
 https://raw.githubusercontent.com/Mr-Y-LYB/dsh-lan-gallery/main/index.json
 ~~~
 
-[插件安装说明](docs/plugin.md#安装和升级) · [查看索引](https://raw.githubusercontent.com/Mr-Y-LYB/dsh-lan-gallery/main/index.json) · [下载索引锁定的插件源码](https://github.com/Mr-Y-LYB/dsh-lan-gallery/archive/61544bfe7fe9406fc3645f1537fa4c2f2274a287.zip)
+[插件安装说明](docs/plugin.md#安装和升级) · [查看索引](https://raw.githubusercontent.com/Mr-Y-LYB/dsh-lan-gallery/main/index.json) · [下载索引锁定的插件源码](https://github.com/Mr-Y-LYB/dsh-lan-gallery/archive/0d8e50e6144059c3f8a93d1819d267bdbce3ffc5.zip)
 
 ## 本次更新 · Android / 电脑插件 v0.6.2
 
@@ -45,6 +45,8 @@ https://raw.githubusercontent.com/Mr-Y-LYB/dsh-lan-gallery/main/index.json
 - 兼容可确认的图像缩放、放大、重新编码链及旧输出中的非有限数值；仅在内嵌图能验证时恢复旧任务记录。
 - 手机「电脑 DSH」新增独立「生图结果」栏目，集中展示任务进度与图片，聊天不再堆图；保留草稿、原图自动入图库。精简预览加载反馈，统一生图页采样参数卡片和清空按钮间距。
 - 不修改原图、不猜测未知数据。手机与电脑插件建议同步更新到 v0.6.2。
+
+[完整更新记录](android/releases/60200.md) · [正式发布页](https://github.com/Mr-Y-LYB/dsh-lan-gallery/releases/tag/android-60200)
 
 <p align="center"><a href="docs/images/chat-results-062.png"><img width="72%" src="docs/images/chat-results-062.png" alt="对话与独立生图结果（合成图片示意）"></a></p>
 
