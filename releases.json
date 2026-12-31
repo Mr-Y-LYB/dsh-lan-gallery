@@ -1,16 +1,16 @@
 [
   {
-    "name": "Dshgallery v0.6.4",
-    "tag_name": "android-60401",
+    "name": "Dshgallery v0.6.5",
+    "tag_name": "android-60500",
     "draft": false,
     "prerelease": false,
-    "body": "v0.6.4\n- 修复电脑 DSH 长任务的用户消息关联：按当前会话事件分段回查，避免超过手机显示窗口后提交失败；不复用上一轮消息。\n- 修复长任务重新授权后恢复生图任务，保持原任务编号和去重。\n- 电脑 DSH 对话改为纯远控：原样发送消息，不注入图库生图工具，不修改 DSH 原有工具、模型、插件或权限；手机同步原生回复和已交付图片。\n- 新建电脑会话可选择空会话或 DSH 原生分支继承已完成的上下文。\n- 优化微信输入法在聊天页面重新进入、重新点击时的输入连接恢复。\n- 修复旧版 Android WebView 不支持新 JavaScript 方法时离线图库白屏。\n- 本地生图的静态保存前缀增加独立任务标记，避免删除图片后重复文件名导致 ComfyUI 显示旧预览。\n- 建议双端同步更新，保留原签名及数据。\n- 正式包内部版本号高于 v0.6.4 签名测试包，支持直接覆盖升级。\n",
+    "body": "v0.6.5\n- 已完成的历史生图若原图删除、移动或更换，终止结果等待，不重复提交。\n- 失效记录默认收纳，可展开或隐藏；保留任务账本、原图和对话历史。\n- 不干预 DSH 原有生图渠道、插件与工作流，独立生图正常使用。\n",
     "assets": [
       {
-        "name": "DSH-Gallery-60401.apk",
+        "name": "DSH-Gallery-60500.apk",
         "state": "uploaded",
         "size": 289161,
-        "digest": "sha256:58706c0d4864f2dc0a17757068d531282dcf4aefbdd0dd01abc5860498e02ed2"
+        "digest": "sha256:5a14adda73db98c16ae5c709de0d9fdf7e18e40fdccc2d8bce2edd97571a8b47"
       }
     ]
   }
