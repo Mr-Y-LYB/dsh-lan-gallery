@@ -21,8 +21,8 @@
         "en": "LAN Gallery"
       },
       "description": {
-        "zh": "恢复原来的网格和全屏看图，支持滑动翻页、双指缩放、自动加载原图及离线缓存。保留原生 ComfyUI 生图和会话工具。 支持手机独立应用明确授权的电脑 DSH 会话。",
-        "en": "Restores the full-resolution gallery with grid, swiping, zoom and offline originals. Keeps the native ComfyUI panel and conversation tool. Supports explicitly authorized desktop DSH conversations from the standalone Android app."
+        "zh": "电脑图库支持网格、全屏、滑动翻页、缩放与离线原图。独立 ComfyUI 生图面板与手机远控原生 DSH 会话；不注入 DSH 生图工具或更改原有渠道。",
+        "en": "Full-resolution gallery with grid, swiping, zoom and offline originals. Standalone ComfyUI panel and pure native DSH conversation relay for an explicitly authorized Android app; no injected agent drawing tools."
       },
       "author": "Mr-Y-LYB",
       "homepage": "https://github.com/Mr-Y-LYB/dsh-lan-gallery",
@@ -44,6 +44,18 @@
         "sortKeys": {}
       },
       "versions": [
+        {
+          "version": "0.6.4",
+          "publishTimestamp": 1798719270,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/Mr-Y-LYB/dsh-lan-gallery",
+            "commit": "b2d5bf23b78c438e453987344cf410c1fe1b6687"
+          },
+          "engines": {
+            "dsh": ">=0.2.0-0 <0.3.0-0 || >=0.3.0-alpha.1 <0.4.0-0 || >=0.4.0-alpha.1 <0.5.0-0"
+          }
+        },
         {
           "version": "0.6.3",
           "publishTimestamp": 1798710526,
