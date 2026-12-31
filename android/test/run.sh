@@ -14,13 +14,14 @@ java -ea -cp "build/test:$JSON_JAR" cn.dsh.gallery.PromptWireTest
 java -ea -cp "build/test:$JSON_JAR" cn.dsh.gallery.ChatWireTest
 node --check assets/app.js
 node test/fixture.mjs
-for suite in mobile stream comfy viewer resolution chat; do node "../test/$suite.mjs"; done
+for suite in mobile stream comfy viewer resolution chat draw-jobs generation; do node "../test/$suite.mjs"; done
 node ../test/long.mjs "$PWD"
 node ../test/chatwire.mjs "$PWD"
 python test/ui.py
 python test/prompt_ui.py
 python test/chat_ui.py
 python test/resolution_ui.py
+python test/jobs_ui.py
 python test/update_center.py
 python test/update_progress.py
 python test/jelly.py

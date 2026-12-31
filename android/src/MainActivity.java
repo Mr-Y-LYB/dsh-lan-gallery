@@ -687,9 +687,9 @@ public final class MainActivity extends Activity {
     }
     if(path.equals("/chat")){
       String op=input.optString("op");
-      if(!op.matches("ping|snapshot|submit|stop"))throw new RemoteError("不支持的会话操作");
+      if(!op.matches("ping|snapshot|submit|stop|draw_result"))throw new RemoteError("不支持的会话操作");
       if(!op.equals("ping")&&!input.optString("grant").matches(ID))throw new RemoteError("请先在电脑授权会话");
-      if(op.equals("submit")||op.equals("stop")){
+      if(op.equals("submit")||op.equals("stop")||op.equals("draw_result")){
         if(!input.optString("task").matches(ID))throw new RemoteError("会话任务编号无效");
       }
       if(op.equals("submit")){
@@ -704,7 +704,7 @@ public final class MainActivity extends Activity {
     if (path.equals("/draw")) {
       String op = input.getString("op");
       if (!op.equals("ping") && !input.getString("task").matches(ID)) throw new IOException();
-      if (!op.matches("ping|status|submit")) throw new IOException();
+      if (!op.matches("ping|status|claim|cancel|submit")) throw new IOException();
       if (op.equals("submit")) {
         call.uploading=pct->runOnUiThread(()->{
           if(call.active() && view!=null && calls.get(id)==call)

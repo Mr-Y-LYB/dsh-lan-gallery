@@ -11,7 +11,7 @@ import {spawn} from "node:child_process";
 import assert from "node:assert/strict";
 const d=await mkdtemp(join(tmpdir(),"prompts-test-")),android=resolve(process.argv[2]||"../android");
 const graph={1:{class_type:"CLIPTextEncode",inputs:{text:"text"}},2:{class_type:"CLIPTextEncode",inputs:{text:"default"}},
-3:{class_type:"KSampler",inputs:{seed:42,positive:["1",0],negative:["2",0],latent_image:["5",0]}},4:{class_type:"SaveImage",inputs:{}},5:{class_type:"EmptyLatentImage",inputs:{width:864,height:1152,batch_size:1}}};
+3:{class_type:"KSampler",inputs:{seed:42,steps:40,cfg:5,sampler_name:"euler",scheduler:"normal",positive:["1",0],negative:["2",0],latent_image:["5",0]}},4:{class_type:"SaveImage",inputs:{}},5:{class_type:"EmptyLatentImage",inputs:{width:864,height:1152,batch_size:1}}};
 const config=join(d,"map.json"),template=join(d,"trusted.json");
 await writeFile(config,JSON.stringify({turbo:template}));await writeFile(template,JSON.stringify(graph));
 const key=newKey(),draw=drawing(config,{},null), seen=[], ops=[];
@@ -46,6 +46,7 @@ const proxy=createServer(async(req,res)=>{
 const proxyPort=await serve(proxy), native=fetch;
 globalThis.fetch=async(url,options)=>{
  if(url=== "http://127.0.0.1:8188/system_stats")return Response.json({});
+ if(url==="http://127.0.0.1:8188/object_info/KSampler")return Response.json({KSampler:{input:{required:{sampler_name:[["euler","heun"]],scheduler:[["normal","simple"]]}}}});
  if(url!== "http://127.0.0.1:8188/prompt")return native(url,options);
  seen.push(JSON.parse(options.body).prompt);return Response.json({prompt_id:"synthetic"});
 };
@@ -71,7 +72,8 @@ try{
    assert(positive.startsWith('星空🍊\n Á\t"末'));
    const body={task:(i+1).toString(16).padStart(32,"0"),workflow:"turbo",op:"submit",seed:0,prompt:positive};
    assert.equal(g[5].inputs.width,i<3?864:720);assert.equal(g[5].inputs.height,i<3?1152:1280);assert.equal(g[5].inputs.batch_size,1);
-   if(i>=3){body.negative_prompt=g[2].inputs.text;body.width=720;body.height=1280;}
+   if(i>=3){body.negative_prompt=g[2].inputs.text;body.width=720;body.height=1280;Object.assign(body,{cfg:2.5,steps:8,sampler_name:"heun",scheduler:"simple"});}
+   for(const k of ["cfg","steps","sampler_name","scheduler"])assert.equal(g[3].inputs[k],i<3?graph[3].inputs[k]:body[k]);
    const len=Buffer.byteLength(JSON.stringify(body));
    const prefix='星空🍊\n Á\t"末';
    const extra=len-Buffer.byteLength(JSON.stringify({...body,prompt:prefix}));

@@ -221,12 +221,19 @@ final class Wire {
 
   // Do not increase the unauthenticated HTTP body limit. Each v1 envelope is
   // measured after JSON encoding and authenticated separately with a fresh ID.
+  private static boolean advancedDraw(JSONObject input) {
+    return input.has("steps") || input.has("cfg") || input.has("sampler_name")
+        || input.has("scheduler") || input.has("reference_task");
+  }
+
   private Reply upload(Call call,JSONObject input) throws Exception {
     byte[] bytes=input.toString().getBytes(UTF_8);
     if(bytes.length>UPLOAD_LIMIT)throw new RemoteError("任务超过 1 MiB，已保留全部文本，请减少内容后提交");
     String task=input.getString("task");
     if(!task.matches(ID))throw new RemoteError("任务编号无效");
     JSONObject ping=request(call,"/draw",new JSONObject().put("op","ping").put("capabilities",true)).json();
+    if(advancedDraw(input) && ping.optInt("jobs")!=2)
+      throw new RemoteError("电脑插件不支持高级工作流参数，请更新后再试");
     JSONObject caps=ping.optJSONObject("upload");
     if(caps==null || caps.optInt("version")!=1 || caps.optInt("part")!=PIECE ||
         caps.optInt("max")<bytes.length || (input.has("negative_prompt")&&!caps.optBoolean("negative")))
@@ -305,7 +312,7 @@ final class Wire {
     byte[] plainRequest = req.toString().getBytes(UTF_8);
     // AES-GCM envelope carries a 12-byte nonce and a 16-byte tag.
     if(path.equals("/draw") && input!=null){
-      if("submit".equals(input.optString("op")) && (plainRequest.length+28>DRAW_LIMIT || input.has("negative_prompt")))
+      if("submit".equals(input.optString("op")) && (plainRequest.length+28>DRAW_LIMIT || input.has("negative_prompt") || advancedDraw(input)))
         return upload(call,input);
       if(plainRequest.length+28>DRAW_LIMIT)throw new RemoteError("加密分片超过 12 KiB");
     }

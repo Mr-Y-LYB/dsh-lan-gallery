@@ -89,3 +89,19 @@ Windows 电脑可在 ~/.dsh/lan-gallery-device.json 设置 "useSystemProxy": tru
 ## 手机生图分辨率
 
 电脑插件 0.5.4 与 Dshgallery Android 0.5.5 支持基础 latent 宽高控制。仅在授权模板可唯一追溯到固定宽高的 EmptyLatentImage 或 EmptySD3LatentImage 时开放。范围 64–4096、8 的倍数，总像素不超过 4194304。修改仅作用于当次任务的内存副本；不改工作流文件、采样参数、批量数或随机种子。后续缩放节点仍决定最终输出尺寸；旧版客户端或未开放模板继续按原默认生成。
+
+## 可恢复的本机生图（候选版）
+
+电脑上的工作流文件决定效果和支持项。Turbo 是由电脑主人明确配置的模板。不会按名字替换模型、覆盖 LoRA 和 Rebalance、强制指定 8+4 或 40+4 步，也不会调整 ComfyUI 启动参数。手机「生图」和 [电脑会话工具](chat.md#dshgallery-生图工具和状态候选版) 共用下列校验逻辑。
+
+- 加密 `/draw` 的 `ping` 带 `catalog:true` 时返回 `jobs:2`、`workflows[].resolution` 和 `workflows[].controls`。stages 是模板各 KSampler 的默认步数。steps、cfg、sampler_name、scheduler 仅改唯一可识别的基础 KSampler，其他阶段保留模板值。数值限于 1–150 步、CFG 0–50 和节点声明范围的交集。枚举取自本机 `/object_info/KSampler`。动态线缆、歧义和缺失的选项不开放。
+- 种子允许 0–2147483647，省略时随机，后续采样种子依次加一。仅唯一独立的负面文本节点开放 negative_prompt。ConditioningZeroOut 不会被替换成另一个编码器。尺寸仅在可追溯到唯一空 latent 时开放。仅 API 模板明确有唯一 LoadImage → VAEEncode → 基础 KSampler 时允许 reference_task，必须是同范围已完成且原图未变的任务，generatedDir 必须为 ComfyUI 输出根目录。不能直接传图片路径、节点 ID 或任意工作流，聊天附件也不会自动导入。请求不支持的字段会被拒绝。
+- 提交前保存随机 32 位十六进制 task。电脑校验并在 `~/.dsh/lan-gallery-jobs/` 下按配对和作用域独占登记，再异步发起一次本地 `/prompt`。accepted 表示电脑受理。重复传输须复用任务编号和相同内容，分片上传须复用同一字节序列。记录包含摘要、任务与上游编号、种子和输出相对位置等元数据，不保存工作流正文、图片字节、配对码或输入文本。当前由电脑主人维护这些本地记录，未自动清理。删除后会失去认领与去重依据。
+- `{op:"status",task,detail:true}` 或 `{op:"claim",task}` 只查询，summary:true 可跳过预览。状态有 checking、queued、running、done、failed、cancelled。checking 的 code 可为 submitting、offline、submission_unknown、history_missing、awaiting_output、result_unavailable。网络错误不会变成执行失败。上游明确拒绝、执行出错、已完成无图分别为 rejected、execution_error、no_output。未知任务、参数错误、权限和存储故障另行返回错误。若旧版上游忽略客户端编号且丢失回执，只能通过仍在队列中的唯一标记找回编号。若记录已经消失，应核对电脑图库，系统不会重新开跑。
+- 手机只保存未完成的 task 和最近结果编号。重开后点「恢复上次任务」只认领结果。「停止等待」不影响电脑任务。「取消任务」发送不带 sid 的 cancel，调用 [ComfyUI 单任务取消接口](https://github.com/Comfy-Org/ComfyUI/blob/master/server.py)。旧版不支持时请在电脑确认，绝不退回全局中断。带 sid 的 cancel 仍只撤销分片上传。
+
+### 图片详情中的生成参数
+
+「生成参数」只按当前图库文件的版本取数据。对 ComfyUI 输出目录，插件读取单张 PNG 的 prompt 文本块（tEXt、zTXt、iTXt）或 WebP 的 ComfyUI EXIF 标记，无需 workflow 块。读取限制为 512 个块、2 MiB 元数据、32 层 JSON、2048 个节点和 16 段 KSampler。按保存节点回溯采样链，仅提取可判定的基础采样参数、分阶段步数、基础尺寸、模型和已识别的 LoRA 文件名。内嵌图不向客户端返回完整 graph、编码器文本、目录或其他节点。建议使用 Node 22 或更新版本以支持 PNG CRC 检查和超大种子的精确解析。
+
+本插件提交时保留已应用的采样参数，首次确认 ComfyUI 输出后写入电脑端按文件版本索引的记录。图片本身不改写。图库仍兼容具有对应 external_path 的原有任务记录。内嵌参数与已有记录冲突时以图片为准。未能确定的字段不显示，所有来源均缺失时提示「生成参数未知」。只有文件名相似、当前模板值或生成耗时等线索时，不能还原历史参数。

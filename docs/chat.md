@@ -16,3 +16,27 @@ Dshgallery 继续保持手机独立应用和电脑 DSH 插件两种形态。手�
 5. 真实 DSH 0.4.0-rc.2 AgentLoop 集成测试通过（使用仅本地的合成适配器、工具和附件，验证原生权限拒绝、多轮及作用域隔离）。缺少 Agent/attachment 接口的旧版本保持图库和生图功能，对话桥接提示不兼容。不保证每个第三方插件在所有版本中可用。
 
 电脑关机时，API 直连仍然可用，但电脑 DSH 和 ComfyUI 无法运行。安卓版不内置通用 Node/Linux 插件运行环境；本地 DSH 引擎是后续单独评估的可选功能。此版本没有复制 DSH-Go 的运行时代码或新增第三方账户依赖。
+
+## Dshgallery 生图工具和状态（候选版）
+
+### 从电脑 DSH 会话选择入口
+
+手机的「电脑 DSH」把用户消息经加密 `/chat` 送到已授权会话的 `Agent.followup()`。工具由 DSH 选择和审批。电脑插件检测到本地 `~/.dsh/comfy-go.json` 且宿主提供 tools 服务时，注册以下四个独立工具。配对后在电脑明确授权一个普通会话，才能从该会话直接执行。撤销、更换会话或重新配对即失去原授权。聊天停止按钮仍只请求 DSH 停止本手机发起的对话，已排队的 ComfyUI 任务需另行取消。
+
+| 工具 | 作用 |
+| --- | --- |
+| `dshgallery_workflows` | 查电脑实际配置的模板 ID、名称、基础尺寸、采样阶段和开放的控制项 |
+| `dshgallery_submit` | 按模板 ID 提交，返回本地受理状态和 task。每条用户消息最多一个任务 |
+| `dshgallery_status` | 按 task 查询本会话进度或结果引用 |
+| `dshgallery_cancel` | 仅请求取消指定 task，要求 ComfyUI 有按 ID 取消的接口 |
+
+可直接说明「请只用 Dshgallery 本机工具。先用 dshgallery_workflows 核对 Turbo 模板及参数。若支持就用 dshgallery_submit 按模板默认值画一个合成蓝色立方体，给我任务编号。若不支持就停下来说明。」后续查询使用同一 task。不要因超时另起任务。
+
+手机「生图」页通过独立的加密 `/draw` 提交。DSH Go 本机插件另有 `comfy_generate`，它仍是旧的等待预览入口。三者的调用方式有区别。电脑 DSH 的 `qwen_image_*` 工具由其他插件提供，继续遵循其原有配置和审批。Dshgallery 不替它更换网关、改权限、重试或认领图片。若外部网关的能力协商回退到同步 Images API，客户端断开时 ComfyUI 可能仍在运行。排查只需记录插件版本、公开工具名、能力协商是否成功、调用时间、HTTP 状态类别、是否返回任务编号和本地完成时间。外部服务须自行适配能力声明和可恢复的异步作业协议。请勿提供原始日志、密钥、图片或提示词。
+
+### 聊天客户端协议
+
+- `ping` 和 `snapshot` 仍返回原消息格式。工具行追加 `tool: {name, source, state, call}`。source 按公开工具名前缀分类为 `dshgallery`、`qwen_image` 或 `dsh`，call 是对应会话事件序号（超出窗口时可缺省）。工具完成只表示调用返回。
+- 快照顶层 `jobs` 包含本授权会话最近 16 个 Dshgallery 任务，形如 `{source:"dshgallery",task,state,phase,node,value,max,eta,code,result:{task}}`。字段按阶段出现。即便消息 cursor 不变，也要更新 jobs。查询在后台进行，快照可能滞后一轮。仅显示归属明确且新鲜的节点事件，步数按节点计，不推算全图百分比。
+- 完成后走 `/chat` 的 `{op:"draw_result",grant,task}`，返回 `{state:"done",task,width,height,preview}`，preview 是 JPEG 的 base64。仅允许当前授权会话已登记的任务。撤权立即清除手机展示缓存。原图仍可从配对图库保存。会话工具不会向模型返回图片字节、内部节点参数、日志或路径。
+- 重新授权同一会话时，仅尝试从近期可见事件中恢复最近 8 个本插件的提交引用。更早的任务可让 DSH 用原 task 查询。不同会话、不同配对、独立生图页各自隔离。已配对的图库本身仍有原先的浏览范围。

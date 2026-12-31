@@ -8,6 +8,7 @@ public class LongClient {
     JSONObject p=new JSONObject().put("task",task).put("workflow","turbo").put("op","submit")
       .put("seed",0).put("prompt","星空🍊\n Á\t\"末");
     if(withNegative)p.put("negative_prompt","失焦\n反光🌙").put("width",720).put("height",1280);
+    if(withNegative)p.put("cfg",2.5).put("steps",8).put("sampler_name","heun").put("scheduler","simple");
     String pattern="天🙂\n";
     int extra=length-p.toString().getBytes(StandardCharsets.UTF_8).length;
     p.put("prompt",p.getString("prompt")+pattern.repeat(extra/9)+"a".repeat(extra%9));

@@ -1021,7 +1021,8 @@ function Studio({ visible, paired, photos, setDrawing, draft }) {
       const notice=legacy?"电脑已连接 · 旧版插件，请手动选择已配置的模板":
         (ids.length?"已连接 · "+ids.length+" 个已授权工作流":"已连接 · 暂无可用工作流，请检查电脑端 comfy-go.json")+
         (skipped?" · "+skipped+" 项未加载":"");
-      setCatalog({items,sizes,resolutionControl:data.resolutionControl===1,live:data.progress===1,state:legacy?"legacy":"ready",notice,extended:data.upload && data.upload.version===1 && data.upload.part===8192 && data.upload.max>=1048576});
+      const controls=Object.fromEntries((data.workflows||[]).filter(x=>x&&Object.hasOwn(items,x.id)&&x.controls).map(x=>[x.id,x.controls]));
+      setCatalog({items,sizes,controls,jobs:data.jobs===2,resolutionControl:data.resolutionControl===1,live:data.progress===1,state:legacy?"legacy":"ready",notice,extended:data.upload && data.upload.version===1 && data.upload.part===8192 && data.upload.max>=1048576});
     }catch(e){
       if(scan.current===c && !c.signal.aborted)setCatalog({items:{},state:"error",notice:e.message+" · 可重试或手动选择旧版模板"});
     }finally{if(scan.current===c)scan.current=null}
@@ -1031,13 +1032,33 @@ function Studio({ visible, paired, photos, setDrawing, draft }) {
     return ()=>{if(scan.current)scan.current.abort();scan.current=null};
   },[visible,paired]);
   const retryTask=useRef(null);
+  const [resume,setResume]=useState(()=>/^[a-f0-9]{32}$/.test(localStorage.drawTask)?localStorage.drawTask:"");
+  function remember(task){
+    if(task)localStorage.drawTask=task;else localStorage.removeItem("drawTask");
+    setResume(task);
+  }
+  const [parameters,edit]=useState({});
+  const controls=catalog.controls?.[workflow];
+  const params=parameters[workflow]||{};
+  function setParam(key,value){
+    const next={...params};
+    if(value==="")delete next[key];else next[key]=value;
+    edit({...parameters,[workflow]:next});
+  }
+  const optionsInvalid=Object.entries(params).some(([key,v])=>{
+    const rule=controls?.[key];
+    if(!rule)return true;
+    if(key==="reference_task")return !/^[a-f0-9]{32}$/.test(v);
+    return rule.choices?!rule.choices.includes(v):
+      !Number.isFinite(Number(v))||Number(v)<rule.min||Number(v)>rule.max||key==="steps"&&!Number.isInteger(Number(v));
+  })||!!negative&&controls?.negative_prompt===false;
   const spec=catalog.sizes?.[workflow];
   const fields=spec?(sizeEdits[workflow]||{width:String(spec.width),height:String(spec.height)}):null;
   const sizeInvalid=!!spec&&!validSize(spec,fields);
   const changedSize=spec&&!sizeInvalid&&(fields.width!==String(spec.width)||fields.height!==String(spec.height));
   const setSize=value=>editSizes(old=>({...old,[workflow]:value}));
   const resetSize=()=>editSizes(old=>{const next={...old};delete next[workflow];return next});
-  const submission={op:"submit",workflow,prompt,...(negative!==""?{negative_prompt:negative}:{}),...(seed!==""?{seed:Number(seed)}:{}),
+  const submission={op:"submit",workflow,prompt,...Object.fromEntries(Object.entries(params).map(([k,v])=>[k,k==="steps"||k==="cfg"?Number(v):v])),...(negative!==""?{negative_prompt:negative}:{}),...(seed!==""?{seed:Number(seed)}:{}),
     ...(changedSize?{width:Number(fields.width),height:Number(fields.height)}:{})};
   const encoded=JSON.stringify(submission);
   const totalBytes=new TextEncoder().encode(encoded).length+42;
@@ -1045,15 +1066,15 @@ function Studio({ visible, paired, photos, setDrawing, draft }) {
   const needsExtension=!catalog.extended && (negative!==""||totalBytes>12288);
   const retrying=retryTask.current && retryTask.current.encoded===encoded;
   const invalid = seed !== "" && (!/^\d+$/.test(seed) || Number(seed) > 2147483647);
-  async function generate() {
-    if (busy || invalid || sizeInvalid || !prompt.trim() || tooLarge || needsExtension || !ready || current.current) return;
-    const task = retrying ? retryTask.current.task : Array.from(crypto.getRandomValues(new Uint8Array(16)), (x) =>
+  async function generate(recover=false) {
+    if (busy || current.current || (!recover&&(invalid || optionsInvalid || sizeInvalid || !prompt.trim() || tooLarge || needsExtension || !ready))) return;
+    const task = recover?resume:retrying ? retryTask.current.task : Array.from(crypto.getRandomValues(new Uint8Array(16)), (x) =>
       x.toString(16).padStart(2, "0"),
     ).join("");
     const control = new AbortController(),
       signal = control.signal;
     current.current = control;
-    const timer = setTimeout(() => control.abort(), 900000);
+    const timer = catalog.jobs||recover?null:setTimeout(() => control.abort(), 900000);
     setSteps(null);
     working(true);
     setDrawing(true);
@@ -1061,13 +1082,14 @@ function Studio({ visible, paired, photos, setDrawing, draft }) {
     show(null);
     const send = (data) => request("/draw", { data: { ...data, task }, signal,
       progress:data.op==="submit"?pct=>say("正在加密上传 · "+pct+"%"):undefined });
-    let submitted=!!(retrying && retryTask.current.submitted);
-    retryTask.current={task,encoded,submitted};
+    let submitted=recover||!!(retrying && retryTask.current.submitted);
+    if(!recover)retryTask.current={task,encoded,submitted};
     try {
+      if(catalog.jobs)remember(task);
       if(!submitted)await send(submission);
       submitted=true;
-      retryTask.current.submitted=true;
-      say("已提交到 ComfyUI");
+      if(!recover)retryTask.current.submitted=true;
+      say(recover?"正在恢复原任务…":"电脑已接收任务");
       let failures=0;
       const delay=ms=>new Promise(resolve=>{
         const done=()=>{clearTimeout(timer);signal.removeEventListener("abort",done);resolve()};
@@ -1079,18 +1101,28 @@ function Studio({ visible, paired, photos, setDrawing, draft }) {
         if(signal.aborted)break;
         let r;
         try {
-          r=await send({op:"status"});
+          r=await send(recover?{op:"claim"}:catalog.jobs?{op:"status",detail:true}:{op:"status"});
           failures=0;
         } catch(e){
           setSteps(null);
-          if(signal.aborted || !/连接|网络|中断|暂不可用/.test(e.message) || ++failures>3)throw e;
+          if(signal.aborted || !/连接|网络|中断|暂不可用|超时|fetch failed/.test(e.message) || ++failures>3)throw e;
           say("连接中断，正在恢复任务状态…");
           continue;
         }
+        if(r.state==="cancelled"||r.state==="failed"){
+          remember("");retryTask.current=null;say(r.error||"任务已结束");return;
+        }
+        if(r.code==="offline"||r.code==="history_missing"||r.code==="submission_unknown"||r.code==="result_unavailable"){
+          setSteps(null);failures=2;
+          say(r.code==="offline"?"电脑暂时离线，正在重新查询…":r.code==="result_unavailable"?"暂时无法读取结果，请检查电脑图库。":"正在核实原任务，不会重复提交…");
+          continue;
+        }
         if (r.state === "done") {
+          remember("");localStorage.drawResult=task;
+          edit(old=>Object.fromEntries(Object.entries(old).map(([id,{reference_task,...rest}])=>[id,rest])));
           retryTask.current=null;
-          show({ ...r, task, prompt, workflow });
-          say("已生成 · " + workflows[workflow]);
+          show({ ...r, task, prompt:recover?"":prompt, workflow });
+          say(recover?"已取回原任务结果":"已生成 · " + workflows[workflow]);
           photos(false);
           return;
         }
@@ -1104,8 +1136,11 @@ function Studio({ visible, paired, photos, setDrawing, draft }) {
       }
       if(signal.aborted)throw Error("已停止");
     } catch (e) {
-      if(!signal.aborted && !/连接|网络|中断|分片未确认|已停止/.test(e.message))retryTask.current=null;
-      say(signal.aborted ? (submitted?"已停止等待，已提交的电脑任务仍会继续。":"已停止传输。若电脑已接收，重试会沿用同一任务。") : e.message);
+      if(!signal.aborted&&!recover&&!submitted&&(!catalog.jobs||/工作流|参数|种子|分辨率|提示词|任务冲突|未提交/.test(e.message))&&!/连接|网络|中断|分片未确认|已停止|超时|fetch failed/.test(e.message)){
+        retryTask.current=null;
+        if(catalog.jobs)remember("");
+      }
+      say(control.cancelled?"任务已取消":signal.aborted ? (submitted?"已停止等待，已提交的电脑任务仍会继续。":"已停止传输。若电脑已接收，重试会沿用同一任务。") : e.message);
     } finally {
       clearTimeout(timer);
       current.current = null;
@@ -1139,7 +1174,16 @@ function Studio({ visible, paired, photos, setDrawing, draft }) {
     busy && h("section",{ref:tracker,className:"job-track","aria-label":"生图进度"},
       h("div",{className:"job-row"},
         h("strong",{role:"status"},note),
-        act("停止等待",()=>current.current?.abort(),"tonal")),
+        act("停止等待",()=>current.current?.abort(),"tonal"),
+        resume&&act("取消任务",async()=>{
+          const control=current.current;
+          try{
+            const data=await request("/draw",{data:{op:"cancel",task:resume}});
+            if(current.current!==control)return;
+            if(data.state==="cancelled"){remember("");retryTask.current=null;control.cancelled=true;control.abort()}
+            else showToast("尚未确认取消，继续查询");
+          }catch(e){showToast(e.message,"error")}
+        })),
       h("div",{className:"job-track-line",role:"progressbar","aria-label":steps?"当前节点进度":"生图状态",
           "aria-valuemin":0,"aria-valuemax":steps?steps.max:100,"aria-valuenow":steps?steps.value:undefined,
           "aria-valuetext":steps?steps.value+" / "+steps.max:note},
@@ -1173,6 +1217,23 @@ function Studio({ visible, paired, photos, setDrawing, draft }) {
             h("div",{className:"catalog-state",role:"status"},catalog.notice,
               catalog.state==="error" && act("手动选择",()=>{select("turbo");setCatalog({items:legacyWorkflows,state:"legacy",notice:"手动模式 · 仅能提交已配置的模板"})})),
             Object.keys(workflows).length>0 && h(WorkflowCards,{workflows,workflow,select,busy:busy||catalog.state==="loading"}),
+            resume&&!busy&&h("div",null,
+              act("恢复上次任务",()=>generate(true)),
+              act("只移除记录",()=>{remember("");retryTask.current=null;say("已移除手机记录，电脑任务可能仍在运行。")})),
+            ready&&controls&&h("details",null,
+              h("summary",null,"基础采样参数 · "+controls.stages.map(n=>n??"?").join("+")+" 步"),
+              ...Object.entries({steps:"步数",cfg:"CFG",sampler_name:"采样器",scheduler:"调度器"}).map(([key,label])=>{
+                const rule=controls[key];
+                if(!rule)return h("p",{key,className:"help"},label+" · 不可编辑");
+                const props={disabled:busy,value:params[key]??"",onChange:e=>setParam(key,e.target.value)};
+                return h("label",{key},label,rule.choices?
+                  h("select",props,h("option",{value:""},"模板 · "+rule.default),...rule.choices.map(v=>h("option",{value:v,key:v},v))):
+                  h("input",{...props,type:"number",min:rule.min,max:rule.max,step:key==="steps"?1:"any",placeholder:"模板 · "+rule.default}));
+              }),
+              controls.reference_task&&localStorage.drawResult&&h("label",null,
+                h("input",{type:"checkbox",disabled:busy,checked:!!params.reference_task,
+                  onChange:e=>setParam("reference_task",e.target.checked?localStorage.drawResult:"")}),"以上次生图结果为参考"),
+              act("恢复采样默认值",()=>edit({...parameters,[workflow]:{}}),"tonal",busy)),
             ready&&spec&&h(ResolutionCard,{key:workflow,spec,value:fields,change:setSize,reset:resetSize,busy,invalid:sizeInvalid}),
             ready&&!spec&&h("p",{className:"help resolution-unavailable"},catalog.resolutionControl?"此模板未开放基础尺寸编辑，将按模板默认分辨率生成。":"更新电脑插件后刷新工作流，即可编辑支持的基础尺寸。"),
             h("div",{className:"studio-prompt-head"},
@@ -1192,7 +1253,8 @@ function Studio({ visible, paired, photos, setDrawing, draft }) {
                 placeholder: "描述主体、光线和构图…",
               }),
             ),
-            (catalog.extended || negative!=="") && h("div",{className:"negative-card"},
+            controls?.negative_prompt===false&&h("p",{className:"help"},"此模板没有独立负向节点。"),
+            (catalog.extended&&controls?.negative_prompt!==false || negative!=="") && h("div",{className:"negative-card"},
               h("button",{className:"resolution-summary negative-summary","aria-label":"展开或收起负面提示词","aria-expanded":negativeOpen,
                 "aria-controls":"studioNegative",onClick:()=>setNegativeOpen(!negativeOpen)},
                 h("span",{className:"resolution-label"},"负面提示词"),h("span",{className:"negative-state"},negative?"已填写":"选填"),symbol(glyphs.arrow)),
@@ -1212,7 +1274,8 @@ function Studio({ visible, paired, photos, setDrawing, draft }) {
               }),
             ),
             invalid && h("p", { role:"alert", className: "danger" }, "请输入 0 至 2147483647 的整数"),
-            !busy && act(retrying?"重试同一任务":"开始生成", generate, "filled wide", saving || invalid || sizeInvalid || !prompt.trim() || tooLarge || needsExtension || !ready),
+            optionsInvalid&&h("p",{role:"alert"},"请清除不支持的参数或修正超出范围的数值。"),
+            !busy && act(retrying?"重试同一任务":"开始生成", ()=>generate(), "filled wide", !!resume||optionsInvalid||saving || invalid || sizeInvalid || !prompt.trim() || tooLarge || needsExtension || !ready),
             h("p", { className: "help" }, catalog.extended?"支持加密分片 · 每个任务最多 1 MiB，包含正负提示词和任务信息。":"旧电脑仅支持 12 KiB 加密请求，部分版本限 1600 字。长提示词请更新电脑扩展。"),
           ),
           h(
@@ -1232,7 +1295,7 @@ function Studio({ visible, paired, photos, setDrawing, draft }) {
                 h("p", null, result.width + " × " + result.height + " · 种子 " + result.seed),
                 act(saving ? "保存中…" : "保存原图", save, "filled", saving),
                 act("打开图库", () => photos(true)),
-                act("复制提示词", async () => {
+                result.prompt&&act("复制提示词", async () => {
                   try {
                     await navigator.clipboard.writeText(result.prompt);
                     say("提示词已复制");
@@ -1240,7 +1303,7 @@ function Studio({ visible, paired, photos, setDrawing, draft }) {
                     say("请长按提示词复制");
                   }
                 }),
-                h("p", null, "原图链接自提交起有效一小时，之后请从图库保存。"),
+                h("p", null, catalog.jobs?"原图保存在电脑图库。":"原图链接自提交起有效一小时，之后请从图库保存。"),
               ),
           ),
         ),
@@ -1602,6 +1665,7 @@ function Panel() {
         method: "POST",
         headers: { "x-gallery-action": "pair", "x-gallery-code": code.replace(/[\s-]/g, "") },
       });
+      localStorage.removeItem("drawTask");localStorage.removeItem("drawResult");
       location.reload();
     } catch (e) {
       setMessage(e.message);
@@ -2148,9 +2212,11 @@ function Panel() {
   const kv = [];
   if (job) {
     if (job.width) kv.push(h("span", { key: "wh" }, h("i", null, "尺寸"), job.width + "×" + job.height));
-    if (job.steps) kv.push(h("span", { key: "st" }, h("i", null, "步数"), String(job.steps)));
+    if (job.steps) kv.push(h("span", { key: "st" }, h("i", null, "步数"), job.stage_steps?.join(" + ")||String(job.steps)));
     if (job.cfg != null) kv.push(h("span", { key: "cfg" }, h("i", null, "CFG"), String(job.cfg)));
     if (metaOpen) {
+      if (job.workflow) kv.push(h("span",{key:"workflow"},h("i",null,"工作流"),String(job.workflow)));
+      if (job.model) kv.push(h("span",{key:"model"},h("i",null,"模型"),String(job.model)));
       if (job.seed != null) kv.push(h("span", { key: "sd" }, h("i", null, "种子"), String(job.seed)));
       if (job.scheduler) kv.push(h("span", { key: "schedule" }, h("i", null, "调度"), String(job.scheduler)));
       if (job.sampler_name) kv.push(h("span", { key: "sp" }, h("i", null, "采样"), String(job.sampler_name)));
@@ -2163,8 +2229,10 @@ function Panel() {
     if (job && job.negative_prompt) lines.push("", "Negative: " + job.negative_prompt);
     const facts = [];
     if (job && job.width) facts.push("尺寸 " + job.width + "×" + job.height);
-    if (job && job.steps) facts.push("步数 " + job.steps);
+    if (job && job.steps) facts.push("步数 " + (job.stage_steps?.join(" + ")||job.steps));
     if (job && job.cfg != null) facts.push("CFG " + job.cfg);
+    if (job && job.workflow) facts.push("工作流 " + job.workflow);
+    if (job && job.model) facts.push("模型 " + job.model);
     if (job && job.seed != null) facts.push("种子 " + job.seed);
     if (job && job.scheduler) facts.push("调度 " + job.scheduler);
     if (job && job.sampler_name) facts.push("采样 " + job.sampler_name);
@@ -2592,7 +2660,7 @@ function Panel() {
                   job && Object.keys(job).length>0 && button("复制参数",copied||"复制参数",copyAll)),
                 jobError ? button("重试参数","读取失败，点此重试",()=>setJobRetry(n=>n+1))
                   : !job ? h("span",{role:"status"},"正在读取生成参数…")
-                  : !Object.keys(job).length ? "未找到生成参数" : null,
+                  : !Object.keys(job).length ? "生成参数未知，未找到可核验的记录" : null,
                 job && job.prompt && h("section",{className:"prompt-block"},
                   h("div",{className:"prompt-head"},h("h3",null,"提示词"),
                     button("复制提示词",copied||"复制",()=>copyAll(true),"copy-prompt")),h("p",null,String(job.prompt)),
