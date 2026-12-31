@@ -11,7 +11,7 @@ Phone.send=(id,path,value)=>{
  if(path==="/prompt/config")return reply(id,"",{configured:true,model:"fixture"});
  if(path==="/prompt/chat-list")return reply(id,"",{sessions:[]});
  if(path!=="/chat")return prior(id,path,value);
- if(d.op==="models")return reply(id,"",{models:[{id:"1".repeat(32),label:"Model 1",provider:"Fixture",selected:model==="Model 1"},{id:"2".repeat(32),label:"Model 2",provider:"Fixture",selected:model==="Model 2"}]});
+ if(d.op==="models")return reply(id,"",{models:[{id:"1".repeat(32),label:"Model 1",provider:"Fixture",selected:model==="Model 1"},{id:"2".repeat(32),label:"Model 2",provider:"Fixture",selected:model==="Model 2"},{id:"3".repeat(32),label:"Model 2",provider:"Plugin with a very long provider label",selected:false}]});
  if(d.op==="model_select")model="Model 2";
  if(d.op==="new_session"){grant="b".repeat(32);session="fresh"}
  return reply(id,"",{available:true,session,grant,status:"idle",cursor:7,stream:"",management:{create:true,models:true,model},
@@ -44,6 +44,9 @@ with sync_playwright() as pw:
     expect(p.get_by_label("对话消息")).to_have_value("未发送的草稿")
     p.get_by_role("button",name="选择电脑模型").tap()
     expect(p.get_by_role("button",name="Model 2 Fixture")).to_be_visible()
+    expect(p.get_by_role("button",name="Model 2 Plugin with a very long provider label")).to_be_visible()
+    expect(p.get_by_role("heading",name="Fixture",exact=True)).to_be_visible()
+    expect(p.get_by_role("heading",name="Plugin with a very long provider label")).to_be_visible()
     p.wait_for_timeout(450)
     p.screenshot(path="build/chat-native-models.png")
     p.get_by_role("button",name="Model 2 Fixture").tap()
@@ -53,6 +56,7 @@ with sync_playwright() as pw:
     p.screenshot(path="build/chat-native-new.png")
     p.get_by_role("button",name="新建并连接").tap()
     expect(p.get_by_text("五张风景已交付")).to_have_count(0)
+    expect(p.get_by_text("新会话已连接")).to_be_visible()
     expect(p.get_by_label("对话消息")).to_have_value("未发送的草稿")
     result.tap()
     expect(p.get_by_text("还没有生图结果")).to_be_visible()

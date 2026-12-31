@@ -850,6 +850,20 @@ const ChatMessageRow=React.memo(function ChatMessageRow({message:m,busy,apply,se
       h("button",{className:"tonal",disabled:busy,onClick:()=>{apply(m.text);showToast("已带入生图提示词")}},productIcon("file-input"),"用于生图")));
 });
 // Independent API conversations and one desktop-authorized live DSH session.
+function ChatModelCatalog({models,working,changeModel}){
+  const groups=new Map();
+  for(const m of models){
+    if(!m||!/^([a-f0-9]{32})$/.test(m.id)||typeof m.label!=="string"||typeof m.provider!=="string")continue;
+    const label=m.provider||"电脑模型";
+    if(!groups.has(label))groups.set(label,[]);
+    groups.get(label).push(m);
+  }
+  return h("div",{className:"chat-model-catalog"},groups.size===0?h("p",{className:"help"},"电脑暂未提供可用模型。"):
+    [...groups.entries()].map(([provider,rows])=>h("section",{key:provider,className:"chat-model-group","aria-label":provider},
+      h("h3",null,provider),
+      h("div",{className:"chat-model-options"},rows.map(m=>h("button",{className:"chat-model-row",key:m.id,disabled:working,onClick:()=>changeModel(m.id),"aria-pressed":!!m.selected,"aria-label":m.label+" "+provider},
+        h("span",null,m.label),m.selected?h("span",{className:"chat-model-selected","aria-hidden":true},"✓"):symbol(glyphs.arrow)))))));
+}
 function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBusy}){
   const [sessions,setSessions]=useState([]),[current,setCurrent]=useState(null),[history,setHistory]=useState(false),[historyReady,setHistoryReady]=useState(false);
   const [remote,setRemote]=useState(null),[note,setNote]=useState(""),[working,setWorking]=useState(false),[generating,setGenerating]=useState(false);
@@ -1035,7 +1049,7 @@ function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBus
       remoteMode&&available&&remote.management?.models&&h("button",{className:"tonal chat-round","aria-label":"选择电脑模型",disabled:working||remoteRunning,onClick:chooseModel},productIcon("sliders")),
       remoteMode&&available&&remote.management?.create&&h("button",{className:"tonal chat-round","aria-label":"新建电脑会话",disabled:working||remoteRunning,onClick:()=>setManagement({type:"new",grant:remote.grant})},productIcon("message-square-plus"))),
     management?.type==="new"&&h(ChatSheet,{title:"新建电脑会话",close:()=>setManagement(null)},h("div",{className:"chat-edit"},h("p",null,"使用当前会话的电脑工作目录、Agent 预设和模型，新会话不继承历史消息。旧会话会保留在电脑。"),h("div",{className:"prompt-actions"},h("button",{className:"tonal",onClick:()=>setManagement(null)},"取消"),h("button",{className:"filled",disabled:working,onClick:newRemote},"新建并连接")))),
-    management?.type==="models"&&h(ChatSheet,{title:"选择电脑模型",close:()=>setManagement(null)},h("section",{className:"chat-history"},management.models.length===0?h("p",{className:"help"},"电脑暂未提供可用模型。"):management.models.map(m=>h("button",{className:"chat-history-row",key:m.id,disabled:working,onClick:()=>changeModel(m.id),"aria-pressed":!!m.selected},h("span",null,m.label),h("small",null,m.provider),m.selected?h("span",null,"✓"):symbol(glyphs.arrow))))),
+    management?.type==="models"&&h(ChatSheet,{title:"选择电脑模型",close:()=>setManagement(null)},h(ChatModelCatalog,{models:management.models,working,changeModel})),
     remoteMode&&available&&h("div",{className:"chat-view-tabs",role:"group","aria-label":"电脑 DSH 栏目"},
       h("button",{type:"button","aria-pressed":!showResults,onClick:()=>switchResults(false)},productIcon("bot-message-square"),"对话"),
       h("button",{type:"button","aria-pressed":showResults,onClick:()=>switchResults(true),"aria-label":"生图结果"+(finished?"，"+finished+" 张完成":"")+(activeDraw?"，"+activeDraw+" 项进行中":"")},
@@ -1048,7 +1062,7 @@ function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBus
     !remoteMode&&!current&&h("button",{className:"chat-guide",role:"switch","aria-checked":guide,disabled:working,onClick:()=>setGuide(!guide)},productIcon("book-open"),h("span",null,"使用生图总纲"),h("i",{className:guide?"on":""}),guide?"开启":"关闭"),
     h("div",{className:"chat-transcript",ref:pane,hidden:showResults,onScroll:e=>{if(showResults)return;const x=e.currentTarget;scrollNear.current=x.scrollHeight-x.scrollTop-x.clientHeight<160;savedScroll.current=x.scrollTop}},
       !rows.length&&!replyText&&h("div",{className:"chat-empty"},h("span",{className:"chat-empty-art"},symbol(remoteMode?icons.device:icons.prompt)),
-        h("h2",null,remoteMode?"把电脑 DSH 带在身边":"从一句灵感开始"),h("p",null,remoteMode?"在电脑图库的配对面板选中并授权一个空闲 DSH 会话。连接后会显示真实对话和回复。":"发送文字或参考图，接着追问、调整构图、细节和风格。"),
+        h("h2",null,remoteMode?(available?"新会话已连接":"把电脑 DSH 带在身边"):"从一句灵感开始"),h("p",null,remoteMode?(available?"发送消息即可使用电脑当前模型开始对话。旧会话不会被删除。":"在电脑图库的配对面板选中并授权一个空闲 DSH 会话。连接后会显示真实对话和回复。"):"发送文字或参考图，接着追问、调整构图、细节和风格。"),
         !remoteMode&&!cfg?.configured&&h("p",{className:"help"},"使用右上角 API 设置后即可开始。")),
       ...chatRows(rows,remoteRunning).map(({tools,message:m,index:i})=>tools?
         h(ChatTools,{key:"tools-"+remote?.session+"-"+tools.turn,tools}):
