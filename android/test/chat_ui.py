@@ -49,7 +49,7 @@ with sync_playwright() as pw:
  assert p.evaluate("chatCalls.filter(([p])=>p==='/prompt/chat-send').every(([p,d])=>d.session==='local-1')")
  p.screenshot(path="build/chat-api-light.png")
  button("历史对话").click();expect(p.get_by_text("山景设计")).to_be_visible()
- button("历史对话").click()
+ button("关闭弹层").click()
  p.emulate_media(color_scheme="dark");p.evaluate("document.documentElement.dataset.theme='dark'")
  p.screenshot(path="build/chat-api-dark.png")
  button("电脑 DSH").click()
