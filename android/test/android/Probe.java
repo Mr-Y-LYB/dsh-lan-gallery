@@ -330,6 +330,22 @@ public final class Probe extends Instrumentation {
     return changed;
   }
 
+  // Copy just the target row. Full display capture can turn a short tap into a
+  // long press on a software renderer. Screen coordinates include window offsets.
+  private Bitmap rowSurface(int[] box) throws Exception {
+    int[] origin=new int[2];
+    runOnMainSync(()->activity.getWindow().getDecorView().getLocationOnScreen(origin));
+    android.graphics.Rect src=new android.graphics.Rect(box[0],box[1],box[2],box[3]);
+    src.offset(-origin[0],-origin[1]);
+    Bitmap out=Bitmap.createBitmap(src.width(),src.height(),Bitmap.Config.ARGB_8888);
+    CountDownLatch copied=new CountDownLatch(1);
+    int[] code={-1};
+    PixelCopy.request(activity.getWindow(),src,out,status->{code[0]=status;copied.countDown();},
+        new Handler(Looper.getMainLooper()));
+    check(copied.await(2,TimeUnit.SECONDS)&&code[0]==PixelCopy.SUCCESS,"copy project row");
+    return out;
+  }
+
   private void projectHandoff() throws Exception {
     eval("document.querySelector('.project').scrollIntoView({block:'center'})");
     Thread.sleep(850);
@@ -355,28 +371,78 @@ public final class Probe extends Instrumentation {
     addMonitor(monitor);
     try{
       Bitmap before=getUiAutomation().takeScreenshot();
-      // Full-display capture while holding can take >500 ms on Android 15
-      // and turn a normal tap into a context menu. Sample the app surface
-      // for contact only. Keep full-display comparisons across ACTION_VIEW.
-      Bitmap idle=Build.VERSION.SDK_INT>=35?getUiAutomation().takeScreenshot(activity.getWindow()):before;
+      boolean crop=Build.VERSION.SDK_INT>=35;
+      Bitmap idle=crop?rowSurface(box):before;
+      int[] sample=crop?new int[]{0,0,idle.getWidth(),idle.getHeight()}:box;
       long down=SystemClock.uptimeMillis();
+      int held=0;
+      long duration;
       touch(down,MotionEvent.ACTION_DOWN,x,y);
-      Thread.sleep(120);
-      Bitmap pressed=Build.VERSION.SDK_INT>=35?getUiAutomation().takeScreenshot(activity.getWindow()):getUiAutomation().takeScreenshot();
-      long duration=SystemClock.uptimeMillis()-down;
-      touch(down,MotionEvent.ACTION_UP,x,y);
+      try{
+        Thread.sleep(crop?64:120);
+        do{
+          Bitmap pressed=crop?rowSurface(box):getUiAutomation().takeScreenshot();
+          held=pixels(idle,pressed,sample);
+          pressed.recycle();
+          if(!crop || held>100)break;
+          Thread.sleep(24);
+        }while(SystemClock.uptimeMillis()-down<280);
+      }finally{
+        duration=SystemClock.uptimeMillis()-down;
+        touch(down,MotionEvent.ACTION_UP,x,y);
+      }
       boolean launched=intercepted.await(8,TimeUnit.SECONDS);
       note("Project probe heldMs="+duration);
       check(launched,"project handoff");
       Bitmap frame=transition.get();
-      int held=pixels(idle,pressed,box),released=pixels(before,frame,box);
+      int released=pixels(before,frame,box);
       note("Project row changed samples during press="+held+" at ACTION_VIEW="+released);
-      check(held>100 && released==0,"pressed frame visible at handoff");
+      check(held>100,"press not sampled");
+      check(released==0,"pressed frame visible at handoff");
       if(idle!=before)idle.recycle();
-      before.recycle();pressed.recycle();frame.recycle();
+      before.recycle();frame.recycle();
       expect("!document.querySelector('.lg-push') && document.querySelector('.project').getAttribute('aria-disabled')==='false'",
           "real touch release before external intent, no extras");
     }finally{removeMonitor(monitor);}
+  }
+
+  private void previewSettings() throws Exception {
+    check("cn.dsh.gallery.preview".equals(getTargetContext().getPackageName()),"preview only");
+    // Keep accessibility connected for the entire expansion. Separate shell
+    // dumps attach a new service on every invocation.
+    UiAutomation automation=getUiAutomation();
+    open();
+    eval("Array.from(document.querySelectorAll('nav button')).find(b=>b.innerText.trim()==='设备').click()");
+    expect("document.querySelector('.updates-row')","preview device settings");
+    eval("document.querySelector('.updates-row').click()");
+    expect("document.querySelector('[aria-controls=updateOptions]')","preview update controls");
+    eval("document.querySelector('[aria-controls=updateOptions]').click();request('/update/config').then(s=>window.autoSetting=s.auto)");
+    expect("window.autoSetting===false","native automatic installation disabled");
+    expect("(()=>{let b=document.querySelector('#updateOptions input[type=checkbox]');return b && !b.disabled && "+
+        "b.getAttribute('aria-label')==='自动安装更新' && !b.checked && b.offsetHeight>=48})()",
+        "preview automatic installation switch off");
+    eval("document.querySelector('.auto-update').scrollIntoView({block:'center'})");
+    for(int round=0;round<12;round++){
+      if(round==6)eval("document.querySelector('.auto-update').focus()");
+      Thread.sleep(300);
+      AccessibilityNodeInfo root=automation.getRootInActiveWindow();
+      if(root==null)continue;
+      Deque<AccessibilityNodeInfo> pending=new ArrayDeque<>();
+      pending.add(root);
+      while(!pending.isEmpty()){
+        AccessibilityNodeInfo n=pending.remove();
+        if(String.valueOf(n.getText()).contains("自动安装更新") ||
+            String.valueOf(n.getContentDescription()).contains("自动安装更新")){
+          note("Switch class="+n.getClassName()+" clickable="+n.isClickable()+" visible="+n.isVisibleToUser()+" checkable="+n.isCheckable()+" checked="+n.isChecked()+" round="+round);
+          if(n.isVisibleToUser() && n.isClickable() && n.isCheckable() && !n.isChecked() && n.isEnabled())return;
+        }
+        for(int i=0;i<n.getChildCount();i++){
+          AccessibilityNodeInfo child=n.getChild(i);
+          if(child!=null)pending.add(child);
+        }
+      }
+    }
+    throw new AssertionError("no accessible unchecked preview switch");
   }
 
   private boolean clickSystem(String label) throws Exception {
@@ -677,6 +743,12 @@ public final class Probe extends Instrumentation {
       check(
           !new File(getTargetContext().getNoBackupFilesDir(), "pair").exists(),
           "must start unpaired");
+      if("preview-settings".equals(stage)){
+        previewSettings();
+        result.putString("stream","\nPASS accessible automatic install switch is off\n");
+        finish(Activity.RESULT_OK,result);
+        return;
+      }
       if("cold".equals(stage)){
         File base=getTargetContext().getNoBackupFilesDir(),pair=new File(base,"pair");
         java.nio.file.Files.copy(new File(base,"synthetic-upgrade").toPath(),pair.toPath());
