@@ -36,3 +36,4 @@ python test/jelly.py
 python test/prompt_motion.py
 python test/feedback.py
 python test/cold.py
+python test/viewer_recovery.py

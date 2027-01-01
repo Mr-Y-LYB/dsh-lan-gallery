@@ -1956,8 +1956,10 @@ function Panel() {
   const [checked,setChecked]=useState(new Set());
   const [unavailable,setUnavailable]=useState(false);
   function offlineIndex(data){
-    setSaved(new Set(data.saved));
-    setChecked(new Set(data.verified||data.saved));
+    // Avoid tearing down the viewport loader on identical periodic snapshots.
+    const merge=ids=>previous=>previous.size===ids.length&&ids.every(id=>previous.has(id))?previous:new Set(ids);
+    setSaved(merge(data.saved));
+    setChecked(merge(data.verified||data.saved));
   }
   function lostTile(id){
     request("/recent").then(info=>{
@@ -1967,7 +1969,9 @@ function Panel() {
       }
     }).catch(()=>{});
   }
-  const items = React.useMemo(() => (only ? all.filter((x) => saved.has(x.id)) : all), [all, only, saved]);
+  // Keep an invalidated original in the viewer while it can still be retried.
+  // Closing or moving away immediately restores the offline-only filter.
+  const items = React.useMemo(() => (only ? all.filter(x=>saved.has(x.id)||x.id===active) : all), [all,only,saved,active]);
   const activeIndex = items.findIndex((item) => item.id === active);
   const entering=useRef(null);
   function cancelEntry() {
@@ -2253,6 +2257,13 @@ function Panel() {
       });
     return () => controller.abort();
   }, [active, jobRetry]);
+  useEffect(()=>{
+    if(!active||!jobError)return;
+    const retry=()=>{if(!document.hidden&&openId.current===active)setJobRetry(n=>n+1)};
+    window.addEventListener("online",retry);
+    window.addEventListener("foreground",retry);
+    return()=>{window.removeEventListener("online",retry);window.removeEventListener("foreground",retry)};
+  },[active,jobError]);
   // 预取与前台共用同一个传输。切图时直接接管任务，避免重复跨网请求。
   const originals = useRef(new Map());
   const pending = useRef([]);
@@ -2440,11 +2451,14 @@ function Panel() {
     const timer = setTimeout(() => setSaveMessage(""), 3200);
     return () => clearTimeout(timer);
   }, [saveMessage]);
+  const exporting=useRef(new Set());
   async function saveOriginal() {
+    if(exporting.current.has(active))return;
     if (!(preview && preview.full)) {
       setSaveMessage("请等原图加载完成");
       return;
     }
+    exporting.current.add(active);
     setSaveMessage("正在保存…");
     try {
       const result = await request("/save/" + active, {
@@ -2454,7 +2468,7 @@ function Panel() {
       if (openId.current === active) setSaveMessage(result.message);
     } catch (e) {
       if (openId.current === active) setSaveMessage(e.message);
-    }
+    } finally { exporting.current.delete(active); }
   }
   function openAt(id, delta = 0) {
     setSaveMessage("");
@@ -3010,7 +3024,7 @@ function Panel() {
                 "div",
                 { className:"lg-info", id:"parameters", role:"region","aria-label":"图片生成参数",key:active },
                 h("div",{className:"lg-caption"},
-                  h("span",null,new Date(items[activeIndex].mtime*1000).toLocaleString("zh-CN")),
+                  h("span",null,items[activeIndex]&&new Date(items[activeIndex].mtime*1000).toLocaleString("zh-CN")),
                   job && Object.keys(job).length>0 && button("复制参数",copied||"复制参数",copyAll)),
                 jobError ? button("重试参数","读取失败，点此重试",()=>setJobRetry(n=>n+1))
                   : !job ? h("span",{role:"status"},"正在读取生成参数…")
