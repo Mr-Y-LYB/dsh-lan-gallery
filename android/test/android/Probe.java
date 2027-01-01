@@ -357,8 +357,15 @@ public final class Probe extends Instrumentation {
       Bitmap before=getUiAutomation().takeScreenshot();
       long down=SystemClock.uptimeMillis();
       touch(down,MotionEvent.ACTION_DOWN,x,y);
-      Thread.sleep(120);
+      // WebView may not have presented its first pressed frame at 120 ms.
+      // Sample while held, keeping the original pixel threshold and release check.
+      Thread.sleep(90);
       Bitmap pressed=getUiAutomation().takeScreenshot();
+      while(pixels(before,pressed,box)<=100 && SystemClock.uptimeMillis()-down<350){
+        pressed.recycle();
+        Thread.sleep(32);
+        pressed=getUiAutomation().takeScreenshot();
+      }
       touch(down,MotionEvent.ACTION_UP,x,y);
       check(intercepted.await(8,TimeUnit.SECONDS),"project handoff");
       Bitmap frame=transition.get();

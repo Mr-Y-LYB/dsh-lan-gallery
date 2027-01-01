@@ -28,12 +28,16 @@ def dump():
 def diag(nodes):
  print([(x[:42],b,p.split('.')[-1],c,k) for x,b,p,c,k in nodes if x and 'systemui' not in p][:32])
 def swipe():sh('input','swipe',530,1500,530,690,400)
+def visible_bounds(bounds):
+ # Android 15 WebView reports some offscreen nodes with inverted coordinates.
+ coords=list(map(int,re.findall(r"-?\d+",bounds or "")))
+ return len(coords)==4 and 0<=coords[0]<coords[2] and 0<=coords[1]<coords[3]
 def find(q,who=pkg,timeout=18,scroll=False):
  end=time.time()+timeout;nodes=[]
  while time.time()<end:
   nodes=dump()
   for x,b,p,c,k in nodes:
-   if (not who or who in p) and re.search(q,x,re.I) and b!='[0,0][0,0]':print("FOUND",x[:55],b,p,k);return b
+   if (not who or who in p) and re.search(q,x,re.I) and visible_bounds(b):print("FOUND",x[:55],b,p,k);return b
   if scroll and nodes:swipe()
   time.sleep(.35)
  diag(nodes)
@@ -110,12 +114,13 @@ with tempfile.TemporaryDirectory() as td:
  server.socket=ctx.wrap_socket(server.socket,server_side=True)
  threading.Thread(target=server.serve_forever,daemon=True).start()
  assert "Success" in adb("install",old)
+ reversed_port=False
  try:
   launch()
   find("配对电脑")
   tap("^设备$");tap("版本与更新",scroll=True);tap("检查更新");find("无法读取")
   print("PASS no network, manual retry")
-  adb("reverse","tcp:18443","tcp:18443")
+  adb("reverse","tcp:18443","tcp:18443");reversed_port=True
   tap("检查更新");find("发现新版本")
   print("PASS unavailable GitHub metadata, discovery using CDN feed")
   assert raw_hits==0,"new release should keep the fast path"
@@ -177,5 +182,5 @@ with tempfile.TemporaryDirectory() as td:
  except:
   print("attempts",attempts);error();raise
  finally:
-  adb("reverse","--remove","tcp:18443")
+  if reversed_port:adb("reverse","--remove","tcp:18443")
   server.shutdown()
