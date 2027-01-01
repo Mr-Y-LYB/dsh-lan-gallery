@@ -40,6 +40,9 @@ try{
  handlers.get("agent/assistant-stream")({agent:a,frame:{type:"end",attemptId:"1"}});
  a.status="idle";handlers.get("agent/status")({agent:a,status:"idle"});
  const after=await req({op:"snapshot",grant,after:during.cursor});
+ assert(!("receipt" in after));
+ assert.equal((await req({op:"snapshot",grant,receipt:task})).receipt,task);
+ assert(!("receipt" in await req({op:"snapshot",grant,receipt:newKey()})));
  assert(after.messages.some(x=>x.text==="暖色山景"));assert(!JSON.stringify(after).includes("SECRET_"));
  const longTask=newKey(),payload=Buffer.from(JSON.stringify({op:"submit",grant,task:longTask,text:"山景".repeat(20000),image:Buffer.alloc(12000,7).toString("base64")}));
  const offer={op:"begin",grant,task:longTask,size:payload.length,digest:createHash("sha256").update(payload).digest("hex")};
@@ -51,6 +54,10 @@ try{
  await req({op:"finish",grant,task:longTask});await req({op:"finish",grant,task:longTask});assert.equal(a.calls,2);
  await req({op:"stop",grant,task},409);await req({op:"stop",grant,task:longTask});assert.equal(a.status,"idle");
  bridge.clear();assert.equal((await req({op:"ping"})).available,false);
- await req({op:"snapshot",grant},409);assert.equal(b.calls,0);
+ await req({op:"snapshot",grant,receipt:task},409);assert.equal(b.calls,0);
+ bridge.authorize(a.id);
+ const fresh=(await req({op:"ping"})).grant;
+ assert.notEqual(fresh,grant);
+ assert(!("receipt" in await req({op:"snapshot",grant:fresh,receipt:task})));
  console.log("PASS encrypted chat, explicit grant, isolation, stream, native pause, dedup, long image and text, stop and revoke");
 }finally{server.close()}

@@ -16,6 +16,18 @@ public final class ChatClient {
   assert w.request(call,"/chat",msg).json().getString("status").equals("running");
   assert w.request(call,"/chat",msg).json().getString("status").equals("running");
   assert w.request(call,"/chat",new JSONObject().put("op","snapshot").put("grant",grant)).json().getJSONArray("messages").length()==1;
-  System.out.println("PASS Android Wire chunked DSH text + image, lost-reply retry, one message");
+  JSONObject shortMsg=new JSONObject().put("op","submit").put("grant",grant).put("task","c".repeat(32)).put("text","  测试正文 🌿  ");
+  assert w.request(call,"/chat",shortMsg).json().getString("status").equals("idle");
+  try{
+    w.request(call,"/chat",shortMsg.put("task","e".repeat(32)));
+    throw new AssertionError("a matching message on an old desktop is not a receipt");
+  }catch(Wire.RemoteError expected){assert expected.getMessage().contains("不会自动重发"):expected;}
+  for(String op:new String[]{"stop","model_select","new_session","fork_session"}){
+    try{
+      w.request(call,"/chat",new JSONObject().put("op",op).put("grant",grant).put("task","d".repeat(32)));
+      throw new AssertionError("lost reply for "+op);
+    }catch(Wire.RemoteError expected){assert expected.getMessage().contains("不会自动重发"):expected;}
+  }
+  System.out.println("PASS Android Wire chunked DSH text + image, lost-reply receipt, old desktop uncertainty");
  }
 }

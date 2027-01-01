@@ -371,6 +371,26 @@ final class Wire {
           });
     } catch (IOException e) {
       call.check();
+      // A lost response does not mean the desktop missed the command.
+      // Only reads and the idempotent upload staging steps may be retried.
+      if (path.equals("/chat") && input != null) {
+        String op = input.optString("op");
+        if (op.equals("submit") || op.equals("finish")) {
+          String task = input.getString("task"), grant = input.getString("grant");
+          try {
+            Reply reply = request(call, path, new JSONObject().put("op","snapshot")
+                .put("grant",grant).put("receipt",task));
+            JSONObject state = reply.json();
+            if (!state.optBoolean("available") || !grant.equals(state.optString("grant")))
+              throw new RemoteError("会话授权已变化");
+            if (task.equals(state.optString("receipt"))) return reply;
+          } catch (IOException unavailable) {
+            call.check();
+          }
+        }
+        if (!op.matches("ping|snapshot|models|draw_result|begin|piece"))
+          throw new RemoteError("未收到电脑确认，请核对会话。操作不会自动重发");
+      }
       if (retry && !delete && !path.startsWith("/v/")) {
         if (current.equals(address)) locate(call, current);
         if (sink == null) return send(call, path, input, 0, null, false);
