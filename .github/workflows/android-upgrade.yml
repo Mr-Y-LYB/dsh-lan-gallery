@@ -7,6 +7,9 @@ on:
       - .github/workflows/android-upgrade.yml
       - android/test/upgrade.py
       - android/test/android/**
+      - android/test/device_sessions.py
+      - android/test/v071_*.py
+      - android/test/viewer_motion.py
       - android/assets/app.js
       - android/assets/app.css
       - android/src/**

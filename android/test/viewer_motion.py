@@ -10,6 +10,38 @@ CAPTURE=os.environ.get("VIEWER_MOTION_GIF")
 # captures all actual keyframes. Production duration, easing and DOM are untouched.
 FREEZE=r"""
 window.viewerFrames=[];
+window.viewerTarget=null;window.sourceAtAck=null;window.sourceAtPaint=null;
+function visibleThumbnail(){
+  if(!window.viewerTarget)return null;
+  const cell=document.querySelector('[data-photo="'+CSS.escape(viewerTarget)+'"]');
+  const image=cell?.querySelector("img"),body=cell?.closest(".lg-body");
+  if(!image||!body)return null;
+  const r=image.getBoundingClientRect(),v=body.getBoundingClientRect();
+  const x=Math.max(0,r.left,v.left),y=Math.max(0,r.top,v.top);
+  return {x,y,width:Math.min(innerWidth,v.right,r.right)-x,
+    height:Math.min(innerHeight,v.bottom,r.bottom)-y};
+}
+// Observe the selected tile independently at the native acknowledgment, not
+// before Playwright's tap: a real browser may scroll to hit-test the control
+// or the gallery can finish a pending refresh while native protection opens.
+const send=Phone.send.bind(Phone);
+Phone.send=(id,path,value)=>{
+  if(path==="/protect"&&viewerTarget){
+    const replyBefore=window.reply;
+    window.reply=(rid,...args)=>{
+      if(rid===id){
+        if(window.shiftDuringProtection){
+          const body=document.querySelector(".gallery-pane .lg-body");
+          window.sourceBeforeShift=visibleThumbnail();
+          body.scrollTop+=window.shiftDuringProtection;
+        }
+        sourceAtAck=visibleThumbnail();window.reply=replyBefore;
+      }
+      return replyBefore(rid,...args);
+    };
+  }
+  return send(id,path,value);
+};
 const tmo=window.setTimeout;
 window.setTimeout=function(fn,delay,...args){
   if(delay===340&&document.querySelector(".photo-entry-layer img"))return tmo(fn,30000,...args);
@@ -20,6 +52,7 @@ Element.prototype.animate=function(frames,options){
   const a=animate.call(this,frames,options);
   if(this.parentNode?.classList.contains("photo-entry-layer")){
     a.pause();a.currentTime=0;
+    window.sourceAtPaint=visibleThumbnail();
     window.viewerFrames=[a];
     for(const entry of document.querySelector(".lg-view").getAnimations({subtree:true})){
       if(entry.animationName?.startsWith("photo-entry-")){entry.pause();entry.currentTime=0;viewerFrames.push(entry)}
@@ -36,7 +69,8 @@ def move(p,selector=".lg-cell"):
     cell=p.locator(selector).first
     expect(cell).to_be_visible()
     cell.locator("img").evaluate("img=>img.decode()")
-    r=cell.locator("img").bounding_box()
+    prior=cell.locator("img").bounding_box()
+    p.evaluate("id=>{viewerTarget=id;sourceAtAck=null;sourceAtPaint=null}",cell.get_attribute("data-photo"))
     cell.tap()
     expect(p.locator(".photo-entry-layer img")).to_have_count(1)
     p.wait_for_function("viewerFrames.length>0")
@@ -51,7 +85,14 @@ def move(p,selector=".lg-cell"):
       const k=r.width/parseFloat(el.style.width);
       return {x:r.x+i[3]*k,y:r.y+i[0]*k,w:r.width-(i[3]+i[1])*k,h:r.height-(i[0]+i[2])*k}
     }""")
-    near(initial["x"],r["x"]);near(initial["y"],r["y"]);near(initial["w"],r["width"]);near(initial["h"],r["height"])
+    ack,paint=p.evaluate("()=>[sourceAtAck,sourceAtPaint]")
+    assert ack and paint,(ack,paint)
+    # Track genuine input/refresh displacement separately from animation. No
+    # tolerance is added to the real source/paint comparison.
+    if any(abs(prior[key]-ack[key])>=3.5 for key in ("x","y","width","height")):
+        print("Thumbnail position changed before protection acknowledgment:",prior,ack)
+    for key,actual in (("x","x"),("y","y"),("width","w"),("height","h")):
+        near(initial[actual],ack[key]);near(initial[actual],paint[key])
     p.evaluate("viewerSeek(257)")
     dest=p.locator(".photo-entry-layer img").bounding_box()
     end=p.locator(".lg-stage").bounding_box()
@@ -138,6 +179,14 @@ with sync_playwright() as pw:
     assert p.evaluate("document.activeElement.dataset.photo")=="0000000000000000000000000000000b"
     p.close()
     print("PASS scrolled gallery preserves exact scroll position and selected thumbnail focus")
+    p=page_for(b,height=500)
+    p.evaluate("window.shiftDuringProtection=13")
+    move(p)
+    before_shift,after_shift=p.evaluate("()=>[sourceBeforeShift,sourceAtAck]")
+    assert before_shift["y"]-after_shift["y"]>=10,(before_shift,after_shift)
+    finish(p)
+    p.close()
+    print("PASS 13px viewport movement while native protection pending uses the newly visible exact thumbnail crop")
     p=page_for(b)
     # Thumbnail is lazy/broken: don't create a ghost from unavailable pixels.
     p.locator(".lg-cell").first.locator("img").evaluate("img=>{img.src='data:image/png;base64,INVALID'}")
