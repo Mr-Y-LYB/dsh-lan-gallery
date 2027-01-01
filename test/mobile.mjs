@@ -79,6 +79,58 @@ try{
   console.log("PASS 原图加密落盘、重启后离线读取全部七张且无网络请求");
   console.log("PASS 当前图与前后各两张完整保留，连续翻页只补新图");
   bridge.close();
+  // Legacy bridge: a regenerated image can retain the folder ID and byte length.
+  const replacement=join(root,"replaced");
+  let revision=1,releasePart,releaseBatch,releaseFeed;
+  bridge=mobileGallery(key,async(method,path)=>{
+    const rev=revision;
+    const row={id,bytes:128,mtime:rev};
+    const tile=Buffer.alloc(12,rev).toString("base64");
+    const result=data=>({status:200,body:Buffer.from(JSON.stringify(data))});
+    if(path==="/list")return result({items:[row]});
+    if(path==="/feed"){
+      if(rev===3)await new Promise(resolve=>{releaseFeed=resolve});
+      return result({items:[row],tiles:{[id]:tile}});
+    }
+    if(path==="/tiles/"+id){
+      await new Promise(resolve=>{releaseBatch=resolve});
+      return result({tiles:{[id]:tile}});
+    }
+    if(path==="/j/"+id)return result({seed:rev});
+    if(path==="/part/"+id+"/0"&&rev===2)await new Promise(resolve=>{releasePart=resolve});
+    return {status:200,type:"image/png",body:Buffer.alloc(128,rev)};
+  },replacement,assert.fail);
+  await get("/feed");
+  assert.equal(JSON.parse(await get("/j/"+id)).seed,1);
+  assert.equal((await get("/v/"+id))[0],1);
+  await get("/part/"+id+"/0");
+  await get("/list");
+  assert.deepEqual(JSON.parse(await get("/recent")).saved,[id]);
+  revision=2;
+  const replaced=JSON.parse(await get("/list"));
+  assert.deepEqual(replaced.saved,[],"old original still advertised");
+  assert.deepEqual(replaced.ready,[],"old thumbnail still advertised");
+  assert.equal(JSON.parse(await get("/j/"+id)).seed,2);
+  assert.equal((await get("/v/"+id))[0],2);
+  const latePart=get("/part/"+id+"/0"),lateBatch=get("/tiles/"+id);
+  await get("/list");
+  revision=3;
+  await get("/list");
+  releasePart();releaseBatch();
+  await assert.rejects(latePart,/图片已更换/);
+  assert.deepEqual(JSON.parse(await lateBatch).ready,[]);
+  const lateFeed=get("/feed");
+  revision=4;
+  await get("/list");releaseFeed();
+  assert.equal(JSON.parse(await lateFeed).items[0].mtime,4);
+  assert.deepEqual(JSON.parse(await get("/recent")).ready,[]);
+  assert.deepEqual(await get("/i/"+id),Buffer.alloc(128,4));
+  bridge.close();
+  bridge=mobileGallery(key,assert.fail,replacement,assert.fail);
+  assert.equal(JSON.parse(await get("/recent")).items[0].mtime,4);
+  assert.deepEqual(await get("/i/"+id),Buffer.alloc(128,4));
+  bridge.close();
+  console.log("PASS same-ID replacement evicts legacy originals, tiles, previews and jobs, rejects stale parts and feeds across restart");
   // 慢链路可传 256 KiB，但大批次在第二片中断。已收片不得重传。
   const large=randomBytes(4711480),calls=[],originalNow=Date.now;
   let now=originalNow();
