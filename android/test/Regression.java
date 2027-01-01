@@ -185,7 +185,19 @@ public class Regression {
               new ByteArrayInputStream(
                   wire.request(call, "/draw", input.put("op", "original")).data))
           .equals(args[4]);
-      g.fetch(call, "/d/" + id);
+      JSONObject stale=before.getJSONArray("items").getJSONObject(0);
+      JSONObject fresh=g.snapshot().getJSONArray("items").getJSONObject(0);
+      try {
+        g.forExport(id,stale);
+        throw new AssertionError("stale queued save exported a replacement");
+      } catch (RemoteError expected) {}
+      try {
+        g.fetch(call,"/d/"+id,stale);
+        throw new AssertionError("stale queued trash reached desktop");
+      } catch (RemoteError expected) {}
+      assert digest(g.forExport(id,fresh).stream).equals(args[5]);
+      System.out.println("PASS queued stale save and trash refused, fresh export unchanged");
+      g.fetch(call, "/d/" + id, fresh);
       assert !g.file(id).exists() && g.snapshot().getJSONArray("items").length() == 0;
       assert before.getJSONArray("items").length() == 1;
       Gallery.atomic(g.file("index"), new byte[4]);

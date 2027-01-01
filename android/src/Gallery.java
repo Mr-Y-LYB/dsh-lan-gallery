@@ -218,10 +218,29 @@ final class Gallery {
     }
   }
 
+  // The bridge may queue a tap behind a newer index. Check the row that was
+  // actually displayed before opening an export or forwarding a trash action.
+  private synchronized void requireCurrent(String id, JSONObject row) throws RemoteError {
+    if (closed || row == null || !sizes.containsKey(id)
+        || sizes.get(id) != row.optLong("bytes", -1)
+        || timestamps.get(id) != row.optDouble("mtime", 0))
+      throw new RemoteError("图片已更换，请重新打开");
+  }
+
+  synchronized Image forExport(String id, JSONObject row) throws Exception {
+    requireCurrent(id, row);
+    return original(id);
+  }
+
   JSONObject fetch(Call call, String path) throws Exception {
+    return fetch(call, path, null);
+  }
+
+  JSONObject fetch(Call call, String path, JSONObject row) throws Exception {
     if (path.equals("/recent")) return snapshot();
     if (path.startsWith("/j/")) return job(call,path.substring(3));
     synchronized (syncLock) {
+      if (path.startsWith("/d/")) requireCurrent(path.substring(3), row);
       JSONObject data = wire.request(call, path, null).json();
       synchronized (this) {
         call.check();
