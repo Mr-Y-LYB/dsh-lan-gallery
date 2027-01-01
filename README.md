@@ -6,9 +6,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Mr-Y-LYB/dsh-lan-gallery/releases/tag/android-60600"><img src="https://img.shields.io/badge/Android-v0.6.6-116D66?style=flat&amp;logo=android&amp;logoColor=white&amp;labelColor=193748" alt="Android 正式版 v0.6.6"></a>
+  <a href="https://github.com/Mr-Y-LYB/dsh-lan-gallery/releases/tag/android-70000"><img src="https://img.shields.io/badge/Android-v0.7.0-116D66?style=flat&amp;logo=android&amp;logoColor=white&amp;labelColor=193748" alt="Android 正式版 v0.7.0"></a>
   <a href="android/AndroidManifest.xml"><img src="https://img.shields.io/badge/Android-10%2B-0768B3?style=flat&amp;labelColor=193748" alt="最低 Android 10"></a>
-  <a href="https://raw.githubusercontent.com/Mr-Y-LYB/dsh-lan-gallery/main/index.json"><img src="https://img.shields.io/badge/DSH-v0.6.6-0768B3?labelColor=193748" alt="DSH 插件 v0.6.6"></a>
+  <a href="https://raw.githubusercontent.com/Mr-Y-LYB/dsh-lan-gallery/main/index.json"><img src="https://img.shields.io/badge/DSH-v0.7.0-0768B3?labelColor=193748" alt="DSH 插件 v0.7.0"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/Mr-Y-LYB/dsh-lan-gallery?label=License&amp;color=116D66&amp;labelColor=193748" alt="MIT 许可证"></a>
   <a href="https://github.com/Mr-Y-LYB/dsh-lan-gallery/actions/workflows/android.yml"><img src="https://img.shields.io/github/actions/workflow/status/Mr-Y-LYB/dsh-lan-gallery/android.yml?branch=main&amp;label=Android%20CI&amp;labelColor=193748" alt="Android 主分支构建状态"></a>
 </p>
@@ -16,34 +16,39 @@
 <p align="center"><b>在手机上浏览电脑图库、离线保存原图、AI 优化提示词，并交给电脑上的 ComfyUI 生图。</b></p>
 
 <p align="center">
-  <a href="https://github.com/Mr-Y-LYB/dsh-lan-gallery/releases/download/android-60600/DSH-Gallery-60600.apk"><b>下载 Android 正式版</b></a>　·　
-  <a href="https://cdn.jsdelivr.net/gh/Mr-Y-LYB/dsh-lan-gallery@android-mirror/DSH-Gallery-60600.apk"><b>CDN 加速下载</b></a>　·　
+  <a href="https://github.com/Mr-Y-LYB/dsh-lan-gallery/releases/download/android-70000/DSH-Gallery-70000.apk"><b>下载 Android 正式版</b></a>　·　
+  <a href="https://cdn.jsdelivr.net/gh/Mr-Y-LYB/dsh-lan-gallery@android-mirror/DSH-Gallery-70000.apk"><b>CDN 加速下载</b></a>　·　
   <a href="https://raw.githubusercontent.com/Mr-Y-LYB/dsh-lan-gallery/main/index.json"><b>获取 DSH 插件索引</b></a><br>
   <a href="#首次配对">首次配对</a>　·　
   <a href="#文档">文档</a>
 </p>
 
-## v0.7.0 开发候选
-
-当前分支正在验证设备级远控授权、真实会话识别和手机自主会话切换。图库配对本身不代表远控授权；旧的单会话授权不得自动扩大范围。桌面 DSH 原有权限和工具审批仍由 DSH 管理。本页下方的下载链接与插件索引仍指向已验证的正式版本，候选尚未发布。
-
 ## 选对安装入口
 
-**手机独立应用 · v0.6.6**<br>
-Android 10 及以上可[直接下载 APK](https://github.com/Mr-Y-LYB/dsh-lan-gallery/releases/download/android-60600/DSH-Gallery-60600.apk)。安装 Dshgallery 后打开「图库」，无需安装 DSH Go。已有原签名正式版或 v0.6.4 签名测试版（内部版本 60400）可覆盖升级，保留原数据；旧的独立试装包则需首次配对。后续版本在「设备 → 版本与更新」检查，v0.5.3.1 起可直接点击「立即更新」，按系统提示确认安装，无需启用自动安装或通知。若旧版内置升级受限，下载上述正式 APK 覆盖安装即可，无需卸载或清除数据。
+**手机独立应用 · v0.7.0**<br>
+Android 10 及以上可[直接下载 APK](https://github.com/Mr-Y-LYB/dsh-lan-gallery/releases/download/android-70000/DSH-Gallery-70000.apk)。安装 Dshgallery 后打开「图库」，无需安装 DSH Go。已有原签名正式版可覆盖升级，保留原配对、配置及离线原图；旧的独立试装包则需首次配对。后续版本在「设备 → 版本与更新」检查，v0.5.3.1 起可直接点击「立即更新」，按系统提示确认安装，无需启用自动安装或通知。若旧版内置升级受限，下载上述正式 APK 覆盖安装即可，无需卸载或清除数据。
 
-[正式发布页](https://github.com/Mr-Y-LYB/dsh-lan-gallery/releases/tag/android-60600) · [APK 校验文件](https://github.com/Mr-Y-LYB/dsh-lan-gallery/releases/download/android-60600/DSH-Gallery-60600.apk.sha256) · [CDN 备用下载](https://cdn.jsdelivr.net/gh/Mr-Y-LYB/dsh-lan-gallery@android-mirror/DSH-Gallery-60600.apk) · [Android 使用说明](android/README.md)
+[正式发布页](https://github.com/Mr-Y-LYB/dsh-lan-gallery/releases/tag/android-70000) · [APK 校验文件](https://github.com/Mr-Y-LYB/dsh-lan-gallery/releases/download/android-70000/DSH-Gallery-70000.apk.sha256) · [CDN 备用下载](https://cdn.jsdelivr.net/gh/Mr-Y-LYB/dsh-lan-gallery@android-mirror/DSH-Gallery-70000.apk) · [Android 使用说明](android/README.md)
 
-**电脑端与 DSH Go 插件 · v0.6.6**<br>
-电脑需要运行 DeepSeek Harness 和「电脑图库」插件。已安装的兼容插件仍能看图。要使用手机的「电脑 DSH」会话联动，请将电脑插件更新到 v0.6.6，并使用兼容的 DSH Agent 接口。原工作流发现、长提示词、进度和基础分辨率控制继续保留。使用目录链接或手工预览版时，请先看[迁移和回滚](docs/plugin.md#备份迁移与回滚)。想在 DSH Go 里使用生图面板和图库，也可以在它的网页界面打开「插件 → 发现」，添加以下自定义索引。插件与独立应用分别更新，版本号无需相同。
+**电脑端与 DSH Go 插件 · v0.7.0**<br>
+电脑需要运行 DeepSeek Harness 和「电脑图库」插件。已安装的兼容插件仍能看图。要使用手机的「电脑 DSH」会话联动，请将电脑插件更新到 v0.7.0，并使用具备原生 Gateway、会话控制和设备访问控制接口的 DSH 版本（已在 0.4.0-rc.2 实际运行库验证；缺少接口的版本不开放设备级远控）。原工作流发现、长提示词、进度和基础分辨率控制继续保留。使用目录链接或手工预览版时，请先看[迁移和回滚](docs/plugin.md#备份迁移与回滚)。想在 DSH Go 里使用生图面板和图库，也可以在它的网页界面打开「插件 → 发现」，添加以下自定义索引。插件与独立应用分别更新，版本号无需相同。
 
 ~~~text
 https://raw.githubusercontent.com/Mr-Y-LYB/dsh-lan-gallery/main/index.json
 ~~~
 
-[插件安装说明](docs/plugin.md#安装和升级) · [查看索引](https://raw.githubusercontent.com/Mr-Y-LYB/dsh-lan-gallery/main/index.json) · [下载索引锁定的插件源码](https://github.com/Mr-Y-LYB/dsh-lan-gallery/archive/874a926e9496da1cb33f6266173aeb44fe371294.zip)
+[插件安装说明](docs/plugin.md#安装和升级) · [查看索引](https://raw.githubusercontent.com/Mr-Y-LYB/dsh-lan-gallery/main/index.json) · [下载索引锁定的插件源码](https://github.com/Mr-Y-LYB/dsh-lan-gallery/archive/d7798c01f1f5aee41ed159a534d724bef9d80ca0.zip)
 
-## 本次更新 · Android / 电脑插件 v0.6.6
+## 本次更新 · Android / 电脑插件 v0.7.0
+
+- 电脑图库配对后，在电脑核对手机显示的设备指纹并授予单独的设备级远控权限。授权可跨 Harness 重启恢复，撤销信任、重新配对后不会沿用旧授权。原单会话授权不会自动扩大。
+- 手机自主查看和选择电脑原生普通会话，区分命名、空白、运行中与历史会话；可按原生接口新建空白会话、选择模型或原生分支。只展示电脑返回的可用项。
+- 切换会话不停止电脑任务，各会话回复、结果、草稿及回执分别维护。未收到回执不自动重提；权限审批仍在电脑处理。
+- 独立生图、图库与 API 直连继续保留。不注入电脑 DSH 生图工具，不改原生工作流、权限和模型默认设置。
+
+[完整更新记录](android/releases/70000.md) · [正式发布页](https://github.com/Mr-Y-LYB/dsh-lan-gallery/releases/tag/android-70000) · [设备远控指南](docs/chat.md) · [验证记录](docs/cloud-stability-070.md)
+
+## 上一版 · Android / 电脑插件 v0.6.6
 
 - 手动检查更新会在未发现新版时核对原始清单。慢启动检查不会覆盖手动结果，返回应用后继续显示下载进度。
 - 电脑 DSH 区分电脑不可达、在线待授权和已授权。断线后继续同一会话，未收到回执时不会自动重发。撤销授权后隐藏旧结果。原生模型、工具、权限和工作流仍由电脑管理。
@@ -52,7 +57,7 @@ https://raw.githubusercontent.com/Mr-Y-LYB/dsh-lan-gallery/main/index.json
 
 [完整更新记录](android/releases/60600.md) · [正式发布页](https://github.com/Mr-Y-LYB/dsh-lan-gallery/releases/tag/android-60600) · [验证记录](docs/cloud-stability-066.md)
 
-## 上一版 · Android / 电脑插件 v0.6.5
+## 历史版本 · Android / 电脑插件 v0.6.5
 
 - 已正常生成结束的历史任务，在原图删除、移动或替换后，自动停止等待，不再显示成仍在执行的生图任务，不会重复提交。
 - 结果页默认收纳全部失效的任务组，可随时展开或隐藏；同一批次其他可用图片正常保留，原图、任务账本和会话历史不被删除。
@@ -138,6 +143,15 @@ https://raw.githubusercontent.com/Mr-Y-LYB/dsh-lan-gallery/main/index.json
 3. 首次同步后点图查看。滑动切换、双指放大，拖动参数栏查看提示词与模型。原图完整缓存后，即使电脑关机也能从「离线」打开。另存到手机相册或自选目录的文件独立保留。
 
 > 请保管好配对码。持有者可以查看和移走原图，也能使用已授权的生图工作流。电脑上的锁可以停用跨网并撤销旧码。请勿分享配置文件或将 ComfyUI 的 8188 端口公开。
+
+## 手机远控电脑 DSH
+
+1. 配对图库后，在手机「提示词 → 电脑 DSH」发起远控请求。
+2. 打开电脑图库的「手机 DSH 远控授权」，核对手机指纹，确认信任。图库配对本身并不授予对话历史访问权限。
+3. 手机选择「电脑会话」，可切换已有会话或新建；工作区、Agent 预设或模型仅在电脑提供原生支持时可选。
+4. 不再使用的手机，可在电脑撤销设备授权；重新配对也会撤销旧授权。审批、原生插件、工作流和算力仍在电脑上，手机不会绕过审批。
+
+[完整操作指南](docs/chat.md)
 
 ## 应用预览
 
