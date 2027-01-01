@@ -2167,7 +2167,7 @@ function Panel() {
         last.length !== data.items.length ||
         last.some(
           (v, i) =>
-            v.id !== data.items[i].id || v.bytes !== data.items[i].bytes || v.mtime !== data.items[i].mtime,
+            v.id !== data.items[i].id || v.bytes !== data.items[i].bytes || v.mtime !== data.items[i].mtime || v.rev !== data.items[i].rev,
         )
       ) {
         if(last){
@@ -2177,7 +2177,7 @@ function Panel() {
           let ready;
           for(const row of last){
             const current=next.get(row.id);
-            if(current&&current.mtime===row.mtime&&current.bytes===row.bytes)continue;
+            if(current&&current.mtime===row.mtime&&current.bytes===row.bytes&&current.rev===row.rev)continue;
             const task=originals.current.get(row.id);
             if(task)discard(row.id,task);
             if(batchReady.current.has(row.id)){
@@ -2532,7 +2532,7 @@ function Panel() {
   }, [saveMessage]);
   function displayedVersion(){
     const row=items[activeIndex];
-    return {bytes:row?.bytes,mtime:row?.mtime};
+    return {bytes:row?.bytes,mtime:row?.mtime,rev:row?.rev};
   }
   const exporting=useRef(new Set());
   async function saveOriginal() {
@@ -2863,7 +2863,7 @@ function Panel() {
                           "button",
                           {
                             className: canLoad ? "lg-cell" : "lg-cell waiting",
-                            key: item.id+"-"+item.mtime+"-"+item.bytes,
+                            key: [item.id,item.mtime,item.bytes,item.rev].join("-"),
                             "data-photo": item.id,
                             onClick: (e) => enterPhoto(e.currentTarget,item.id),
                             "aria-label": label + " " + time + " 查看大图" + (checked.has(item.id) ? "，已离线" : ""),

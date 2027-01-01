@@ -16,6 +16,7 @@ final class Gallery {
   final File root;
   private JSONArray items = new JSONArray();
   private final Map<String, Long> sizes = new HashMap<>();
+  private final Map<String,String> revisions=new HashMap<>();
   private final Map<String, Double> timestamps = new HashMap<>();
   private final Set<String> saved = new HashSet<>();
   private final Set<String> verified = new HashSet<>();
@@ -119,6 +120,7 @@ final class Gallery {
   private void replace(JSONArray rows) throws Exception {
     Map<String, Long> next = new HashMap<>();
     Map<String, Double> times = new HashMap<>();
+    Map<String,String> versions=new HashMap<>();
     for (int i = 0; i < rows.length(); i++) {
       JSONObject r = rows.getJSONObject(i);
       String id = r.getString("id");
@@ -126,14 +128,18 @@ final class Gallery {
       if (!id.matches(ID) || size < 0 || size > 1000000L * PART) throw new IOException();
       if (next.put(id, size) != null) throw new IOException();
       times.put(id, r.optDouble("mtime", 0));
+      String rev=r.optString("rev","");
+      if(!rev.isEmpty()&&!rev.matches(ID))throw new IOException();
+      versions.put(id,rev);
     }
-    for (String id : sizes.keySet())
-      if (!sizes.get(id).equals(next.get(id)) || !Objects.equals(timestamps.get(id), times.get(id)))
-        forget(id);
-    // Preserve the identity token for unchanged rows while metadata is in flight.
-    for (String id:next.keySet())
-      if (Objects.equals(sizes.get(id),next.get(id)) && Objects.equals(timestamps.get(id),times.get(id)))
-        times.put(id,timestamps.get(id));
+    for (String id:sizes.keySet()) {
+      if (Objects.equals(sizes.get(id),next.get(id)) && Objects.equals(timestamps.get(id),times.get(id))
+          && Objects.equals(revisions.get(id),versions.get(id)))
+        times.put(id,timestamps.get(id)); // Retain the identity token only for unchanged rows.
+      else forget(id);
+    }
+    revisions.clear();
+    revisions.putAll(versions);
     timestamps.clear();
     timestamps.putAll(times);
     items = rows;
@@ -194,6 +200,13 @@ final class Gallery {
         .put("storageError", storageError);
   }
 
+  // Optional on the v1 wire. A legacy cache remains usable without a network
+  // until a successful list confirms replacement or first supplies a revision.
+  private synchronized JSONObject expected(String id) throws JSONException {
+    String rev=revisions.get(id);
+    return rev==null||rev.isEmpty()?null:new JSONObject().put("rev",rev);
+  }
+
   private JSONObject job(Call call,String id) throws Exception {
     synchronized(jobGuards[id.hashCode() & 3]) {
       call.check();
@@ -204,7 +217,7 @@ final class Gallery {
         Metadata hit=metadata.get(id);
         if (hit!=null && System.nanoTime()-hit.expires<0) return new JSONObject(hit.text);
       }
-      JSONObject data=wire.request(call,"/j/"+id,null).json();
+      JSONObject data=wire.request(call,"/j/"+id,expected(id)).json();
       synchronized(this) {
         call.check();
         if (closed || stamp!=timestamps.get(id)) throw new InterruptedIOException();
@@ -223,7 +236,8 @@ final class Gallery {
   private synchronized void requireCurrent(String id, JSONObject row) throws RemoteError {
     if (closed || row == null || !sizes.containsKey(id)
         || sizes.get(id) != row.optLong("bytes", -1)
-        || timestamps.get(id) != row.optDouble("mtime", 0))
+        || timestamps.get(id) != row.optDouble("mtime", 0)
+        || !Objects.equals(revisions.get(id),row.optString("rev","")))
       throw new RemoteError("图片已更换，请重新打开");
   }
 
@@ -240,8 +254,19 @@ final class Gallery {
     if (path.equals("/recent")) return snapshot();
     if (path.startsWith("/j/")) return job(call,path.substring(3));
     synchronized (syncLock) {
-      if (path.startsWith("/d/")) requireCurrent(path.substring(3), row);
-      JSONObject data = wire.request(call, path, null).json();
+      JSONObject version=null;
+      if (path.startsWith("/d/")) {
+        requireCurrent(path.substring(3),row);
+        version=expected(path.substring(3));
+      } else if(path.startsWith("/tiles/")){
+        JSONObject revs=new JSONObject();
+        for(String id:path.substring(7).split(",")){
+          JSONObject match=expected(id);
+          if(match!=null)revs.put(id,match.getString("rev"));
+        }
+        if(revs.length()>0)version=new JSONObject().put("revs",revs);
+      }
+      JSONObject data = wire.request(call, path, version).json();
       synchronized (this) {
         call.check();
         if (closed) throw new InterruptedIOException();
@@ -252,6 +277,7 @@ final class Gallery {
             if (items.getJSONObject(i).getString("id").equals(id)) items.remove(i);
           sizes.remove(id);
           timestamps.remove(id);
+          revisions.remove(id);
           forget(id);
           persist();
           return data;
@@ -288,9 +314,11 @@ final class Gallery {
     synchronized (lock) {
       call.check();
       long size;
+      JSONObject version;
       synchronized (this) {
         if (closed || !sizes.containsKey(id)) throw new IOException();
         size = sizes.get(id);
+        version=expected(id);
         if (saved.contains(id) && file(id + "/done").isFile()) {
           progress.report(100);
           return;
@@ -346,7 +374,7 @@ final class Gallery {
           wire.send(
               call,
               "/part/" + id + "/" + from,
-              null,
+              version,
               Math.min(limit, total - from),
               writer,
               retries < 3);
@@ -514,7 +542,7 @@ final class Gallery {
         return original(id);
       }
     }
-    Reply r = wire.request(call, "/" + kind + "/" + id, null);
+    Reply r = wire.request(call, "/" + kind + "/" + id, expected(id));
     synchronized (this) {
       call.check();
       checkRow(id,stamp);

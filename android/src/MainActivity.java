@@ -126,7 +126,7 @@ public final class MainActivity extends Activity {
     cache = new File(getNoBackupFilesDir(), "images");
     getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
     try {
-      view = new WebView(this);
+      view = new GalleryWebView(this);
     } catch (RuntimeException unavailable) {
       android.widget.TextView help = new android.widget.TextView(this);
       help.setText("无法打开系统 WebView，请在系统中启用或更新 Android System WebView 后重试。");

@@ -64,7 +64,7 @@ with sync_playwright() as pw:
     sessionStorage.paired=1;localStorage.prefetch="off";
     const base=Phone.send.bind(Phone),photo="1".repeat(32);
     window.generation=0;
-    function rows(){return {items:[{id:photo,mtime:1700000000+generation,bytes:1024}],
+    function rows(){return {items:[{id:photo,mtime:1700000000,rev:String(generation).repeat(32),bytes:1024}],
       ready:[photo],saved:[photo],verified:[photo]}}
     Phone.send=(id,path,value)=>{
       if(path==="/recent")return reply(id,"",rows());

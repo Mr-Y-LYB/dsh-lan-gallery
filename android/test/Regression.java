@@ -197,7 +197,21 @@ public class Regression {
       } catch (RemoteError expected) {}
       assert digest(g.forExport(id,fresh).stream).equals(args[5]);
       System.out.println("PASS queued stale save and trash refused, fresh export unchanged");
-      g.fetch(call, "/d/" + id, fresh);
+      g.close(false);
+      offline[0]=true;
+      g=new Gallery(wire,dir);
+      assert digest(g.original(id).stream).equals(args[5]);
+      offline[0]=false;
+      g.fetch(call,"/list");
+      JSONObject changed=g.snapshot().getJSONArray("items").getJSONObject(0);
+      assert changed.getLong("mtime")==fresh.getLong("mtime") && changed.has("rev");
+      assert !g.local(id) && g.fetch(call,"/j/"+id).getInt("seed")==2;
+      g.prepare(call,id,p->{});
+      try {g.forExport(id,fresh);throw new AssertionError("queued legacy save");}catch(RemoteError expected){}
+      try {g.fetch(call,"/d/"+id,fresh);throw new AssertionError("queued legacy trash");}catch(RemoteError expected){}
+      assert digest(g.forExport(id,changed).stream).equals(args[4]);
+      System.out.println("PASS Android legacy offline restart, new revision with same size and mtime, old queued actions refused");
+      g.fetch(call, "/d/" + id, changed);
       assert !g.file(id).exists() && g.snapshot().getJSONArray("items").length() == 0;
       assert before.getJSONArray("items").length() == 1;
       Gallery.atomic(g.file("index"), new byte[4]);
