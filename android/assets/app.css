@@ -1263,9 +1263,9 @@ nav [aria-current] span {animation:indicator var(--enter) var(--ease)}
 .track i {display:grid;place-items:center;margin:4px;width:24px;height:24px;border-radius:50%;
   background:var(--outline);transform:scale(.75);transition:transform .22s var(--ease),background-color .18s}
 .track svg {width:18px;height:18px;opacity:0;color:var(--accent);transition:opacity .18s}
-[aria-checked=true] .track {box-shadow:none;background:var(--accent)}
-[aria-checked=true] .track i {transform:translateX(20px);background:var(--primary)}
-[aria-checked=true] .track svg {opacity:1}
+.auto-setting[data-on=true] .track,[aria-checked=true] .track {box-shadow:none;background:var(--accent)}
+.auto-setting[data-on=true] .track i,[aria-checked=true] .track i {transform:translateX(20px);background:var(--primary)}
+.auto-setting[data-on=true] .track svg,[aria-checked=true] .track svg {opacity:1}
 .lg-root .help {font-size:.8125rem}
 .lg-root .lg-scrim {
   padding:16px;background:var(--shade);backdrop-filter:none;align-items:center;
@@ -1507,13 +1507,19 @@ nav [aria-current] .power {stroke-dasharray:11}
 .updates .sheet-head h2 {min-width:0;font-size:1.25rem}
 .updates .sheet-head {margin:0}
 .updates .close-sheet,.updates .track,.updates button svg {flex:none}
-.lg-root .updates button:not(.close-sheet) {
+.lg-root .updates .auto-setting,.lg-root .updates button:not(.close-sheet) {
   display:flex;align-items:center;justify-content:space-between;gap:10px;
   background:transparent;color:var(--fg);width:100%;height:auto;min-height:48px;
   white-space:normal;overflow-wrap:anywhere;text-align:left;border-radius:14px;
   padding:10px 4px;margin:0;font-size:1rem;line-height:1.4
 }
-.updates button > span,.build-line > div {min-width:0}
+.updates button > span,.updates .auto-setting > span,.build-line > div {min-width:0}
+.updates .auto-setting {position:relative;box-sizing:border-box;cursor:pointer}
+.lg-root .updates input.auto-update {
+  position:absolute;inset:0;z-index:1;width:100%;height:100%;margin:0;cursor:pointer;
+  appearance:none;background:transparent;border:none;border-radius:14px
+}
+.lg-root .updates input.auto-update:focus-visible {outline:2px solid var(--accent);outline-offset:-2px}
 .updates .build-line,.updates .schedule-line {display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
 .updates .build-line {padding:8px 2px}
 .updates .build-line strong {font-size:1.0625rem}

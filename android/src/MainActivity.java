@@ -849,7 +849,15 @@ public final class MainActivity extends Activity {
           public void onComplete(long token){
             if(!handoff.current())return;
             if(source.isHardwareAccelerated()){
-              source.getViewTreeObserver().registerFrameCommitCallback(()->source.post(handoff::ready));
+              // A committed buffer may still be queued behind the pressed
+              // frame. Submit a second draw on a later vsync, then yield
+              // to the compositor before launching the external activity.
+              source.getViewTreeObserver().registerFrameCommitCallback(()->source.postOnAnimation(()->{
+                if(!handoff.current())return;
+                source.getViewTreeObserver().registerFrameCommitCallback(
+                    ()->source.postOnAnimation(handoff::ready));
+                source.invalidate();
+              }));
             } else {
               source.postOnAnimation(()->source.postOnAnimation(handoff::ready));
             }

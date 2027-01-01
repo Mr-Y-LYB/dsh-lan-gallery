@@ -358,6 +358,7 @@ function UpdateSheet({version, initial, close, closing, compact, lookup, holdOff
       h("ul",{id:"offerNotes"},...updateItems(result.notes).map((x,i)=>h("li",{key:i},x))),
       h(InstallNow,{key:result.code,beginInstall,offer:result,compact:true,close})));
   const logs=[
+    ["v0.6.6","更新、远控与离线图库","手动检查补查原始清单，原生远控断线后恢复同一会话，已替换的旧图不再沿用。"],
     ["v0.6.5","失效历史结果收纳","已完成但原图不可用的历史任务结束等待，默认折叠。"],
     ["v0.6.4","长任务、原生会话及输入法修正","修复消息关联和微信输入法；新增原生上下文继承，电脑 DSH 纯远控。"],
     ["v0.6.3","电脑会话与更新可靠性","新建真实电脑会话、选择模型、同步电脑原生交付图片。比较更新源并延后前台自动安装。"],
@@ -372,6 +373,7 @@ function UpdateSheet({version, initial, close, closing, compact, lookup, holdOff
     ["v0.5.1","独立图库与生图","支持加密配对、离线原图、预览与参数并行加载、导出目录和更新检测。"]
   ];
   const currentNotes={
+    "v0.6.6":["手动检查更新会核对原始清单，恢复网络后可继续查看图片参数。","电脑 DSH 断线后重连同一会话，未收到确认时不会自动重发。","改进长草稿输入、离线图替换检查和自动安装选项的无障碍操作。"],
     "v0.6.5":["历史生图已完成但原图被删除、移动或替换时，不再无限等待。","默认收纳失效记录，允许查看或隐藏，不删除原图、聊天和任务历史。","电脑 DSH 仍为纯远控，独立生图不受影响。"],
     "v0.6.4":["修复 DSH 长任务生图消息关联和任务恢复。","电脑 DSH 原样中继，不注入生图工具，不改变原有插件与渠道。","新增原生会话分支，明确选择继承上下文或新建空会话。","优化微信输入法重新进入会话时的输入连接。"],
     "v0.6.3":["电脑 DSH 新建真实会话并选择已授权模型。","同步电脑会话实际交付的图库图片。","比较更新清单，防止旧缓存误判；自动安装在退到后台后进行。"],
@@ -418,9 +420,10 @@ function UpdateSheet({version, initial, close, closing, compact, lookup, holdOff
         h("div",{id:"updateOptions",hidden:!showOptions,role:"region","aria-label":"更新选项"},
           showOptions&&h(React.Fragment,null,
           h("div",{className:"update-controls"},
-            h("button",{role:"switch",className:"auto-update","aria-label":"自动安装更新",
-                "aria-describedby":"autoHint","aria-checked":!!config.auto,disabled:authorizing,
-                onClick:()=>preferences(config.auto?"/update/disable":"/update/enable")},
+            h("label",{className:"auto-setting","data-on":!!config.auto},
+              h("input",{type:"checkbox",className:"auto-update","aria-label":"自动安装更新",
+                "aria-describedby":"autoHint",checked:!!config.auto,disabled:authorizing,
+                onChange:()=>preferences(config.auto?"/update/disable":"/update/enable")}),
               h("span",null,"自动安装更新",h("small",{id:"autoHint"},config.auto?(config.allowed?"已开启 · 系统可能要求确认":"等待安装授权"):"关闭 · 开启后可能使用移动数据")),
               h("span",{className:"track","aria-hidden":true},h("i",null,symbol(glyphs.check)))),
             config.auto && !config.allowed && button("允许安装此来源的应用","允许安装此来源的应用",()=>preferences("/update/enable"),"grant"),

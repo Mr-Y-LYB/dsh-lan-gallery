@@ -379,7 +379,7 @@ public final class Probe extends Instrumentation {
       long duration;
       touch(down,MotionEvent.ACTION_DOWN,x,y);
       try{
-        Thread.sleep(120);
+        Thread.sleep(crop?64:120);
         do{
           Bitmap pressed=crop?rowSurface(box):getUiAutomation().takeScreenshot();
           held=pixels(idle,pressed,sample);
@@ -418,8 +418,8 @@ public final class Probe extends Instrumentation {
     expect("document.querySelector('[aria-controls=updateOptions]')","preview update controls");
     eval("document.querySelector('[aria-controls=updateOptions]').click();request('/update/config').then(s=>window.autoSetting=s.auto)");
     expect("window.autoSetting===false","native automatic installation disabled");
-    expect("(()=>{let b=document.querySelector('#updateOptions [role=switch]');return b && !b.disabled && "+
-        "b.getAttribute('aria-label')==='自动安装更新' && b.getAttribute('aria-checked')==='false' && b.offsetHeight>=48})()",
+    expect("(()=>{let b=document.querySelector('#updateOptions input[type=checkbox]');return b && !b.disabled && "+
+        "b.getAttribute('aria-label')==='自动安装更新' && !b.checked && b.offsetHeight>=48})()",
         "preview automatic installation switch off");
     eval("document.querySelector('.auto-update').scrollIntoView({block:'center'})");
     for(int round=0;round<12;round++){
@@ -433,8 +433,8 @@ public final class Probe extends Instrumentation {
         AccessibilityNodeInfo n=pending.remove();
         if(String.valueOf(n.getText()).contains("自动安装更新") ||
             String.valueOf(n.getContentDescription()).contains("自动安装更新")){
-          note("Switch visible="+n.isVisibleToUser()+" checkable="+n.isCheckable()+" checked="+n.isChecked()+" round="+round);
-          if(n.isVisibleToUser() && n.isCheckable() && !n.isChecked() && n.isEnabled())return;
+          note("Switch class="+n.getClassName()+" clickable="+n.isClickable()+" visible="+n.isVisibleToUser()+" checkable="+n.isCheckable()+" checked="+n.isChecked()+" round="+round);
+          if(n.isVisibleToUser() && n.isClickable() && n.isCheckable() && !n.isChecked() && n.isEnabled())return;
         }
         for(int i=0;i<n.getChildCount();i++){
           AccessibilityNodeInfo child=n.getChild(i);
