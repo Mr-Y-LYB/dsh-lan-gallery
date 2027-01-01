@@ -69,6 +69,7 @@ with sync_playwright() as pw:
     p.wait_for_function("window.copiedText===fullText")
     button("复制参数").click()
     p.wait_for_function('window.copiedText.startsWith(fullText+"\\n\\nNegative: "+negative)')
+    assert p.evaluate('copiedText.includes("种子 18446744073709551614")')
     p.locator("summary").filter(has_text="负面提示词").click()
     assert p.evaluate('document.querySelector(".lg-info details[open] p").textContent===negative')
     print("PASS full long prompt rendering, exact clipboard payloads, multiline negative")
