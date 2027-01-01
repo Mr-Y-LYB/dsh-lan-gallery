@@ -303,7 +303,7 @@ final class Wire {
     boolean delete = path.startsWith("/d/");
     JSONObject req =
         new JSONObject()
-            .put("method", delete ? "DELETE" : input != null ? "POST" : "GET")
+            .put("method", delete ? "DELETE" : path.equals("/chat") || path.equals("/draw") ? "POST" : "GET")
             .put("path", path)
             .put("time", System.currentTimeMillis())
             .put("id", id)

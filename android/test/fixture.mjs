@@ -16,12 +16,16 @@ let dropped = false,
   deleted = false;
 const server = encryptedServer(
   key,
-  async (method, path) => {
+  async (method, path, expected) => {
     if (path === "/meta") return json({ ok: true });
-    if(path==="/list")row.mtime=1001;
+    if(path==="/list"){
+      if(row.mtime===1001)row.rev="c".repeat(32);
+      row.mtime=1001;
+    }
+    if(row.rev&&path!=="/list"&&path!=="/feed")assert.equal(expected?.rev,row.rev);
     if (path === "/feed" || path === "/list")
       return json({ items: deleted ? [] : [row], tiles: { [id]: "YWJj" } });
-    if (path === "/j/" + id) return json({ prompt: "测试", seed: row.mtime-1000 });
+    if (path === "/j/" + id) return json({ prompt: "测试", seed: row.rev?2:row.mtime-1000 });
     if (path === "/d/" + id && method === "DELETE") {
       deleted = true;
       return json({ ok: true });
@@ -33,11 +37,11 @@ const server = encryptedServer(
         await new Promise((r) => setTimeout(r, 80));
         return { status: 409 };
       }
-      (row.mtime===1000?reads:replacementReads).push(index);
+      if(!row.rev)(row.mtime===1000?reads:replacementReads).push(index);
       return {
         status: 200,
         type: "image/png",
-        body: (row.mtime===1000?data:replacement).subarray(index * PART_SIZE, (index + 1) * PART_SIZE),
+        body: (row.mtime===1000||row.rev?data:replacement).subarray(index * PART_SIZE, (index + 1) * PART_SIZE),
         size: data.length,
       };
     }
