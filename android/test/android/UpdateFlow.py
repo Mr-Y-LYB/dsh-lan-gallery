@@ -51,13 +51,17 @@ def run(*args,cwd=None):
 class HTTPS(http.server.BaseHTTPRequestHandler):
  def log_message(self,*args):pass
  def do_GET(self):
-  global attempts, mirror_hits
-  if self.path.startswith("/repos/Mr-Y-LYB/dsh-lan-gallery/releases?") or self.path.endswith("@android-mirror/releases.json"):
+  global attempts, mirror_hits, raw_hits
+  raw=self.path.endswith("/android-mirror/releases.json")
+  if raw or self.path.startswith("/repos/Mr-Y-LYB/dsh-lan-gallery/releases?") or self.path.endswith("@android-mirror/releases.json"):
    if self.path.startswith("/repos/") and api_blocked:
     self.send_error(503);return
-   data=json.dumps([dict(name=f"Dshgallery v{NEXT_VERSION}",tag_name=f"android-{NEXT_CODE}",draft=False,
-    prerelease=False,body="• 新版提醒测试\n• 更新确认测试",assets=[dict(name=f"DSH-Gallery-{NEXT_CODE}.apk",
-    state="uploaded",size=len(blob),digest="sha256:"+hashlib.sha256(blob).hexdigest())])]).encode()
+   if raw:raw_hits+=1
+   current=feed=="aligned" or (feed=="lag" and not raw)
+   code,version,apk=(BASE_CODE,BASE_VERSION,previous) if current else (NEXT_CODE,NEXT_VERSION,blob)
+   data=json.dumps([dict(name=f"Dshgallery v{version}",tag_name=f"android-{code}",draft=False,
+    prerelease=False,body="• 新版提醒测试\n• 更新确认测试",assets=[dict(name=f"DSH-Gallery-{code}.apk",
+    state="uploaded",size=len(apk),digest="sha256:"+hashlib.sha256(apk).hexdigest())])]).encode()
   elif "@android-mirror/" in self.path:
    mirror_hits+=1
    if attempts<2:
@@ -99,7 +103,8 @@ with tempfile.TemporaryDirectory() as td:
  (a/f"releases/{NEXT_CODE}.md").write_text(f"v{NEXT_VERSION}\n")
  run("bash","build.sh","preview",cwd=a)
  blob=(a/f"build/DSH-Gallery-{NEXT_CODE}-preview.apk").read_bytes()
- attempts=0;mirror_hits=0;api_blocked=True
+ previous=old.read_bytes()
+ attempts=0;mirror_hits=0;raw_hits=0;api_blocked=True;feed="new"
  server=http.server.ThreadingHTTPServer(("127.0.0.1",18443),HTTPS)
  ctx=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER);ctx.load_cert_chain(cert,d/"loop.key")
  server.socket=ctx.wrap_socket(server.socket,server_side=True)
@@ -113,7 +118,16 @@ with tempfile.TemporaryDirectory() as td:
   adb("reverse","tcp:18443","tcp:18443")
   tap("检查更新");find("发现新版本")
   print("PASS unavailable GitHub metadata, discovery using CDN feed")
-  api_blocked=False
+  assert raw_hits==0,"new release should keep the fast path"
+  api_blocked=False;feed="aligned"
+  tap("^检查更新$");find("暂未发现新版本")
+  assert raw_hits==1
+  # The next explicit tap must bypass the passive freshness window.
+  feed="lag"
+  tap("^检查更新$");find("发现新版本")
+  assert raw_hits==2
+  print("PASS manual check bypasses passive cache with HTTP 200 from both stale feeds and a newer raw manifest")
+  feed="new"
   tap("关闭版本与更新")
   sh("am","force-stop",pkg)
   launch();find("发现新版本");find("v"+re.escape(NEXT_VERSION))
