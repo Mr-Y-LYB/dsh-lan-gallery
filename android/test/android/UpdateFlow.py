@@ -19,10 +19,9 @@ def sh(*args):return adb('shell',*args)
 assert sh("getprop","ro.kernel.qemu")=="1"
 def launch():
  print(sh('am','start','-a','android.intent.action.MAIN','-c','android.intent.category.LAUNCHER','-n',pkg+'/cn.dsh.gallery.MainActivity')[:300])
-compressed=False
 def dump():
  try:
-  if "dumped" not in sh("uiautomator","dump",*(["--compressed"] if compressed else []),"/sdcard/page.xml"):return []
+  if "dumped" not in sh("uiautomator","dump","/sdcard/page.xml"):return []
   root=ET.fromstring(adb("exec-out","cat","/sdcard/page.xml"))
   return [(n.get('text') or n.get('content-desc') or n.get("resource-id") or '',n.get("bounds"),n.get("package"),n.get("clickable"),n.get("checked")) for n in root.iter('node')]
  except Exception:return []
@@ -177,9 +176,6 @@ with tempfile.TemporaryDirectory() as td:
   tap("^设备$");tap("版本与更新",scroll=True)
   find("v"+re.escape(NEXT_VERSION))
   tap("更新设置",scroll=True)
-  # Prefer the compact accessibility tree when the default hierarchy
-  # truncates deeper WebView controls. Still require the actual switch.
-  compressed=True
   find("自动安装更新",scroll=True)
   assert any(x=="自动安装更新" and k=="false" for _ in range(3) for x,b,p,c,k in dump())
   print("PASS foreground install, real PackageInstaller, matching signer, entry point and no auto opt-in")

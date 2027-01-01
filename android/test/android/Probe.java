@@ -354,8 +354,6 @@ public final class Probe extends Instrumentation {
     };
     addMonitor(monitor);
     try{
-      eval("window.gestureProbe=[];for(const k of ['pointerdown','pointerup','pointercancel','click','contextmenu','scroll'])window.addEventListener(k,e=>gestureProbe.push([k,Math.round(performance.now()),!!e.target.closest?.('.project')]),true)");
-      note("Project probe rect="+rect+" device="+Arrays.toString(box));
       Bitmap before=getUiAutomation().takeScreenshot();
       // Full-display capture while holding can take >500 ms on Android 15
       // and turn a normal tap into a context menu. Sample the app surface
@@ -363,14 +361,12 @@ public final class Probe extends Instrumentation {
       Bitmap idle=Build.VERSION.SDK_INT>=35?getUiAutomation().takeScreenshot(activity.getWindow()):before;
       long down=SystemClock.uptimeMillis();
       touch(down,MotionEvent.ACTION_DOWN,x,y);
-      // WebView may not have presented its first pressed frame at 120 ms.
-      // Sample while held, keeping the original pixel threshold and release check.
       Thread.sleep(120);
       Bitmap pressed=Build.VERSION.SDK_INT>=35?getUiAutomation().takeScreenshot(activity.getWindow()):getUiAutomation().takeScreenshot();
       long duration=SystemClock.uptimeMillis()-down;
       touch(down,MotionEvent.ACTION_UP,x,y);
       boolean launched=intercepted.await(8,TimeUnit.SECONDS);
-      note("Project probe heldMs="+duration+" events="+eval("gestureProbe"));
+      note("Project probe heldMs="+duration);
       check(launched,"project handoff");
       Bitmap frame=transition.get();
       int held=pixels(idle,pressed,box),released=pixels(before,frame,box);
