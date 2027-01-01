@@ -53,7 +53,7 @@ try{
   events[0]={seq:0,type:"session/title",data:{title:"课程表的改版"}};events[6]={seq:6,type:"user/message",data:{source:{kind:"user"},content:"昨天的微积分"}};
   const agent={id:"session-demo-541ba323",session:{seq:events.length,snapshotEvents:(a,b)=>events.slice(a,b)}};
   assert.equal(sessionLabel(agent).label,"课程表的改版");assert.equal(sessionLabel(agent,{projections:{values:{title:"论文修改"}}}).label,"论文修改");
-  assert.equal(sessionLabel(null,{sessionId:"session-21f35ca4",blank:true}).label,"新会话 · 21f35ca4");
-  assert.equal(sessionLabel(null,{sessionId:"session-deadbeef",blank:false}).label,"未命名会话 · deadbeef");
+  assert.equal(sessionLabel(null,{sessionId:"session-21f35ca4",blank:true}).label,"新会话");
+  assert.equal(sessionLabel(null,{sessionId:"session-deadbeef",blank:false}).label,"未命名会话");
   console.log("PASS long histories, title projection, and blank/unknown fallback names.");
 }finally{server.close();await rm(home,{recursive:true,force:true})}

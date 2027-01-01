@@ -2133,3 +2133,45 @@ nav [aria-current] .prompt-nav-star{transform-origin:20px 4px;animation:glint .3
 .desktop-session-row[aria-pressed=true]{color:var(--accent);background:var(--tint);border-radius:12px}
 .desktop-session-field{display:flex;align-items:center;gap:10px;font-size:.86rem;color:var(--muted)}
 .desktop-session-field select{max-width:65%;min-width:0;flex:1;margin-left:auto;padding:10px 12px;min-height:48px;background:var(--surface);color:var(--fg);border:1px solid var(--line);border-radius:12px;font:inherit}
+
+/* Gallery-only shared element. No animated dimensions on the real viewer,
+   and no retained image layer after opening/closing. */
+.lg-root .photo-entry-layer{position:absolute;inset:0;z-index:3;pointer-events:none;overflow:hidden}
+.lg-root .photo-entry-layer img{position:absolute;display:block;max-width:none;max-height:none;
+  object-fit:contain;transform-origin:0 0;user-select:none;-webkit-user-select:none;pointer-events:none}
+.lg-root.in-view .gallery-pane,.lg-root .photo-nav{pointer-events:none}
+.lg-root .lg-view.photo-seamless{animation:none}
+.lg-root .lg-view.photo-opening{background:transparent;isolation:isolate}
+.lg-root .lg-view.photo-opening::before{content:"";position:absolute;inset:0;z-index:-1;background:var(--bg);
+  animation:photo-entry-veil 258ms ease-out both;pointer-events:none}
+.lg-root .lg-view.photo-opening .lg-stage{background:transparent}
+.lg-root .lg-view.photo-opening .lg-stage img{visibility:hidden}
+.lg-root .lg-view.photo-opening .lg-vbar,.lg-root .lg-view.photo-opening .lg-meta,
+.lg-root .lg-view.photo-opening .lg-progress{animation:photo-entry-chrome 258ms ease-out both}
+@keyframes photo-entry-veil{from{opacity:0}to{opacity:1}}
+@keyframes photo-entry-chrome{0%,25%{opacity:0}100%{opacity:1}}
+@media(prefers-reduced-motion:reduce){.lg-root .lg-view.photo-opening .lg-stage img{visibility:visible}.lg-root .photo-entry-layer{display:none}}
+:root[data-motion=reduce] .lg-root .lg-view.photo-opening .lg-stage img{visibility:visible}
+:root[data-motion=reduce] .lg-root .photo-entry-layer{display:none}
+
+/* Header controls switch operational state, never geometry. Read-only sheets
+   keep siblings live/inert through the native dialog, not global busy styling. */
+.lg-root .chat-status-bar .chat-round,.lg-root .chat-engine-switch button{border:0;background:transparent}
+.lg-root .chat-status-bar .chat-round:disabled,.lg-root .chat-engine-switch button:disabled{border:0;background:transparent;opacity:.55}
+.lg-root .chat-engine-switch button[aria-pressed=true]:disabled{color:var(--accent)}
+/* A stable, single scroll region prevents the bottom sheet jumping as the
+   authenticated directory/catalog arrives. Only loading content changes. */
+.chat-management-content{height:44vh;height:min(44dvh,360px);overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;min-width:0}
+.chat-management-content .desktop-chat-history,.chat-management-content .chat-model-catalog{max-height:none;overflow:visible}
+.chat-management-placeholder,.chat-management-error{padding:10px 2px;color:var(--muted)}
+.chat-management-placeholder p{display:flex;align-items:center;gap:10px;margin:0 0 14px;font-size:.85rem}
+.chat-management-placeholder .lg-spinner{width:17px;height:17px;flex:none}
+.chat-management-skeleton{display:grid;gap:10px}
+.chat-management-skeleton>div{min-height:46px;display:grid;grid-template-columns:26px minmax(0,1fr) 36px;gap:12px;align-items:center;border-radius:13px;background:var(--surface);padding:0 12px}
+.chat-management-skeleton i,.chat-management-skeleton span,.chat-management-skeleton b{display:block;height:10px;border-radius:8px;background:var(--line);opacity:.65}
+.chat-management-skeleton i{height:22px;width:22px;border-radius:9px}
+.chat-management-skeleton span{max-width:76%}
+.chat-management-skeleton>div:nth-child(2) span{max-width:54%}
+.chat-management-skeleton>div:nth-child(3) span{max-width:66%}
+@media(prefers-reduced-motion:reduce){.chat-management-placeholder .lg-spinner{animation:none}}
+:root[data-motion=reduce] .chat-management-placeholder .lg-spinner{animation:none}

@@ -4,15 +4,18 @@ from ui_fixture import mock,serve
 import os
 extra=r"""
 const old=Phone.send.bind(Phone);
-window.remoteOps=[];window.allowed=false;window.selection=null;window.dropped=false;window.model="Flash";
-const rows=[{id:"session-existing-a",label:"课堂计划",state:"running",updatedAt:1735689600000,model:"Pro"},{id:"session-existing-b",label:"摄影练习",state:"idle",updatedAt:1735689600001,model:"Flash"}];
+window.remoteOps=[];window.busyReads=[];window.resetDirectory=false;window.allowed=false;window.selection=null;window.dropped=false;window.model="Flash";
+const rows=[{id:"session-existing-a",label:"课堂计划",state:"running",updatedAt:1735689600000,model:"Pro"},{id:"session-existing-b",label:"摄影练习",state:"idle",updatedAt:1735689600001,model:"Flash"},
+ {id:"session-unknown-a",label:"未命名会话 · 91a2b3c4",state:"history",updatedAt:1735689600002},
+ {id:"session-unknown-b",label:"空会话 · session-",state:"idle"},
+ {id:"session-blank-c",label:"session-blank-c",blank:true,state:"running",updatedAt:1735689600003}];
 const histories={"session-existing-a":[{id:0,role:"assistant",text:"旧会话A历史"}],"session-existing-b":[{id:0,role:"assistant",text:"旧会话B历史"}]};
 let grantCounter=0,grant=null;
 function select(id){if(selection!==id){selection=id;grant=(++grantCounter).toString(16).padStart(32,"0");}}
 function dir(){
  const common={deviceMode:true,deviceFingerprint:"AABB1122",trusted:allowed,available:false};
  if(!allowed)return common;
- return {...common,directoryGrant:"d".repeat(32),sessionList:rows,workspaces:[{id:"work-a",label:"项目工作区"}],presets:[{id:"agent-a",label:"默认助手"}],management:{create:true,fork:true,models:true}};
+ return {...common,directoryGrant:"d".repeat(32),sessionList:rows.map(row=>({...row})),workspaces:[{id:"work-a",label:"项目工作区"}],presets:[{id:"agent-a",label:"默认助手"}],management:{create:true,fork:true,models:true}};
 }
 function state(after=-1){
  const d=dir();if(!allowed||!selection)return d;
@@ -26,6 +29,8 @@ Phone.send=(id,path,value)=>{
  if(path!=="/chat")return old(id,path,value);
  remoteOps.push(d);
  if(!allowed)return reply(id,"",dir());
+ if(["directory","models"].includes(d.op)&&!busyReads.includes(d.op)){busyReads.push(d.op);return reply(id,"正在同步，请稍候");}
+ if(d.op==="directory"&&window.resetDirectory){window.resetDirectory=false;selection=null;grant=null;return reply(id,"",state());}
  if(["ping","directory"].includes(d.op))return reply(id,"",state());
  if(d.op==="select_session"){
    if(d.directoryGrant!=="d".repeat(32))throw Error("grant");
@@ -69,7 +74,14 @@ with sync_playwright() as pw:
  p.get_by_label("对话消息").fill("新会话专属草稿")
  button("选择电脑会话").click()
  expect(p.get_by_text("课堂计划",exact=True)).to_be_visible()
- expect(p.get_by_text("运行中",exact=False)).to_be_visible()
+ expect(p.get_by_text("运行中",exact=False).first).to_be_visible()
+ directory=p.get_by_role("dialog",name="电脑会话")
+ assert p.evaluate("remoteOps.filter(x=>x.op==='directory').length")==2
+ expect(directory.get_by_text("未命名会话",exact=True)).to_have_count(2)
+ expect(directory.get_by_text("新会话",exact=True)).to_have_count(1)
+ expect(directory.get_by_text("第 1 项",exact=False)).to_be_visible()
+ expect(directory.get_by_text("第 2 项",exact=False)).to_be_visible()
+ assert not any(token in directory.inner_text() for token in ("91a2b3c4","session-","session-blank-c","空会话"))
  p.get_by_text("课堂计划",exact=True).click()
  expect(p.get_by_text("旧会话A历史")).to_be_visible()
  assert p.get_by_label("对话消息").input_value()==""
@@ -81,6 +93,7 @@ with sync_playwright() as pw:
  p.get_by_label("对话消息").fill("B的独立草稿")
  button("选择电脑模型").click()
  button("DeepSeek Pro DeepSeek").click()
+ assert p.evaluate("remoteOps.filter(x=>x.op==='models').length")==2
  expect(p.get_by_text("电脑执行 · Pro")).to_be_visible()
  button("选择电脑会话").click()
  p.get_by_role("dialog").get_by_text("新的电脑会话",exact=True).click()
@@ -94,11 +107,19 @@ with sync_playwright() as pw:
  expect(p.get_by_label("对话消息")).to_have_value("新会话专属草稿")
  button("选择电脑会话").click();p.get_by_text("摄影练习",exact=True).click()
  expect(p.get_by_label("对话消息")).to_have_value("B的独立草稿")
+ # A restart/reconnect may return an authentic directory with no old grant.
+ p.evaluate("resetDirectory=true")
+ button("选择电脑会话").click()
+ expect(p.get_by_text("旧会话B历史")).to_have_count(0)
+ expect(p.get_by_role("dialog")).to_have_count(0)
+ expect(p.get_by_label("对话消息")).to_have_value("")
+ button("选择电脑会话").click();p.get_by_text("摄影练习",exact=True).click()
+ expect(p.get_by_label("对话消息")).to_have_value("B的独立草稿")
  p.evaluate("allowed=false")
  expect(p.get_by_text("在电脑确认设备 AABB1122")).to_be_visible(timeout=12000)
  assert not p.get_by_text("旧会话B历史").count()
  expect(p.get_by_label("对话消息")).to_have_value("")
  assert not button("新建电脑会话").count()
  assert not errors,errors
- print("PASS confirmed device, true blank creation, running session switch, model task scope, drafts, lost reply, revocation")
+ print("PASS device trust, blank creation, running session switch, bounded read-only busy retry, safe labels, model scope, drafts, lost reply, revocation")
  b.close()

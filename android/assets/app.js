@@ -358,6 +358,7 @@ function UpdateSheet({version, initial, close, closing, compact, lookup, holdOff
       h("ul",{id:"offerNotes"},...updateItems(result.notes).map((x,i)=>h("li",{key:i},x))),
       h(InstallNow,{key:result.code,beginInstall,offer:result,compact:true,close})));
   const logs=[
+    ["v0.7.1","会话与预览优化","会话列表对齐电脑端，顶部操作和图库查看过渡更流畅。"],
     ["v0.7.0","可信设备远控","电脑端一次明确授权后可在手机端选择原生会话、新建和切换模型；保留电脑端原生审批。"],
     ["v0.6.6","更新、远控与离线图库","手动检查补查原始清单，原生远控断线后恢复同一会话，已替换的旧图不再沿用。"],
     ["v0.6.5","失效历史结果收纳","已完成但原图不可用的历史任务结束等待，默认折叠。"],
@@ -374,6 +375,7 @@ function UpdateSheet({version, initial, close, closing, compact, lookup, holdOff
     ["v0.5.1","独立图库与生图","支持加密配对、离线原图、预览与参数并行加载、导出目录和更新检测。"]
   ];
   const currentNotes={
+    "v0.7.1":["会话目录不再混入电脑端隐藏的空白会话。","优化历史、模型和新会话弹层，点击后即时响应。","图库查看器从缩略图自然过渡，支持减少动效。"],
     "v0.7.0":["通过电脑确认的设备身份连接 DSH，可在手机选择会话或新建独立对话。","显示原生会话标题及状态，模型与历史按会话区分。","电脑端保留原生工具权限及审批；可撤销设备授权。"],
     "v0.6.6":["手动检查更新会核对原始清单，恢复网络后可继续查看图片参数。","电脑 DSH 断线后重连同一会话，未收到确认时不会自动重发。","改进长草稿输入、离线图替换检查和自动安装选项的无障碍操作。"],
     "v0.6.5":["历史生图已完成但原图被删除、移动或替换时，不再无限等待。","默认收纳失效记录，允许查看或隐藏，不删除原图、聊天和任务历史。","电脑 DSH 仍为纯远控，独立生图不受影响。"],
@@ -693,14 +695,15 @@ function sizeChatDraft(node){
 }
 function ChatSheet({title,close,children}){
   const ref=useRef(null);
-  useEffect(()=>{
+  // Open in the same committed frame, before the async management read starts.
+  React.useLayoutEffect(()=>{
     const el=ref.current,previous=document.activeElement;if(!el)return;
     clearPress();el.showModal();
-    return()=>{if(el.open)el.close();if(previous?.isConnected)previous.focus({preventScroll:true})};
+    return()=>{clearPress();if(el.open)el.close();if(previous?.isConnected&&!previous.disabled&&document.activeElement!==previous)previous.focus({preventScroll:true})};
   },[]);
   return h("dialog",{ref,className:"chat-sheet","aria-label":title,onCancel:e=>{e.preventDefault();close()},onClick:e=>{if(e.target===e.currentTarget)close()}},
     h("div",{className:"chat-sheet-body"},h("span",{className:"chat-sheet-handle","aria-hidden":true}),
-      h("header",{className:"chat-sheet-head"},h("h2",null,title),h("button",{className:"chat-round","aria-label":"关闭弹层",onClick:close},symbol(glyphs.close))),children));
+      h("header",{className:"chat-sheet-head"},h("h2",null,title),h("button",{type:"button",className:"chat-round","aria-label":"关闭弹层",onClick:close},symbol(glyphs.close))),children));
 }
 function ChatBubble({text,hasImage}){
   return h("div",{className:"chat-bubble"},
@@ -946,6 +949,41 @@ function ChatModelCatalog({models,working,changeModel}){
       h("div",{className:"chat-model-options"},rows.map(m=>h("button",{className:"chat-model-row",key:m.id,disabled:working,onClick:()=>changeModel(m.id),"aria-pressed":!!m.selected,"aria-label":m.label+" "+provider},
         h("span",null,m.label),m.selected?h("span",{className:"chat-model-selected","aria-hidden":true},"✓"):symbol(glyphs.arrow)))))));
 }
+function nativeSessionName(label,id,blank=false){
+  const value=typeof label==="string"?label.trim():"";
+  // Older hosts appended an implementation ID to an unnamed placeholder.
+  // Keep genuine user titles and never display a raw ID as a title.
+  if(!value||value===id||/^(?:空会话|未命名会话|新会话)(?:\s*·\s*(?:session-)?[a-z0-9_-]{0,16})?$/i.test(value)||/^session-[a-z0-9_-]+$/i.test(value))
+    return blank||value.startsWith("新会话")?"新会话":"未命名会话";
+  return value;
+}
+const nativeSessionTime=new Intl.DateTimeFormat("zh-CN",{year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit"});
+function nativeSessionRows(input){
+  if(!Array.isArray(input))return [];
+  const seen=new Map(),unique=new Set();
+  const rows=input.filter(row=>row&&typeof row.id==="string"&&!unique.has(row.id)&&unique.add(row.id)).map(row=>{
+    const name=nativeSessionName(row.label,row.id,row.blank===true);
+    const updated=Number(row.updatedAt);
+    let date="";
+    if(Number.isFinite(updated)&&updated>0&&Number.isFinite(new Date(updated).getTime()))
+      date=nativeSessionTime.format(new Date(updated));
+    return {...row,name,date};
+  });
+  const totals=new Map();
+  for(const row of rows)totals.set(row.name,(totals.get(row.name)||0)+1);
+  return rows.map(row=>{
+    const ordinal=(seen.get(row.name)||0)+1;seen.set(row.name,ordinal);
+    return {...row,ordinal:totals.get(row.name)>1||(!row.date&&["未命名会话","新会话"].includes(row.name))?"第 "+ordinal+" 项":""};
+  });
+}
+function ChatManagementContent({type,state,retry,children}){
+  const label=type==="models"?"模型":"会话";
+  return h("div",{className:"chat-management-content","data-loading":!!state.loading},
+    state.loading?h("div",{className:"chat-management-placeholder",role:"status"},
+      h("p",null,h("span",{className:"lg-spinner","aria-hidden":true}),"正在获取电脑"+label+"…"),
+      h("div",{className:"chat-management-skeleton","aria-hidden":true},...[0,1,2].map(i=>h("div",{key:i},h("i"),h("span"),h("b"))))):
+    state.error?h("div",{className:"chat-management-error"},h("p",{role:"status"},state.error),h("button",{className:"tonal",onClick:retry},"重试")):children);
+}
 function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBusy}){
   const [sessions,setSessions]=useState([]),[current,setCurrent]=useState(null),[history,setHistory]=useState(false),[historyReady,setHistoryReady]=useState(false);
   const [remote,setRemote]=useState(null),[note,setNote]=useState(""),[working,setWorking]=useState(false),[generating,setGenerating]=useState(false);
@@ -957,6 +995,13 @@ function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBus
   const [online,setOnline]=useState(null),pending=useRef(null),remoteRef=useRef(null),sendTask=useRef(null),liveRef=useRef(""),frame=useRef(0);
   const mounted=useRef(true),pollAbort=useRef(null),scrollNear=useRef(true),pane=useRef(null),entry=useRef(null);
   const [resultGrant,setResultGrant]=useState(null),[openedGrant,setOpenedGrant]=useState(null),[management,setManagement]=useState(null);
+  const managementRead=useRef(null);
+  function cancelManagementRead(){
+    const job=managementRead.current;
+    if(!job)return;
+    managementRead.current=null;cancelAnimationFrame(job.frame);clearTimeout(job.timer);job.controller.abort();
+  }
+  function closeManagement(){cancelManagementRead();clearPress();setManagement(null)}
   // A successful read clears connectivity errors, never an uncertain command.
   const [pollError,setPollError]=useState("");
   const savedScroll=useRef(0);
@@ -982,7 +1027,7 @@ function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBus
     const next=!!value.trim();if(next!==draftFlag.current){draftFlag.current=next;setHasDraft(next)}
   };
   const setDraft=value=>{inputDraft(value);if(draftField.current){draftField.current.value=value;sizeChatDraft(draftField.current)}};
-  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;pending.current?.abort();pollAbort.current?.abort();cancelAnimationFrame(frame.current)}},[]);
+  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;cancelManagementRead();pending.current?.abort();pollAbort.current?.abort();cancelAnimationFrame(frame.current)}},[]);
   function acceptRemote(r,full=false){
     if(!mounted.current||!r||typeof r!=="object")return;
     // Never paint a transcript from a malformed or unauthorised device-mode reply.
@@ -1005,7 +1050,7 @@ function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBus
     // explicit session. It remains disabled until that exact session returns.
     const keepLegacyDraft=!r.available&&!r.deviceMode&&!old?.deviceMode&&draftKey.current?.startsWith("legacy:");
     if(sessionChanged||old?.trusted!==r.trusted||old?.deviceFingerprint!==nextBase.deviceFingerprint){
-      setResultGrant(null);setOpenedGrant(null);setManagement(null);setEdit(null);setNote("");
+      setResultGrant(null);setOpenedGrant(null);closeManagement();setEdit(null);setNote("");
       sendTask.current=null;entry.current=null;scrollNear.current=true;savedScroll.current=0;
       setImage(null);setSendingDraft("");setRemoteSending(false);
       if(!keepLegacyDraft&&nextKey!==draftKey.current){
@@ -1028,7 +1073,7 @@ function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBus
   // on tab re-entry before the desktop has confirmed it is still authorized.
   React.useLayoutEffect(()=>{
     if(remoteMode&&(!activeTab||document.hidden)&&(remote||online!==null)){
-      setRemote(null);setOnline(null);
+      closeManagement();setRemote(null);setOnline(null);
     }
   },[remoteMode,activeTab,remote,online]);
   useEffect(()=>{
@@ -1047,7 +1092,7 @@ function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBus
     async function poll(){
       if(!alive||controller||document.hidden)return;
       clearTimeout(timer);
-      if(pending.current){timer=setTimeout(poll,800);return;}
+      if(pending.current||managementRead.current){timer=setTimeout(poll,800);return;}
       controller=new AbortController();pollAbort.current=controller;
       const old=remoteRef.current;
       try{
@@ -1059,7 +1104,7 @@ function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBus
         if(grantLost(e)){acceptRemote({available:false});setOnline(true);setPollError("")}
         else{
           // Hide stale data but keep the last confirmed cursor for a read-only retry.
-          setRemote(null);setOnline(false);setManagement(null);setEdit(null);setPollError(e.message);
+          setRemote(null);setOnline(false);closeManagement();setEdit(null);setPollError(e.message);
         }
       }finally{
         if(alive){
@@ -1071,14 +1116,14 @@ function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBus
     }
     function visibility(){
       if(document.hidden){
-        clearTimeout(timer);controller?.abort();setRemote(null);setOnline(null);
+        clearTimeout(timer);controller?.abort();closeManagement();setRemote(null);setOnline(null);
       }else poll();
     }
     poll();
     document.addEventListener("visibilitychange",visibility);
     window.addEventListener("online",poll);
     window.addEventListener("foreground",poll);
-    return()=>{alive=false;clearTimeout(timer);controller?.abort();pollAbort.current=null;
+    return()=>{alive=false;clearTimeout(timer);controller?.abort();cancelManagementRead();pollAbort.current=null;
       document.removeEventListener("visibilitychange",visibility);
       window.removeEventListener("online",poll);window.removeEventListener("foreground",poll)};
   },[remoteMode,activeTab]);
@@ -1095,7 +1140,7 @@ function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBus
     return e.message==="会话未授权或已更换，请重新连接"||e.message==="会话授权已变化"||e.message==="设备未授权或授权已撤销"||e.message==="会话授权已变化，请重新选择"||e.message==="会话列表已过期，请刷新"||e.message==="电脑拒绝了请求"||e.message==="授权已变化，请重新连接";
   }
   async function doAction(work){
-    if(pending.current)return;
+    if(pending.current||managementRead.current)return;
     const c=pending.current=new AbortController();setWorking(true);onBusy(true);setNote("");
     // A delayed snapshot must not overwrite a completed submit or session change.
     pollAbort.current?.abort();
@@ -1113,13 +1158,58 @@ function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBus
   async function deleteCurrent(){if(!current)return;return doAction(async signal=>{
     const r=await request("/prompt/chat-delete",{signal,data:{session:current.id}});setSessions(r.sessions||[]);newDraft();
   })}
-  function chooseModel(){
-    const grant=remoteRef.current?.grant;
-    return doAction(async signal=>{
-      const r=await request("/chat",{signal,data:{op:"models",...sessionRequest(remoteRef.current)}});
-      if(remoteRef.current?.grant===grant)setManagement({type:"models",grant,models:r.models||[]});
-    })
+  function loadManagement(type){
+    if(pending.current||managementRead.current||!mounted.current||!activeTab||!online)return;
+    const original=remoteRef.current;
+    if(type==="directory"?!original?.trusted:!original?.available||!original.management?.models||original.status==="running")return;
+    clearPress();
+    const base={type,grant:original.grant,loading:true};
+    const job={controller:new AbortController(),frame:0,timer:null,retries:0};
+    managementRead.current=job;
+    // Read-only requests must not disable the entire workbench. The native
+    // modal isolates interaction while its own loading/error state is visible.
+    pollAbort.current?.abort();
+    setManagement(base);
+    const current=()=>mounted.current&&managementRead.current===job&&!job.controller.signal.aborted&&!document.hidden&&remoteRef.current===original;
+    const run=async()=>{
+      let retrying=false;
+      try{
+        if(!current())return;
+        const r=await request("/chat",{signal:job.controller.signal,data:type==="models"?{op:"models",...sessionRequest(original)}:{op:"directory",directoryGrant:original.directoryGrant}});
+        if(!current())return;
+        if(type==="directory"){
+          if(!r.trusted||Boolean(r.available)!==Boolean(original.available)||
+              r.available&&(r.session!==original.session||r.grant!==original.grant)||
+              r.deviceFingerprint&&original.deviceFingerprint&&r.deviceFingerprint!==original.deviceFingerprint){
+            // A genuine reconnect response may reset or replace the selected
+            // native scope. Discard the old transcript and sheet immediately.
+            acceptRemote(r,true);return;
+          }
+          // Merge only directory metadata, never a stale selected transcript.
+          const next={...original,...Object.fromEntries(["sessionList","workspaces","presets","directoryGrant"].filter(k=>r[k]!==undefined).map(k=>[k,r[k]]))};
+          remoteRef.current=next;setRemote(next);
+          setManagement({...base,loading:false});
+        }else{
+          if(r.deviceMode&&(!r.trusted||r.grant!==original.grant||r.session!==original.session)){acceptRemote({available:false});return;}
+          setManagement({...base,loading:false,models:Array.isArray(r.models)?r.models:[]});
+        }
+      }catch(e){
+        if(!current())return;
+        // Cancelled Java polling can still be finishing on the desktop. Retry
+        // only this exact known busy error for read-only operations, bounded
+        // to three short delays under the original validated scope.
+        if(e.message==="正在同步，请稍候"&&job.retries<3){
+          retrying=true;job.timer=setTimeout(run,[150,300,600][job.retries++]);return;
+        }
+        if(grantLost(e)){acceptRemote({available:false});setOnline(true);setNote(e.message)}
+        else setManagement({...base,loading:false,error:e.message||"连接暂时不可用"});
+      }finally{if(!retrying&&managementRead.current===job)managementRead.current=null}
+    };
+    // Yield a frame so the bottom sheet and skeleton paint before accessing
+    // the native bridge; dismissing it before that frame sends nothing.
+    job.frame=requestAnimationFrame(()=>{job.timer=setTimeout(run,0)});
   }
+  function chooseModel(){loadManagement("models")}
   function changeModel(id){
     const grant=management?.grant;
     if(!grant||remoteRef.current?.grant!==grant)return;
@@ -1141,19 +1231,10 @@ function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBus
       showToast("已连接电脑会话");
     });
   }
-  function openDirectory(){
-    const original=remoteRef.current;
-    if(!original?.trusted)return;
-    return doAction(async signal=>{
-      const r=await request("/chat",{signal,data:{op:"directory",directoryGrant:original.directoryGrant}});
-      if(signal.aborted)return;
-      if(!r.trusted){acceptRemote(r,true);return;}
-      // Directory responses may omit the selected transcript. Keep only the
-      // directory metadata here; never replace the visible history with a list.
-      const next={...original,...Object.fromEntries(["sessionList","workspaces","presets","directoryGrant"].filter(k=>r[k]!==undefined).map(k=>[k,r[k]]))};
-      remoteRef.current=next;setRemote(next);
-      setManagement({type:"directory"});
-    });
+  function openDirectory(){loadManagement("directory")}
+  function openNew(){
+    if(pending.current||managementRead.current)return;
+    clearPress();setManagement({type:"new",grant:remoteRef.current?.grant});
   }
   function newRemote(inherit=false){
     const original=remoteRef.current,grant=management?.grant;
@@ -1241,7 +1322,9 @@ function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBus
   const sentIndex=stamp?rows.findIndex((m,i)=>m.role==="user"&&m.text===stamp.text&&(remoteMode?m.id>stamp.cursor:i>=stamp.count)):-1;
   const elapsed=stamp?Math.max(0,Math.round(performance.now()-stamp.start)):320;
   const entryDelay=sentIndex>=0&&elapsed<320?-elapsed:null;
-  const connection=available?(trustedDevice?(remote.title||remote.sessionList?.find(s=>s.id===remote.session)?.label||"电脑 DSH 已连接"):"电脑 DSH 已授权"):trustedDevice?"电脑 DSH 已授权":online===null?"正在连接电脑":online?"电脑在线 · 待授权":"电脑暂时不可达";
+  const directoryRows=React.useMemo(()=>nativeSessionRows(remote?.sessionList),[remote?.sessionList,remote?.sessionList?.length]),selectedRow=directoryRows.find(s=>s.id===remote?.session);
+  const selectedName=remote?.title?nativeSessionName(remote.title,remote.session,selectedRow?.blank):selectedRow?.name;
+  const connection=available?(trustedDevice?(selectedName||"电脑 DSH 已连接"):"电脑 DSH 已授权"):trustedDevice?"电脑 DSH 已授权":online===null?"正在连接电脑":online?"电脑在线 · 待授权":"电脑暂时不可达";
   const hint=online===null?"正在核对会话状态":!online?"请检查配对和网络，将自动重试":!available?(trustedDevice?"选择或新建电脑会话":remote?.deviceFingerprint?"在电脑确认设备 "+remote.deviceFingerprint:"请在电脑图库中授权会话"):
     remote.waiting?"DSH 等待电脑端确认或回答":remoteRunning?"会话正在执行"+(trustedDevice&&remote.management?.model?" · "+remote.management.model:""):remote.management?.model?"电脑执行 · "+remote.management.model:"原会话 · 电脑执行";
   return h("section",{className:"chat-workbench","data-engine":engine},
@@ -1251,19 +1334,20 @@ function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBus
         h("small",null,remoteMode?hint:"API 直连 · 本机加密历史")),
       !remoteMode&&h("button",{className:"tonal chat-round","aria-label":"历史对话",disabled:working,onClick:()=>setHistory(!history)},productIcon("history")),
       !remoteMode&&h("button",{className:"tonal chat-round","aria-label":"新建对话",disabled:working,onClick:newDraft},productIcon("message-square-plus")),
-      trustedDevice&&h("button",{className:"tonal chat-round","aria-label":"选择电脑会话",disabled:working,onClick:openDirectory},productIcon("history")),
-      remoteMode&&available&&remote.management?.models&&h("button",{className:"tonal chat-round","aria-label":"选择电脑模型",disabled:working||remoteRunning,onClick:chooseModel},productIcon("sliders")),
-      remoteMode&&canCreate&&h("button",{className:"tonal chat-round","aria-label":"新建电脑会话",disabled:working||(!trustedDevice&&remoteRunning),onClick:()=>setManagement({type:"new",grant:remote.grant})},productIcon("message-square-plus"))),
-    trustedDevice&&management?.type==="directory"&&h(ChatSheet,{title:"电脑会话",close:()=>setManagement(null)},
-      h("div",{className:"chat-history desktop-chat-history"},
-        !remote.sessionList?.length&&h("p",{className:"help"},"还没有可访问的会话。"),
-        ...(remote.sessionList||[]).map(s=>h("button",{key:s.id,className:"chat-history-row desktop-session-row",disabled:working,onClick:()=>selectRemote(s.id),"aria-pressed":s.id===remote.session},
-          h("div",{className:"desktop-session-copy"},h("span",null,s.label||"未命名会话 · "+s.id.slice(-8)),h("small",null,[s.state==="running"?"运行中":s.state==="history"?"历史会话":s.blank?"新会话":"",s.model||"",s.updatedAt&&Number.isFinite(Number(s.updatedAt))?new Date(Number(s.updatedAt)).toLocaleString("zh-CN",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"}):""].filter(Boolean).join(" · "))),
-          s.id===remote.session?h("b",{className:"chat-model-selected"},"✓"):symbol(glyphs.arrow))))),
-    (available||trustedDevice)&&management?.type==="new"&&h(ChatSheet,{title:"新建电脑会话",close:()=>setManagement(null)},h("div",{className:"chat-edit"},h("p",null,trustedDevice?"新会话由电脑 DSH 创建，原会话不会停止。":"两种方式都沿用电脑工作目录、Agent 预设与模型，旧会话保留在电脑。"),
+      trustedDevice&&h("button",{className:"tonal chat-round","aria-label":"选择电脑会话",disabled:working,"aria-haspopup":"dialog",onClick:openDirectory},productIcon("history")),
+      remoteMode&&available&&remote.management?.models&&h("button",{className:"tonal chat-round","aria-label":"选择电脑模型",disabled:working||remoteRunning,"aria-haspopup":"dialog",onClick:chooseModel},productIcon("sliders")),
+      remoteMode&&canCreate&&h("button",{className:"tonal chat-round","aria-label":"新建电脑会话",disabled:working||(!trustedDevice&&remoteRunning),"aria-haspopup":"dialog",onClick:openNew},productIcon("message-square-plus"))),
+    trustedDevice&&management?.type==="directory"&&h(ChatSheet,{title:"电脑会话",close:closeManagement},
+      h(ChatManagementContent,{type:"directory",state:management,retry:openDirectory},
+        h("div",{className:"chat-history desktop-chat-history"},
+          !directoryRows.length&&h("p",{className:"help"},"还没有可访问的会话。"),
+          ...directoryRows.map(s=>h("button",{key:s.id,className:"chat-history-row desktop-session-row",disabled:working,onClick:()=>selectRemote(s.id),"aria-pressed":s.id===remote.session},
+            h("div",{className:"desktop-session-copy"},h("span",null,s.name),h("small",null,[s.state==="running"?"运行中":s.state==="history"?"历史会话":s.blank?"新会话":"",s.model||"",s.date,s.ordinal].filter(Boolean).join(" · "))),
+            s.id===remote.session?h("b",{className:"chat-model-selected"},"✓"):symbol(glyphs.arrow)))))),
+    (available||trustedDevice)&&management?.type==="new"&&h(ChatSheet,{title:"新建电脑会话",close:closeManagement},h("div",{className:"chat-edit"},h("p",null,trustedDevice?"新会话由电脑 DSH 创建，原会话不会停止。":"两种方式都沿用电脑工作目录、Agent 预设与模型，旧会话保留在电脑。"),
       trustedDevice&&!!remote.workspaces?.length&&h("label",{className:"desktop-session-field"},"工作区",h("select",{value:management.workspace||"",onChange:e=>setManagement({...management,workspace:e.target.value})},h("option",{value:""},"电脑默认"),...remote.workspaces.map(w=>h("option",{key:w.id,value:w.id},w.label||w.id)))),
       trustedDevice&&!!remote.presets?.length&&h("label",{className:"desktop-session-field"},"Agent 预设",h("select",{value:management.preset||"",onChange:e=>setManagement({...management,preset:e.target.value})},h("option",{value:""},"电脑默认"),...remote.presets.map(w=>h("option",{key:w.id,value:w.id},w.label||w.id)))),h("div",{className:"chat-edit"},h("p",null,"全新会话：不带历史，减少上下文消耗。"),h("button",{className:"filled",disabled:working,onClick:()=>newRemote(false)},"新建并连接"),available&&remote?.management?.fork&&!remoteRunning&&h(React.Fragment,null,h("p",null,"继承上下文：使用 DSH 原生分支，保留已完成的聊天历史；仍占用模型上下文。"),h("button",{className:"tonal",disabled:working,onClick:()=>newRemote(true)},"继承并连接"))))),
-    available&&management?.type==="models"&&h(ChatSheet,{title:"选择电脑模型",close:()=>setManagement(null)},h(ChatModelCatalog,{models:management.models,working,changeModel})),
+    available&&management?.type==="models"&&h(ChatSheet,{title:"选择电脑模型",close:closeManagement},h(ChatManagementContent,{type:"models",state:management,retry:chooseModel},h(ChatModelCatalog,{models:management.models||[],working,changeModel}))),
     remoteMode&&available&&h("div",{className:"chat-view-tabs",role:"group","aria-label":"电脑 DSH 栏目"},
       h("button",{type:"button","aria-pressed":!showResults,onClick:()=>switchResults(false)},productIcon("bot-message-square"),"对话"),
       h("button",{type:"button","aria-pressed":showResults,onClick:()=>switchResults(true),"aria-label":"生图结果"+(finished?"，"+finished+" 张完成":"")+(activeDraw?"，"+activeDraw+" 项进行中":"")},
@@ -2135,6 +2219,23 @@ function Panel() {
   const items = React.useMemo(() => (only ? all.filter(x=>saved.has(x.id)||x.id===active) : all), [all,only,saved,active]);
   const activeIndex = items.findIndex((item) => item.id === active);
   const entering=useRef(null);
+  const [photoEntry,setPhotoEntry]=useState(null);
+  const photoOverlay=useRef(null),seamlessEntry=useRef(false);
+  // The source geometry belongs to the protected, loaded thumbnail at this
+  // moment; a lazy or clipped-away thumbnail uses the ordinary viewer fade.
+  function thumbnailEntry(cell,id){
+    if(document.documentElement.dataset.motion==="reduce"||matchMedia("(prefers-reduced-motion: reduce)").matches||
+      !Element.prototype.animate)return null;
+    const img=cell.querySelector("img");
+    if(!img?.complete||!img.naturalWidth||!img.naturalHeight)return null;
+    const rect=img.getBoundingClientRect(),viewport=bodyRef.current?.getBoundingClientRect();
+    if(!viewport||rect.width<8||rect.height<8)return null;
+    const clip={left:Math.max(rect.left,viewport.left,0),top:Math.max(rect.top,viewport.top,0),
+      right:Math.min(rect.right,viewport.right,window.innerWidth),bottom:Math.min(rect.bottom,viewport.bottom,window.innerHeight)};
+    if(clip.right-clip.left<8||clip.bottom-clip.top<8)return null;
+    return {id,src:img.currentSrc||img.src,w:img.naturalWidth,h:img.naturalHeight,
+      rect,clip,radius:parseFloat(getComputedStyle(cell).borderTopLeftRadius)||0};
+  }
   function cancelEntry() {
     if (entering.current) {
       entering.current=null;
@@ -2152,9 +2253,11 @@ function Panel() {
       await request("/protect");
       if (entering.current!==ticket) return;
       if (!cell.isConnected || !cell.offsetWidth) return cancelEntry();
+      // Protection must be enabled before capturing or showing any image layer.
+      const motion=thumbnailEntry(cell,id);
       lastCell.current=cell;
       entering.current=null;
-      openAt(id);
+      openAt(id,0,motion);
     } catch {
       if(entering.current===ticket) {
         cancelEntry();
@@ -2202,6 +2305,54 @@ function Panel() {
   const [retry, setRetry] = useState(0);
   const [progress, setProgress] = useState(0);
   const stageRef = useRef(null);
+  // Shared-element transition: preserve the cropped thumbnail's aspect and
+  // actual onscreen rect while moving into the fitted view; independent of
+  // original download/preview swapping and the user's later zoom transform.
+  React.useLayoutEffect(()=>{
+    if(!photoEntry||photoEntry.id!==active)return;
+    const host=photoOverlay.current,stage=stageRef.current,view=host?.parentElement;
+    const end=()=>setPhotoEntry(old=>old===photoEntry?null:old);
+    if(!host||!stage||!view||document.documentElement.dataset.motion==="reduce"||
+      matchMedia("(prefers-reduced-motion: reduce)").matches){end();return;}
+    const bounds=stage.getBoundingClientRect(),container=view.getBoundingClientRect();
+    const {rect,clip,w,h,radius}=photoEntry;
+    if(bounds.width<8||bounds.height<8){end();return;}
+    const fit=Math.min(bounds.width/w,bounds.height/h);
+    const tw=w*fit,th=h*fit,tx=bounds.left+(bounds.width-tw)/2,ty=bounds.top+(bounds.height-th)/2;
+    const k=Math.max(rect.width/tw,rect.height/th);
+    const ow=tw*k,oh=th*k,ox=rect.left+(rect.width-ow)/2,oy=rect.top+(rect.height-oh)/2;
+    const inset=[(clip.top-oy)/k,(ox+ow-clip.right)/k,(oy+oh-clip.bottom)/k,(clip.left-ox)/k].map(n=>Math.max(0,n));
+    const ghost=document.createElement("img");
+    ghost.src=photoEntry.src;ghost.alt="";ghost.draggable=false;
+    Object.assign(ghost.style,{left:(tx-container.left)+"px",top:(ty-container.top)+"px",width:tw+"px",height:th+"px"});
+    host.appendChild(ghost);
+    let motion;
+    try{
+      motion=ghost.animate([
+        {transform:"translate("+(ox-tx)+"px,"+(oy-ty)+"px) scale("+k+")",
+         clipPath:"inset("+inset.map(n=>n+"px").join(" ")+" round "+radius/k+"px)"},
+        {transform:"translate(0px,0px) scale(1)",clipPath:"inset(0px 0px 0px 0px round 8px)"}
+      ],{duration:258,easing:"cubic-bezier(.2,.72,.25,1)",fill:"both"});
+    }catch{ghost.remove();end();return;}
+    // Resize, rotation, visibility changes or an accessibility preference flip
+    // simply land at the real viewer. Never retain a transition image on close.
+    const preference=matchMedia("(prefers-reduced-motion: reduce)");
+    const settle=()=>end();
+    window.addEventListener("resize",settle);
+    window.addEventListener("appearance",settle);
+    document.addEventListener("visibilitychange",settle);
+    preference.addListener(settle);
+    motion.onfinish=end;
+    const timeout=setTimeout(end,340);
+    return ()=>{
+      clearTimeout(timeout);motion.onfinish=null;motion.cancel();ghost.remove();
+      window.removeEventListener("resize",settle);window.removeEventListener("appearance",settle);
+      document.removeEventListener("visibilitychange",settle);preference.removeListener(settle);
+    };
+  },[active,photoEntry]);
+  React.useLayoutEffect(()=>{
+    if(photoEntry&&(immersive||metaOpen||zoom.k!==1))setPhotoEntry(null);
+  },[immersive,metaOpen,zoom.k,photoEntry]);
   const [preview, setPreview] = useState(null);
   const [imageState, setImageState] = useState("loading");
   const [jobError, setJobError] = useState(false);
@@ -2657,7 +2808,9 @@ function Panel() {
       if (openId.current === active) setSaveMessage(e.message);
     } finally { exporting.current.delete(active); }
   }
-  function openAt(id, delta = 0) {
+  function openAt(id, delta = 0, motion = null) {
+    if(!id)seamlessEntry.current=false;else if(motion)seamlessEntry.current=true;
+    setPhotoEntry(motion);
     setSaveMessage("");
     direction.current = delta;
     recoveryCount.current = 0;
@@ -2884,7 +3037,7 @@ function Panel() {
     { className: "lg-root" + (active ? " in-view" : ""), onPointerDownCapture: press },
     h(
       "div",
-      { className: "pane gallery-pane", hidden: tab !== 0 || !!active },
+      { className: "pane gallery-pane", hidden: tab !== 0 || (!!active&&!photoEntry), inert:active?"":undefined, "aria-hidden":!!active },
 
       h(
         "div",
@@ -3076,12 +3229,13 @@ function Panel() {
           },
         }),
       ),
-    !active && h(Navigation, { tab, go, busy: drawing }),
+    !active ? h(Navigation, { tab, go, busy: drawing }) : photoEntry&&h("div",{className:"photo-nav",inert:"","aria-hidden":true},h(Navigation,{tab,go,busy:drawing})),
     h(JellyToast),
     active
       ? h(
           "div",
-          { role:"region", "aria-label":"图片查看器", className: "lg-view" + (metaOpen ? " details" : "") + (immersive ? " immersive" : "") },
+          { role:"region", "aria-label":"图片查看器", className: "lg-view" + (metaOpen ? " details" : "") + (immersive ? " immersive" : "") + (photoEntry?" photo-opening":"") + (seamlessEntry.current?" photo-seamless":"") },
+          h("div",{className:"photo-entry-layer",ref:photoOverlay,"aria-hidden":true}),
           h(
             "div",
             { className: "lg-vbar" },

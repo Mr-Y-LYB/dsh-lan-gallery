@@ -58,6 +58,9 @@ jobs:
           export CHROMIUM="$(command -v google-chrome)"
           bash test/run.sh
           python test/device_sessions.py
+          python test/v071_header_touch.py
+          python test/viewer_motion.py
+          python test/v071_viewer_guard.py
       - name: Build and check unsigned production APK
         id: pack
         working-directory: android

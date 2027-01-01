@@ -39,6 +39,7 @@ class Synthetic extends LlmAdapter {
 }
 const home=await mkdtemp(join(tmpdir(),'dshgallery-cold-runtime-'))
 const sessionId='session-old-native-synthetic'
+const provisionalIds=['session-provisional-config01','session-provisional-config02']
 const device='1'.repeat(64)
 const title='Real named old DSH session'
 const originalPrompt='Synthetic preserved previous user message'
@@ -74,6 +75,17 @@ try{
   agent.followup(createUserMessage({content:[{type:'text',text:originalPrompt}],source:{kind:'user'}}))
   await agent.whenIdle()
   first.ctx.sessionTitle.rename(agent.session,title)
+  // Two real persisted DSH provisional sessions, exactly like a native empty
+  // tab after initializing permission/sandbox/approval settings. Three config
+  // events are not a conversation turn. Use non-privileged synthetic settings.
+  for(const id of provisionalIds){
+    const a=await first.harness.create(id,selection,{cwd:home})
+    a.session.append('permission/preset',{preset:'read-only'})
+    a.session.append('sandbox/mode',{mode:'read-only'})
+    a.session.append('approval/policy',{policy:'ask'})
+    assert.equal(first.ctx.sessionQuery.getListMetadata(a.session).blank,true)
+    await first.ctx.sessionProjectionCache.write(a.session)
+  }
   // Production cache writer persists the title projection; not a fabricated cache.
   await first.ctx.sessionProjectionCache.write(agent.session)
   await first.ctx.fiber.dispose()
@@ -90,6 +102,16 @@ try{
     return value
   }
   const dir=await req({op:'ping'})
+  // Native API enumerates persisted blank headers; desktop tree filters them.
+  // Phone directory mirrors that visibility without deleting any native records.
+  const nativeRows=(await ctx.sessionController.list({},new AbortController().signal)).items
+  for(const id of provisionalIds){
+    assert.equal(nativeRows.find(x=>x.sessionId===id)?.blank,true)
+    assert(!dir.sessionList.some(x=>x.id===id))
+    const hidden=await engine.remote({op:'select_session',target:id,directoryGrant:dir.directoryGrant},device)
+    assert.equal(hidden.status,409)
+    assert((await ctx.sessionQuery.listSessions()).some(x=>x.header.id===id),'provisional record untouched')
+  }
   const row=dir.sessionList.find(x=>x.id===sessionId)
   assert(row,JSON.stringify(dir.sessionList))
   assert.equal(row.state,'history')
@@ -108,7 +130,7 @@ try{
   assert.equal(result.receipt,task)
   assert(result.messages.some(x=>x.role==='user'&&x.text===originalPrompt))
   assert(result.messages.some(x=>x.role==='user'&&x.text==='Synthetic phone continuation'))
-  console.log('PASS official DSH SQLite persistence + projection cache: named cold session after Host restart, native history, original session continued without creating a replacement')
+  console.log('PASS official DSH SQLite persistence + projection cache: configuration-only provisional rows hidden, native records untouched, named cold history continued after Host restart')
 }finally{
   engine?.dispose()
   for(const ctx of contexts.reverse())await ctx.fiber.dispose()
