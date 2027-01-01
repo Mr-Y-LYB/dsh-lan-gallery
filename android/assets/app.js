@@ -102,7 +102,7 @@ rootUI.dataset.tone=/^[012]$/.test(localStorage.palette)?localStorage.palette:"0
 let pressed=null;
 function clearPress(){
   if (!pressed) return;
-  const el=pressed;
+  const {el}=pressed;
   pressed=null;
   el.classList.remove("lg-push");
   for(const property of ["--x","--y","--wave"]) el.style.removeProperty(property);
@@ -112,6 +112,14 @@ document.addEventListener("pointerdown",e=>{
   rootUI.dataset.input=e.pointerType==="mouse"?"mouse":"touch";
   clearPress();
 },true);
+// Touch capture keeps targeting the original control even outside its bounds.
+// Reuse the down-event geometry so moving a finger never forces layout.
+window.addEventListener("pointermove",e=>{
+  if(!pressed||pressed.id!==e.pointerId)return;
+  const {box}=pressed;
+  if(!e.buttons||e.clientX<box.left-8||e.clientX>box.right+8||e.clientY<box.top-8||e.clientY>box.bottom+8)
+    clearPress();
+},{capture:true,passive:true});
 document.addEventListener("keydown",()=>{rootUI.dataset.input="keyboard";clearPress()},true);
 for(const event of ["pointerup","pointercancel","lostpointercapture","touchend","touchcancel",
     "click","contextmenu","dragstart","scroll","pagehide","pageshow","foreground","visibilitychange"])
@@ -2088,10 +2096,10 @@ function Panel() {
         control.getAttribute("aria-disabled")==="true" || control.classList.contains("sheet-grip")) return;
     if (control.closest(".updates-row,.theme-row,.lg-vbar,.lg-head,.device-actions,.studio,.welcome,.connection"))
       trigger.current = control;
-    pressed=control;
+    const box=control.getBoundingClientRect();
+    pressed={el:control,id:e.pointerId,box};
     control.classList.add("lg-push");
     if (document.documentElement.dataset.motion === "reduce" || control.tagName==="SUMMARY") return;
-    const box = control.getBoundingClientRect();
     control.style.setProperty("--x", (e.clientX-box.left) + "px");
     control.style.setProperty("--y", (e.clientY-box.top) + "px");
     control.style.setProperty("--wave", Math.ceil(Math.hypot(box.width, box.height)*2) + "px");

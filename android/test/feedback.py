@@ -98,6 +98,22 @@ with sync_playwright() as pw:
           if(!b.classList.contains('lg-push'))throw Error('no feedback');
           b.dispatchEvent(new Event(type,{bubbles:true}));sample(type);
         }""",event)
+    # Implicit pointer capture keeps dispatching to the button even when the
+    # user's finger slides away before the page scrolls or pointerup fires.
+    for motion in ("no-preference","reduce"):
+        p.emulate_media(reduced_motion=motion)
+        p.evaluate("""()=>{
+          const b=document.querySelector('.project'),box=b.getBoundingClientRect();
+          const fire=(type,x)=>b.dispatchEvent(new PointerEvent(type,{pointerId:4,pointerType:'touch',
+            isPrimary:true,bubbles:true,buttons:1,clientX:x,clientY:box.top+10}));
+          fire('pointerdown',box.left+10);
+          fire('pointermove',box.left+12);
+          if(!b.classList.contains('lg-push'))throw Error('small movement cancelled feedback');
+          fire('pointermove',box.right+24);
+          if(b.classList.contains('lg-push')||b.style.getPropertyValue('--wave'))throw Error('stuck drag feedback');
+          fire('pointercancel',box.right+24);
+        }""")
+    p.emulate_media(reduced_motion="no-preference")
     tap('.theme-row',True)
     expect(p.locator('.appearance')).to_be_visible()
     sweep('.appearance')
