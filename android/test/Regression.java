@@ -144,6 +144,9 @@ public class Regression {
       offline[0]=true;
       assert g.fetch(call,"/j/"+id).getInt("seed")==0;
       offline[0]=false;
+      // A save can still be reading the previous generation when sync replaces it.
+      InputStream previous = g.original(id).stream;
+      assert previous.readNBytes(PART).length==PART;
       JSONObject before = g.snapshot();
       g.fetch(call, "/list");
       assert !g.file(id).exists();
@@ -155,6 +158,13 @@ public class Regression {
       System.out.println(
           "PASS corrupt stream stops, repaired marker offline, same ID and size with newer mtime"
               + " invalidates cache");
+      g.prepare(call,id,p->{});
+      try {
+        previous.read();
+        throw new AssertionError("stale export silently continued with a replacement image");
+      } catch(IOException expected) { previous.close(); }
+      assert g.local(id) && digest(g.original(id).stream).equals(args[5]);
+      System.out.println("PASS same-size replacement stops old export without invalidating fresh cache");
       JSONObject input =
           new JSONObject()
               .put("task", id)

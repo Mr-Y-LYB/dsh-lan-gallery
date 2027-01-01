@@ -7,7 +7,8 @@ import assert from "node:assert/strict";
 const key = newKey(),
   id = newKey();
 const data = randomBytes(20 * PART_SIZE + 177);
-const reads = [],
+const replacement = randomBytes(data.length);
+const replacementReads = [], reads = [],
   calls = [];
 const json = (body) => ({ status: 200, type: "application/json", body: Buffer.from(JSON.stringify(body)) });
 const row = { id, mtime: 1000, bytes: data.length };
@@ -32,11 +33,11 @@ const server = encryptedServer(
         await new Promise((r) => setTimeout(r, 80));
         return { status: 409 };
       }
-      reads.push(index);
+      (row.mtime===1000?reads:replacementReads).push(index);
       return {
         status: 200,
         type: "image/png",
-        body: data.subarray(index * PART_SIZE, (index + 1) * PART_SIZE),
+        body: (row.mtime===1000?data:replacement).subarray(index * PART_SIZE, (index + 1) * PART_SIZE),
         size: data.length,
       };
     }
@@ -102,6 +103,7 @@ try {
       ntfy,
       id,
       createHash("sha256").update(data).digest("hex"),
+      createHash("sha256").update(replacement).digest("hex"),
     ],
     { stdio: "inherit" },
   );
@@ -116,6 +118,7 @@ try {
     reads.slice(-16),
     Array.from({ length: 16 }, (_, i) => i + 5),
   );
+  assert.deepEqual(replacementReads,Array.from({length:21},(_,i)=>i));
   assert.equal(deleted, true);
   assert.deepEqual(
     calls.map((x) => x.op),

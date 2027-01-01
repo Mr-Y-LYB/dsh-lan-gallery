@@ -366,8 +366,14 @@ final class Gallery {
     }
   }
 
-  synchronized void invalidate(String id) {
-    if (closed) return;
+  // replace() preserves the timestamp object only for an unchanged row.
+  // A stale reader must neither mix generations nor erase a repaired replacement.
+  private synchronized void checkRow(String id, Double stamp) throws IOException {
+    if (closed || stamp != timestamps.get(id)) throw new InterruptedIOException();
+  }
+
+  private synchronized void invalidate(String id, Double stamp) {
+    if (closed || stamp != timestamps.get(id)) return;
     saved.remove(id);
     verified.remove(id);
     file(id + "/done").delete();
@@ -375,12 +381,15 @@ final class Gallery {
 
   Image original(String id) throws Exception {
     long size;
+    Double stamp;
     synchronized (this) {
       if (closed || !saved.contains(id)) throw new IOException();
       size = sizes.get(id);
+      stamp = timestamps.get(id);
     }
     try {
       String[] done = new String(load(id + "/done"), UTF_8).split("\n");
+      checkRow(id,stamp);
       if (Long.parseLong(done[0]) != size) throw new IOException();
       return new Image(
           done[1],
@@ -394,10 +403,12 @@ final class Gallery {
               if (failed) throw new IOException("离线原图已失效");
               if (len == 0) return 0;
               if (block == null || block.available() == 0) {
+                checkRow(id,stamp);
                 long left = size - (long) index * PART;
                 if (left <= 0) return -1;
                 try {
                   byte[] frame = load(id + "/" + index);
+                  checkRow(id,stamp);
                   int end = split(frame);
                   if (!new String(frame, 0, end, UTF_8).equals(done[1])
                       || frame.length - end - 1 != Math.min(left, PART)) throw new IOException();
@@ -405,7 +416,7 @@ final class Gallery {
                   index++;
                 } catch (Exception e) {
                   failed = true;
-                  invalidate(id);
+                  invalidate(id,stamp);
                   throw new IOException("离线原图损坏，请重新载入", e);
                 }
               }
@@ -418,7 +429,7 @@ final class Gallery {
             }
           });
     } catch (Exception e) {
-      invalidate(id);
+      invalidate(id,stamp);
       throw e;
     }
   }
@@ -468,8 +479,10 @@ final class Gallery {
 
   Image image(Call call, String kind, String id) throws Exception {
     if (kind.equals("i")) return original(id);
+    Double stamp;
     synchronized (this) {
       if (closed || !sizes.containsKey(id)) throw new IOException();
+      stamp=timestamps.get(id);
       if (kind.equals("t") && tiles.contains(id)) {
         try {
           return new Image("image/jpeg", new ByteArrayInputStream(load(id + ".jpg")));
@@ -483,14 +496,15 @@ final class Gallery {
       }
     }
     Reply r = wire.request(call, "/" + kind + "/" + id, null);
-    if (kind.equals("t") && r.data.length <= 65536)
-      synchronized (this) {
-        if (!closed && sizes.containsKey(id)) {
-          store(id + ".jpg", r.data);
-          tiles.add(id);
-          persist();
-        }
+    synchronized (this) {
+      call.check();
+      checkRow(id,stamp);
+      if (kind.equals("t") && r.data.length <= 65536) {
+        store(id + ".jpg", r.data);
+        tiles.add(id);
+        persist();
       }
+    }
     return new Image(r.type, new ByteArrayInputStream(r.data));
   }
 }
