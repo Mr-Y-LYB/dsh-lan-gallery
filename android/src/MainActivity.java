@@ -687,7 +687,7 @@ public final class MainActivity extends Activity {
     if (g == null) throw new RemoteError("请先配对电脑");
     if (gallery != g) throw new IOException();
     if (path.matches("/(?:recent|list|feed|tiles/" + ID + "(?:," + ID + "){0,5}|[jd]/" + ID + ")"))
-      return g.fetch(call, path);
+      return g.fetch(call, path, input);
     if (path.matches("/preview/"+ID)) {
       Gallery.Image image=g.image(call,"v",path.substring(9));
       try (InputStream in=image.stream) {
@@ -711,7 +711,7 @@ public final class MainActivity extends Activity {
       return ok;
     }
     if (path.matches("/save/" + ID))
-      return save(g.original(path.substring(6)), "Gallery-" + path.substring(6), call);
+      return save(g.forExport(path.substring(6), input), "Gallery-" + path.substring(6), call);
     // The result card sends only a task ID. Never accept a filename, URL or operation from it.
     if (path.equals("/original")) {
       String task=input.optString("task","");

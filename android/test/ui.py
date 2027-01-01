@@ -428,6 +428,8 @@ with sync_playwright() as pw:
     click("确认移走")
     expect(p.locator(".lg-view")).to_have_count(0)
     assert count("/d/")==1
+    assert p.evaluate("""["/save/","/d/"].every(prefix=>calls.some(([path,d])=>
+        path.startsWith(prefix)&&d.bytes===1024&&d.mtime===1700000000-3600*parseInt(path.split('/').pop(),16)))""")
     click("设备")
     p.get_by_role("switch").click()
     expect(p.locator("#preloadHint")).to_contain_text("节省流量")

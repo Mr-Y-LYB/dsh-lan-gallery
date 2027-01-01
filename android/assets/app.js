@@ -2524,6 +2524,10 @@ function Panel() {
     const timer = setTimeout(() => setSaveMessage(""), 3200);
     return () => clearTimeout(timer);
   }, [saveMessage]);
+  function displayedVersion(){
+    const row=items[activeIndex];
+    return {bytes:row?.bytes,mtime:row?.mtime};
+  }
   const exporting=useRef(new Set());
   async function saveOriginal() {
     if(exporting.current.has(active))return;
@@ -2535,6 +2539,7 @@ function Panel() {
     setSaveMessage("正在保存…");
     try {
       const result = await request("/save/" + active, {
+        data: displayedVersion(),
         method: "POST",
         headers: { "x-gallery-action": "save" },
       });
@@ -2640,7 +2645,7 @@ function Panel() {
   const doDelete = async () => {
     setBusy(true);
     try {
-      await request("/d/" + active, { method: "DELETE" });
+      await request("/d/" + active, { method: "DELETE", data: displayedVersion() });
       setItems((list) => list.filter((row) => row.id !== active));
       openAt(null);
       refresh.current();
