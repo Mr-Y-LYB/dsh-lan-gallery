@@ -196,7 +196,7 @@ function updateItems(notes) {
     .filter(x=>x && x.length<=96 && !/https?:|www\.|\.apk|github|sha-?256|[0-9a-f]{16}|[0-9]{5,}|校验文件|索引地址|下载地址|[\[\]<>#\u202a-\u202e]/i.test(x));
   return lines.length?lines.slice(0,4):["此版本未提供简短更新说明。"];
 }
-function InstallNow({offer,compact,close}) {
+function InstallNow({offer,compact,close,beginInstall}) {
   const [stage,status]=useState("");
   const [transfer,showTransfer]=useState(null);
   const [error,warn]=useState("");
@@ -214,7 +214,9 @@ function InstallNow({offer,compact,close}) {
         }
       }catch(_){}
     }
-    const resume=()=>{if(submitted.current)refresh()};
+    // A passive config read would advance the attempt token and leave the
+    // current download stuck at "verifying" after returning from Settings.
+    const resume=()=>{if(submitted.current&&!task.current)refresh()};
     window.addEventListener("foreground",resume);
     const progress=e=>{
       const info=e.detail;
@@ -239,6 +241,7 @@ function InstallNow({offer,compact,close}) {
     const attempt=new AbortController();
     const token=++last.current;
     task.current=attempt;
+    const release=beginInstall(attempt);
     submitted.current=false;
     warn("");
     showTransfer(null);
@@ -251,7 +254,7 @@ function InstallNow({offer,compact,close}) {
       await request("/update/install",{signal:attempt.signal,data:{code:offer.code}});
       if(token===last.current){status("请在系统中确认安装");showTransfer(null);}
     }catch(e){submitted.current=false;showTransfer(null);if(!attempt.signal.aborted){status("");warn(e.message);}}
-    finally{task.current=null;}
+    finally{task.current=null;release()}
   }
   const busy=!!stage && stage!=="请在系统中确认安装";
   const bytes=n=>n>=1048576?(n/1048576).toFixed(1)+" MB":(Math.max(n,0)/1024).toFixed(1)+" KB";
@@ -272,7 +275,13 @@ function InstallNow({offer,compact,close}) {
       compact && h("button",{onClick:close},"稍后"),
       h("button",{className:"install-now",onClick:install,disabled:busy},error?"重试更新":"立即更新")));
 }
-function UpdateSheet({version, initial, close, closing, compact, lookup}) {
+function UpdateSheet({version, initial, close, closing, compact, lookup, holdOffer}) {
+  const [installing,setInstalling]=useState(false);
+  function beginInstall(attempt){
+    const release=holdOffer(attempt);
+    setInstalling(true);
+    return ()=>{release();setInstalling(false)};
+  }
   const [result, setResult]=useState(initial);
   const [config, configure]=useState({});
   const [authorizing, setAuthorizing]=useState(false);
@@ -320,7 +329,7 @@ function UpdateSheet({version, initial, close, closing, compact, lookup}) {
   const controller=useRef(null);
   useEffect(()=>()=>{if(controller.current){controller.current.abort();showToast("已停止检查","ok","update-check")}},[]);
   async function check() {
-    if (controller.current || closing) return;
+    if (controller.current || closing || installing) return;
     controller.current=new AbortController();
     setResult({state:"busy"});
     setFailure("");
@@ -347,7 +356,7 @@ function UpdateSheet({version, initial, close, closing, compact, lookup}) {
       h("h2",{id:"offerTitle",tabIndex:-1},"发现新版本"),
       h("strong",{id:"offerVersion"},result.version),
       h("ul",{id:"offerNotes"},...updateItems(result.notes).map((x,i)=>h("li",{key:i},x))),
-      h(InstallNow,{key:result.code,offer:result,compact:true,close})));
+      h(InstallNow,{key:result.code,beginInstall,offer:result,compact:true,close})));
   const logs=[
     ["v0.6.5","失效历史结果收纳","已完成但原图不可用的历史任务结束等待，默认折叠。"],
     ["v0.6.4","长任务、原生会话及输入法修正","修复消息关联和微信输入法；新增原生上下文继承，电脑 DSH 纯远控。"],
@@ -385,7 +394,7 @@ function UpdateSheet({version, initial, close, closing, compact, lookup}) {
           h("div",{className:"version-identity"},
             h("span",{className:"version-icon","aria-hidden":true},symbol(icons.photos)),
             h("div",null,h("strong",null,"Dshgallery"),h("small",null,version))),
-          h("button",{className:"check-now","aria-label":"检查更新","aria-disabled":!!checking,onClick:check},
+          h("button",{className:"check-now","aria-label":"检查更新","aria-disabled":!!checking||installing,onClick:check},
             symbol(glyphs.refresh),checking?"检查中":"检查更新")),
         h("div",{role:"status","aria-live":"polite",className:"update-status"},
           result && h("strong",null,checking?"正在检查…":newer?"发现新版本"+(result.version?" · "+result.version:""):
@@ -395,7 +404,7 @@ function UpdateSheet({version, initial, close, closing, compact, lookup}) {
         failure && h("p",{role:"alert"},failure),
         newer && h("div",{className:"available-notes"},
           h("ul",null,...updateItems(result.notes).map((item,i)=>h("li",{key:i},item))),
-          h(InstallNow,{key:result.code,offer:result}),
+          h(InstallNow,{key:result.code,beginInstall,offer:result}),
           button("查看发布页",["查看发布页",symbol(glyphs.external)],
             ()=>request("/releases").catch(e=>setFailure(e.message)),"release-link"))),
       h("div",{className:"version-log"},
@@ -1895,9 +1904,17 @@ function Panel() {
   const viewing = !!active;
   const [promptPending, setPromptPending]=useState(false);
   const lookupOwner=useRef(null);
+  // A foreground event from the permissions screen must not replace the
+  // accepted offer and unmount its transfer. Release on any terminal path.
+  function holdOffer(controller){
+    lookupOwner.current?.controller.abort();
+    const owner={controller,installing:true};
+    lookupOwner.current=owner;
+    return ()=>{if(lookupOwner.current===owner)lookupOwner.current=null};
+  }
   async function lookupUpdate(controller,manual){
     const previous=lookupOwner.current;
-    if(!manual&&previous?.manual)return;
+    if(previous?.installing||(!manual&&previous?.manual))return;
     previous?.controller.abort();
     lookupOwner.current={controller,manual};
     if(manual)setPromptPending(false);
@@ -3082,7 +3099,7 @@ function Panel() {
           ),
         )
       : null,
-    updates && h(UpdateSheet,{lookup:lookupUpdate,version:device && device.version ? "v"+device.version : "Android",initial:available,compact:updates==="offer",close:dismiss,closing}),
+    updates && h(UpdateSheet,{lookup:lookupUpdate,holdOffer,version:device && device.version ? "v"+device.version : "Android",initial:available,compact:updates==="offer",close:dismiss,closing}),
     appearance && h(Appearance, { theme, choose:changeTheme, close:dismiss, closing }),
     connecting &&
       h(

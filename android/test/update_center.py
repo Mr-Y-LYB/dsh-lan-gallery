@@ -60,6 +60,9 @@ with sync_playwright() as pw:
  p.evaluate("window.nextTransfer()")
  expect(p.locator(".transfer-line")).to_contain_text("加速镜像")
  expect(p.get_by_role("progressbar",name="安装包下载进度")).to_have_attribute("value","35")
+ expect(button("检查更新")).to_be_disabled()
+ button("检查更新").evaluate("el=>el.click()")
+ expect(p.get_by_role("progressbar",name="安装包下载进度")).to_have_attribute("value","35")
  p.screenshot(path="build/update-download-dark.png")
  p.emulate_media(color_scheme="light");p.evaluate("document.documentElement.dataset.theme='light'")
  p.screenshot(path="build/update-download-light.png")
@@ -72,6 +75,7 @@ with sync_playwright() as pw:
  expect(p.locator(".transfer-line")).to_contain_text("正在校验")
  p.evaluate("window.nextTransfer()")
  expect(p.get_by_text("请在系统中确认安装")).to_be_visible()
+ expect(button("检查更新")).to_be_enabled()
  print("PASS native progress UI, mirror-to-official reset, real bytes, verification and install stages")
  for width,height in [(320,480),(390,844),(800,500)]:
   p.set_viewport_size({"width":width,"height":height})
