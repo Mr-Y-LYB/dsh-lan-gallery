@@ -105,7 +105,9 @@ for name,g in json.load(sys.stdin).items():
     const dir=join(db,i.toString().padStart(32,"0"));await mkdir(dir);
     const path=join(dir,"job.json");
     await writeFile(path,JSON.stringify({external_path:name==="wrong.png"?"/not/this/image":file(name),
-      prompt:name==="legacy.png"?"legal legacy":"UNRELATED_OLD",negative_prompt:name==="legacy.png"?"old negative":"UNRELATED_NEG",seed:12345,cfg:1}));
+      prompt:name==="legacy.png"?"legal legacy":"UNRELATED_OLD",negative_prompt:name==="legacy.png"?"old negative":"UNRELATED_NEG",
+      seed:name==="legacy.png"?"UINT64":12345,cfg:1,lora_names:["fixture",{"path":"MUST_NOT_RENDER"}]})
+      .replace('"UINT64"','18446744073709551614'));
     if(name==="stale.png")await utimes(path,10,10);
   }
   for(const [i,name] of ["detail.png","detail-wrong.png"].entries()){
@@ -163,6 +165,9 @@ for name,g in json.load(sys.stdin).items():
   console.log("PASS exact/moved output prefix, separate base/final samplers, re-encode chain, ambiguous save denial and graph-verified legacy recovery");
   const legacy=await read(route("legacy.png"));
   assert.equal(legacy.prompt,"legal legacy");assert.equal(legacy.negative_prompt,"old negative");
+  assert.equal(legacy.seed,"18446744073709551614");
+  assert.deepEqual(legacy.lora_names,["fixture"]);
+  console.log("PASS legacy job preserves exact uint64 seed and excludes non-text LoRA entries");
   await unlink(file("replace.png"));await symlink(file("pair.png"),file("replace.png"));
   await read(route("replace.png"),404);
   console.log("PASS encrypted single-image details: Turbo 8+4, Rebalance/ZeroOut, PNG/WebP pair, legacy and stale associations, ambiguous nodes, corrupt file, symlink, wrong key");
