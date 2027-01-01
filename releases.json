@@ -1,16 +1,16 @@
 [
   {
-    "name": "Dshgallery v0.6.6",
-    "tag_name": "android-60600",
+    "name": "Dshgallery v0.7.0",
+    "tag_name": "android-70000",
     "draft": false,
     "prerelease": false,
-    "body": "v0.6.6\n- 手动检查更新时补查原始清单，避免启动检查覆盖手动结果。\n- 电脑 DSH 断线后重连原会话，未收到确认时不自动重发，撤权后隐藏旧结果。\n- 改进离线图替换、参数重试、长草稿输入和自动安装选项的无障碍操作。\n- 保留独立生图、原生会话和原有设置。建议同步更新电脑插件。\n",
+    "body": "v0.7.0\n- 电脑 DSH 远控改进会话识别、设备授权和手机端会话管理。\n- 连接、切换会话与创建会话遵循电脑端原生权限；不会更改生图工作流、插件或模型设置（除主动选择模型）。\n- 原包名、签名路线及独立图库、生图功能保持不变。\n",
     "assets": [
       {
-        "name": "DSH-Gallery-60600.apk",
+        "name": "DSH-Gallery-70000.apk",
         "state": "uploaded",
-        "size": 297353,
-        "digest": "sha256:4e9a0f60423119af3d6ce5a084296cdcebe07de3ddb3db1dbcd912f72301c47e"
+        "size": 301449,
+        "digest": "sha256:771dd832ec896e5c28ffe5520b5d2d2d242209b8cbcae32299680ecf52254352"
       }
     ]
   }
