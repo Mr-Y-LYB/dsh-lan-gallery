@@ -175,9 +175,22 @@ with tempfile.TemporaryDirectory() as td:
     if turn:raise
   tap("^设备$");tap("版本与更新",scroll=True)
   find("v"+re.escape(NEXT_VERSION))
+  find("自动安装关闭",scroll=True)
   tap("更新设置",scroll=True)
-  find("自动安装更新",scroll=True)
-  assert any(x=="自动安装更新" and k=="false" for _ in range(3) for x,b,p,c,k in dump())
+  if int(sh("getprop","ro.build.version.sdk"))>=35:
+   # Keep a single accessibility session through expansion, and independently
+   # verify the installed preview's native preference and visible WebView control.
+   change("test/android/AndroidManifest.xml",'package="cn.dsh.gallery.probe"','package="cn.dsh.gallery.previewprobe"')
+   change("test/android/AndroidManifest.xml",'android:name=".Probe"','android:name="cn.dsh.gallery.probe.Probe"')
+   run("bash","test/android/build-probe.sh",cwd=a)
+   assert "Success" in adb("install",a/"build/probe.apk")
+   status=sp.check_output(["adb","shell","am","instrument","-w","-e","stage","preview-settings",
+       "cn.dsh.gallery.previewprobe/cn.dsh.gallery.probe.Probe"],timeout=180).decode()
+   print(status)
+   assert "PASS accessible automatic install switch is off" in status and "FAIL" not in status
+  else:
+   find("自动安装更新",scroll=True)
+   assert any(x=="自动安装更新" and k=="false" for _ in range(3) for x,b,p,c,k in dump())
   print("PASS foreground install, real PackageInstaller, matching signer, entry point and no auto opt-in")
  except:
   print("attempts",attempts);error();raise
