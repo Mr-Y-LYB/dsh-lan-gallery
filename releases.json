@@ -1,16 +1,16 @@
 [
   {
-    "name": "Dshgallery v0.7.0",
-    "tag_name": "android-70000",
+    "name": "Dshgallery v0.7.1",
+    "tag_name": "android-70100",
     "draft": false,
     "prerelease": false,
-    "body": "v0.7.0\n- 电脑 DSH 远控改进会话识别、设备授权和手机端会话管理。\n- 连接、切换会话与创建会话遵循电脑端原生权限；不会更改生图工作流、插件或模型设置（除主动选择模型）。\n- 原包名、签名路线及独立图库、生图功能保持不变。\n",
+    "body": "v0.7.1\n- 对齐电脑端原生会话列表，隐藏未选择的空白会话，不删除历史；改进会话名称。\n- 优化对话顶部三个入口，弹层即时响应，去除全组按压残影。\n- 图库查看器从原缩略图位置自然过渡，尊重系统减少动效设置。\n",
     "assets": [
       {
-        "name": "DSH-Gallery-70000.apk",
+        "name": "DSH-Gallery-70100.apk",
         "state": "uploaded",
-        "size": 301449,
-        "digest": "sha256:771dd832ec896e5c28ffe5520b5d2d2d242209b8cbcae32299680ecf52254352"
+        "size": 305545,
+        "digest": "sha256:aa5d40b9a7fb885910017d33f6d4e604260c73c496c98af5b01d6b511a6819bf"
       }
     ]
   }
