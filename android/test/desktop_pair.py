@@ -102,7 +102,7 @@ with sync_playwright() as pw:
    if(path==='/device')return Response.json({paired:true,batch:true,canSave:true});
    if(path==='/list')await new Promise(resolve=>window.syncNow=()=>{revision=2;resolve()});
    if(path==='/list'||path==='/recent')return Response.json({
-     items:[{id,bytes:128,mtime:1700000000+revision*3600}],ready:[id],saved:revision===1?[id]:[]});
+     items:[{id,bytes:128,mtime:1700000000,rev:String(revision).repeat(32)}],ready:[id],saved:revision===1?[id]:[]});
    if(path.startsWith('/j/'))return Response.json({prompt:'合成参数'+revision});
    if(path.startsWith('/part/'))return new Response(new Uint8Array([100]));
    return Response.json({});
