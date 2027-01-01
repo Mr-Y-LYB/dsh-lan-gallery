@@ -350,6 +350,8 @@ public final class Probe extends Instrumentation {
   }
 
   private void projectHandoff() throws Exception {
+    eval("if(!window.contactLog)for(const type of ['pointerdown','pointerup','click','contextmenu','pointercancel'])"+
+        "document.addEventListener(type,e=>window.contactLog.push([type,!!e.target.closest('.project'),Math.round(e.timeStamp)]),true);window.contactLog=[];");
     eval("document.querySelector('.project').scrollIntoView({block:'center'})");
     Thread.sleep(850);
     org.json.JSONArray rect=new org.json.JSONArray(eval("(()=>{const b=document.querySelector('.project').getBoundingClientRect();"+
@@ -405,6 +407,7 @@ public final class Probe extends Instrumentation {
       long duration=release.get(2,TimeUnit.SECONDS);
       boolean launched=intercepted.await(8,TimeUnit.SECONDS);
       note("Project probe heldMs="+duration);
+      note("Project diagnostic "+eval("[contactLog,document.querySelector('.project')?.getAttribute('aria-disabled'),document.querySelector('.preferences .feedback')?.textContent]")+" held="+held);
       check(launched,"project handoff");
       Bitmap frame=transition.get();
       int released=pixels(before,frame,box);
@@ -878,7 +881,7 @@ public final class Probe extends Instrumentation {
           runOnMainSync(() -> activity.onBackPressed());
           expect("!document.querySelector('.updates')", "back dismisses update panel");
           capture(false,"device");
-          projectHandoff();
+          for(int cycle=0;cycle<4;cycle++)projectHandoff();
           saveFromUi();
         }
         result.putString("stream", "\nPASS upgrade " + stage + "\n");
