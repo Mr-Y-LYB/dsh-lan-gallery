@@ -923,6 +923,8 @@ function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBus
   const [online,setOnline]=useState(null),pending=useRef(null),remoteRef=useRef(null),sendTask=useRef(null),liveRef=useRef(""),frame=useRef(0);
   const mounted=useRef(true),pollAbort=useRef(null),scrollNear=useRef(true),pane=useRef(null),entry=useRef(null);
   const [resultGrant,setResultGrant]=useState(null),[openedGrant,setOpenedGrant]=useState(null),[management,setManagement]=useState(null);
+  // A successful read clears connectivity errors, never an uncertain command.
+  const [pollError,setPollError]=useState("");
   const savedScroll=useRef(0);
   const remoteMode=engine==="dsh";
   const showResults=!!(remoteMode&&online&&remote?.available&&resultGrant===remote.grant);
@@ -948,7 +950,7 @@ function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBus
   function acceptRemote(r,full=false){
     const old=remoteRef.current;
     if(!r.available||old&&old.grant!==r.grant){
-      setResultGrant(null);setOpenedGrant(null);setManagement(null);setEdit(null);
+      setResultGrant(null);setOpenedGrant(null);setManagement(null);setEdit(null);setNote("");
       sendTask.current=null;entry.current=null;scrollNear.current=true;
     }
     if(!r.available){remoteRef.current=null;setRemote(null);return;}
@@ -988,13 +990,13 @@ function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBus
       try{
         const r=await request("/chat",{signal:controller.signal,data:old?{op:"snapshot",grant:old.grant,after:old.cursor}:{op:"ping"}});
         if(!alive||controller.signal.aborted||remoteRef.current!==old)return;
-        acceptRemote(r,!old);setOnline(true);setNote("");
+        acceptRemote(r,!old);setOnline(true);setPollError("");
       }catch(e){
         if(!alive||controller.signal.aborted||remoteRef.current!==old)return;
-        if(grantLost(e)){acceptRemote({available:false});setOnline(true);setNote("")}
+        if(grantLost(e)){acceptRemote({available:false});setOnline(true);setPollError("")}
         else{
           // Hide stale data but keep the last confirmed cursor for a read-only retry.
-          setRemote(null);setOnline(false);setManagement(null);setEdit(null);setNote(e.message);
+          setRemote(null);setOnline(false);setManagement(null);setEdit(null);setPollError(e.message);
         }
       }finally{
         if(alive){
@@ -1166,7 +1168,7 @@ function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBus
       (sending||remoteRunning)&&!replyText&&h("p",{className:"chat-wait",role:"status"},remote?.waiting?"等待电脑端确认或回答":"正在处理…")),
     remoteMode&&available&&activeTab&&openedGrant===remote.grant&&h("div",{className:"chat-results-pane",hidden:!showResults,role:"region","aria-label":"生图结果列表"},
       h(ChatDrawJobs,{key:remote.grant,grant:remote.grant,units,visible:showResults,delivered})),
-    note&&h("p",{className:"prompt-note",role:"status"},note),
+    (note||pollError)&&h("p",{className:"prompt-note",role:"status"},note||pollError),
     edit&&(!remoteMode||available)&&h(ChatSheet,{title:"编辑提示词",close:()=>setEdit(null)},h("div",{className:"chat-edit"},h("textarea",{"aria-label":"编辑提示词",value:edit.text,rows:6,onChange:e=>setEdit({text:e.target.value})}),h("div",{className:"prompt-actions"},h("button",{className:"tonal",onClick:()=>setEdit(null)},"取消"),h("button",{className:"filled",disabled:busy||!edit.text.trim(),onClick:()=>{apply(edit.text);setEdit(null);showToast("已带入生图提示词")}},"用于生图")))),
     h("div",{className:"chat-composer",hidden:showResults},
       image&&h("div",{className:"chat-image-preview"},image.preview&&h("img",{src:"data:image/jpeg;base64,"+image.preview,alt:"待发送参考图"}),h("span",null,"参考图已就绪"),h("button",{className:"tonal chat-round","aria-label":"移除参考图",disabled:working,onClick:()=>doAction(async signal=>{await request("/prompt/clear-image",{signal});setImage(null)})},symbol(glyphs.close))),

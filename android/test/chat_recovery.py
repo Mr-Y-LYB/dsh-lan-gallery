@@ -13,6 +13,7 @@ Phone.send=(id,path,value)=>{
  if(link==='hold'){window.resumeSnapshot=()=>reply(id,'会话未授权或已更换，请重新连接');return}
  if(link==='offline')return reply(id,'连接中断，请检查网络后重试');
  if(link==='revoked')return d.op==='snapshot'?reply(id,'会话未授权或已更换，请重新连接'):reply(id,'',{available:false});
+ if(link==='legacy'&&d.op==='submit')return reply(id,'未收到电脑确认，请核对会话。操作不会自动重发');
  if(d.op==='submit')window.sent=true;
  const messages=[{id:1,role:'assistant',text:'模拟回复一'}];
  if(sent)messages.push({id:2,role:'user',text:trace.find(x=>x.op==='submit').text});
@@ -77,4 +78,17 @@ with sync_playwright() as pw:
     expect(button("电脑 DSH")).to_have_attribute("aria-pressed","true")
     assert not errors,errors
     print("PASS unavailable vs authorization revoked, stale content hidden and local draft retained")
+    p.evaluate("window.sent=false;window.link='legacy';window.dispatchEvent(new Event('online'))")
+    expect(button("发送")).to_be_enabled(timeout=6500)
+    button("发送").tap()
+    warning=p.get_by_text("未收到电脑确认，请核对会话。操作不会自动重发",exact=True)
+    expect(warning).to_be_visible()
+    p.evaluate("window.dispatchEvent(new Event('foreground'))")
+    p.wait_for_function("trace.at(-1).op==='snapshot'&&trace.at(-1).after===1")
+    p.wait_for_timeout(150)
+    assert warning.is_visible(),"poll erased an uncertain delivery warning"
+    assert p.evaluate("trace.filter(x=>x.op==='submit').length")==2
+    expect(p.get_by_label("对话消息")).to_have_value("未发送草稿")
+    assert not errors,errors
+    print("PASS uncertain delivery remains visible after polling without replay")
     b.close()
