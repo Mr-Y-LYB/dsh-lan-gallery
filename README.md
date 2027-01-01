@@ -37,7 +37,7 @@ Android 10 及以上可[直接下载 APK](https://github.com/Mr-Y-LYB/dsh-lan-ga
 https://raw.githubusercontent.com/Mr-Y-LYB/dsh-lan-gallery/main/index.json
 ~~~
 
-[插件安装说明](docs/plugin.md#安装和升级) · [查看索引](https://raw.githubusercontent.com/Mr-Y-LYB/dsh-lan-gallery/main/index.json) · [下载索引锁定的插件源码](https://github.com/Mr-Y-LYB/dsh-lan-gallery/archive/dd11b8e844b43a5acf7d7b1e0d342973c05f46ae.zip)
+[插件安装说明](docs/plugin.md#安装和升级) · [查看索引](https://raw.githubusercontent.com/Mr-Y-LYB/dsh-lan-gallery/main/index.json) · [下载索引锁定的插件源码](https://github.com/Mr-Y-LYB/dsh-lan-gallery/archive/874a926e9496da1cb33f6266173aeb44fe371294.zip)
 
 ## 本次更新 · Android / 电脑插件 v0.6.6
 
