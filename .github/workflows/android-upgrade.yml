@@ -15,6 +15,7 @@ on:
       - android/releases/**
       - android/ci/**
       - test/v070-device-proof.py
+      - test/v070-cold-runtime.mjs
 permissions:
   contents: read
 jobs:
