@@ -32,6 +32,7 @@ python test/desktop_pair.py
 python test/resolution_ui.py
 python test/jobs_ui.py
 python test/update_center.py
+python test/update_race.py
 python test/update_progress.py
 python test/jelly.py
 python test/prompt_motion.py

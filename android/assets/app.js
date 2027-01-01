@@ -264,7 +264,7 @@ function InstallNow({offer,compact,close}) {
       compact && h("button",{onClick:close},"稍后"),
       h("button",{className:"install-now",onClick:install,disabled:busy},error?"重试更新":"立即更新")));
 }
-function UpdateSheet({version, initial, close, closing, compact}) {
+function UpdateSheet({version, initial, close, closing, compact, lookup}) {
   const [result, setResult]=useState(initial);
   const [config, configure]=useState({});
   const [authorizing, setAuthorizing]=useState(false);
@@ -318,10 +318,11 @@ function UpdateSheet({version, initial, close, closing, compact}) {
     setFailure("");
     showToast("正在检查更新…","pending","update-check");
     try {
-      const data=await request("/updates",{signal:controller.current.signal,data:{manual:true}});
+      const data=await lookup(controller.current,true);
       setResult(data);
       showToast(data.state==="new"?"发现新版本 "+data.version:data.state==="current"?"暂未发现新版本":"暂无可用发布","ok","update-check");
     } catch(e) {
+      if(controller.current.signal.aborted)return;
       setFailure(e.message);
       setResult(null);
       showToast(e.message,"error","update-check");
@@ -1869,23 +1870,30 @@ function Panel() {
   const lastCell = useRef(null);
   const viewing = !!active;
   const [promptPending, setPromptPending]=useState(false);
-  useEffect(()=>{
-    let controller=null;
-    async function inspect() {
-      if (controller) controller.abort();
-      const current=new AbortController();
-      controller=current;
-      try {
-        const info=await request("/updates",{signal:current.signal});
-        if (!current.signal.aborted) {
-          setAvailable(info);
-          setPromptPending(info.state==="new");
-        }
-      } catch (_) { /* Keep the gallery usable offline. Manual checks surface errors. */ }
+  const lookupOwner=useRef(null);
+  async function lookupUpdate(controller,manual){
+    const previous=lookupOwner.current;
+    if(!manual&&previous?.manual)return;
+    previous?.controller.abort();
+    lookupOwner.current={controller,manual};
+    if(manual)setPromptPending(false);
+    try{
+      const info=await request("/updates",{signal:controller.signal,data:manual?{manual:true}:{}});
+      if(!controller.signal.aborted){
+        setAvailable(info);
+        if(!manual)setPromptPending(info.state==="new");
+      }
+      return info;
+    }finally{
+      if(lookupOwner.current?.controller===controller)lookupOwner.current=null;
     }
+  }
+  useEffect(()=>{
+    // One foreground owner: never let a late launch lookup overwrite an explicit check.
+    const inspect=()=>lookupUpdate(new AbortController(),false).catch(()=>{});
     inspect();
     window.addEventListener("foreground",inspect);
-    return ()=>{window.removeEventListener("foreground",inspect);if(controller) controller.abort()};
+    return ()=>{window.removeEventListener("foreground",inspect);lookupOwner.current?.controller.abort()};
   },[]);
   useEffect(()=>{
     if (!promptPending || !available || !device) return;
@@ -3050,7 +3058,7 @@ function Panel() {
           ),
         )
       : null,
-    updates && h(UpdateSheet,{version:device && device.version ? "v"+device.version : "Android",initial:available,compact:updates==="offer",close:dismiss,closing}),
+    updates && h(UpdateSheet,{lookup:lookupUpdate,version:device && device.version ? "v"+device.version : "Android",initial:available,compact:updates==="offer",close:dismiss,closing}),
     appearance && h(Appearance, { theme, choose:changeTheme, close:dismiss, closing }),
     connecting &&
       h(
