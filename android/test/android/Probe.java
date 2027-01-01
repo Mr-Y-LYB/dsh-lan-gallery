@@ -319,7 +319,10 @@ public final class Probe extends Instrumentation {
   private void touch(long down, int action,int x,int y) {
     MotionEvent e=MotionEvent.obtain(down,SystemClock.uptimeMillis(),action,x,y,0);
     e.setSource(InputDevice.SOURCE_TOUCHSCREEN);
-    try{sendPointerSync(e);}finally{e.recycle();}
+    try{
+      if(Build.VERSION.SDK_INT>=35)check(getUiAutomation().injectInputEvent(e,false),"touch injection");
+      else sendPointerSync(e);
+    }finally{e.recycle();}
   }
 
   private static int pixels(Bitmap first, Bitmap next, int[] box){
@@ -374,23 +377,32 @@ public final class Probe extends Instrumentation {
       boolean crop=Build.VERSION.SDK_INT>=35;
       Bitmap idle=crop?rowSurface(box):before;
       int[] sample=crop?new int[]{0,0,idle.getWidth(),idle.getHeight()}:box;
+      // A slow GPU readback must never extend a tap into the long-press menu.
+      // Release on its own clock, independent of the instrumentation thread.
       long down=SystemClock.uptimeMillis();
       int held=0;
-      long duration;
       touch(down,MotionEvent.ACTION_DOWN,x,y);
+      FutureTask<Long> release=new FutureTask<>(()->{
+        long elapsed=SystemClock.uptimeMillis()-down;
+        if(crop&&elapsed<310)Thread.sleep(310-elapsed);
+        long duration=SystemClock.uptimeMillis()-down;
+        touch(down,MotionEvent.ACTION_UP,x,y);
+        return duration;
+      });
+      if(crop)new Thread(release,"probe-release").start();
       try{
-        Thread.sleep(crop?64:120);
+        Thread.sleep(crop?80:120);
         do{
           Bitmap pressed=crop?rowSurface(box):getUiAutomation().takeScreenshot();
           held=pixels(idle,pressed,sample);
           pressed.recycle();
           if(!crop || held>100)break;
-          Thread.sleep(24);
+          Thread.sleep(20);
         }while(SystemClock.uptimeMillis()-down<280);
       }finally{
-        duration=SystemClock.uptimeMillis()-down;
-        touch(down,MotionEvent.ACTION_UP,x,y);
+        if(!crop)release.run();
       }
+      long duration=release.get(2,TimeUnit.SECONDS);
       boolean launched=intercepted.await(8,TimeUnit.SECONDS);
       note("Project probe heldMs="+duration);
       check(launched,"project handoff");
@@ -422,6 +434,23 @@ public final class Probe extends Instrumentation {
         "b.getAttribute('aria-label')==='自动安装更新' && !b.checked && b.offsetHeight>=48})()",
         "preview automatic installation switch off");
     eval("document.querySelector('.auto-update').scrollIntoView({block:'center'})");
+    boolean toggled=false;
+    for(boolean checked:new boolean[]{false,true,false}){
+      AccessibilityNodeInfo control=findAutomatic(automation,checked);
+      check(control!=null,"no accessible "+(checked?"checked":"unchecked")+" preview switch");
+      eval("window.autoSetting=null;request('/update/config').then(s=>window.autoSetting=s.auto)");
+      expect("window.autoSetting==="+checked+" && document.querySelector('.auto-update').checked==="+checked,
+          "accessible setting, actual checkbox and saved preference agree "+checked);
+      if(checked||!toggled){
+        check(control.performAction(AccessibilityNodeInfo.ACTION_CLICK),"activate automatic installation checkbox");
+        toggled=true;
+        expect("!document.querySelector('.auto-update').disabled && document.querySelector('.auto-update').checked==="+!checked,
+            "accessible toggle "+!checked);
+      }
+    }
+  }
+
+  private AccessibilityNodeInfo findAutomatic(UiAutomation automation,boolean checked)throws Exception{
     for(int round=0;round<12;round++){
       if(round==6)eval("document.querySelector('.auto-update').focus()");
       Thread.sleep(300);
@@ -434,7 +463,7 @@ public final class Probe extends Instrumentation {
         if(String.valueOf(n.getText()).contains("自动安装更新") ||
             String.valueOf(n.getContentDescription()).contains("自动安装更新")){
           note("Switch class="+n.getClassName()+" clickable="+n.isClickable()+" visible="+n.isVisibleToUser()+" checkable="+n.isCheckable()+" checked="+n.isChecked()+" round="+round);
-          if(n.isVisibleToUser() && n.isClickable() && n.isCheckable() && !n.isChecked() && n.isEnabled())return;
+          if(n.isVisibleToUser() && n.isClickable() && n.isCheckable() && n.isChecked()==checked && n.isEnabled())return n;
         }
         for(int i=0;i<n.getChildCount();i++){
           AccessibilityNodeInfo child=n.getChild(i);
@@ -442,7 +471,7 @@ public final class Probe extends Instrumentation {
         }
       }
     }
-    throw new AssertionError("no accessible unchecked preview switch");
+    return null;
   }
 
   private boolean clickSystem(String label) throws Exception {
