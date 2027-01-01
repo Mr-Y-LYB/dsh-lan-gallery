@@ -10,6 +10,7 @@ Phone.send=(id,path,value)=>{
  if(path==='/prompt/chat-send')trace.push({op:'api'});
  if(path!=='/chat')return baseSend(id,path,value);
  trace.push(d);
+ if(link==='hold'){window.resumeSnapshot=()=>reply(id,'会话未授权或已更换，请重新连接');return}
  if(link==='offline')return reply(id,'连接中断，请检查网络后重试');
  if(link==='revoked')return d.op==='snapshot'?reply(id,'会话未授权或已更换，请重新连接'):reply(id,'',{available:false});
  if(d.op==='submit')window.sent=true;
@@ -55,7 +56,21 @@ with sync_playwright() as pw:
     expect(p.get_by_text("电脑暂时不可达")).to_be_visible(timeout=6500)
     expect(p.locator(".chat-native-image img")).to_have_count(0)
     expect(button("发送")).to_be_disabled()
-    p.evaluate("window.link='revoked';window.dispatchEvent(new Event('online'))")
+    p.evaluate("window.link='back';window.dispatchEvent(new Event('online'))")
+    expect(p.locator(".chat-native-image img")).to_have_count(1)
+    p.evaluate("""()=>{
+      Object.defineProperty(document,'hidden',{configurable:true,value:true});
+      document.dispatchEvent(new Event('visibilitychange'));
+    }""")
+    expect(p.locator(".chat-native-image, .chat-message, .chat-results-pane")).to_have_count(0)
+    p.evaluate("delete document.hidden;document.dispatchEvent(new Event('visibilitychange'))")
+    expect(p.locator(".chat-native-image img")).to_have_count(1)
+    button("图库").tap()
+    p.evaluate("window.link='hold'")
+    button("提示词").tap()
+    p.wait_for_function("typeof resumeSnapshot==='function'")
+    assert p.locator(".chat-native-image, .chat-message, .chat-results-pane").count()==0, "stale results before revalidation"
+    p.evaluate("window.link='revoked';resumeSnapshot()")
     expect(p.get_by_text("电脑在线 · 待授权")).to_be_visible(timeout=6500)
     expect(p.locator(".chat-native-image, .chat-message, .chat-results-pane")).to_have_count(0)
     expect(p.get_by_label("对话消息")).to_have_value("未发送草稿")

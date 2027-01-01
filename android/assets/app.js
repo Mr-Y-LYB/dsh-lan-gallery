@@ -959,6 +959,13 @@ function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBus
     const next={...r,messages:messages.slice(-80)};
     remoteRef.current=next;setRemote(next);
   }
+  // Keep the incremental cursor privately, but never paint a previous grant
+  // on tab re-entry before the desktop has confirmed it is still authorized.
+  React.useLayoutEffect(()=>{
+    if(remoteMode&&(!activeTab||document.hidden)&&(remote||online!==null)){
+      setRemote(null);setOnline(null);
+    }
+  },[remoteMode,activeTab,remote,online]);
   useEffect(()=>{
     if(!activeTab)return;
     if(!remoteMode){
@@ -973,7 +980,7 @@ function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBus
     }
     let alive=true,timer,controller;
     async function poll(){
-      if(!alive||controller)return;
+      if(!alive||controller||document.hidden)return;
       clearTimeout(timer);
       if(pending.current){timer=setTimeout(poll,800);return;}
       controller=new AbortController();pollAbort.current=controller;
@@ -997,10 +1004,17 @@ function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBus
         }
       }
     }
+    function visibility(){
+      if(document.hidden){
+        clearTimeout(timer);controller?.abort();setRemote(null);setOnline(null);
+      }else poll();
+    }
     poll();
+    document.addEventListener("visibilitychange",visibility);
     window.addEventListener("online",poll);
     window.addEventListener("foreground",poll);
     return()=>{alive=false;clearTimeout(timer);controller?.abort();pollAbort.current=null;
+      document.removeEventListener("visibilitychange",visibility);
       window.removeEventListener("online",poll);window.removeEventListener("foreground",poll)};
   },[remoteMode,activeTab]);
   useEffect(()=>{
@@ -1128,8 +1142,8 @@ function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBus
       !remoteMode&&h("button",{className:"tonal chat-round","aria-label":"新建对话",disabled:working,onClick:newDraft},productIcon("message-square-plus")),
       remoteMode&&available&&remote.management?.models&&h("button",{className:"tonal chat-round","aria-label":"选择电脑模型",disabled:working||remoteRunning,onClick:chooseModel},productIcon("sliders")),
       remoteMode&&available&&remote.management?.create&&h("button",{className:"tonal chat-round","aria-label":"新建电脑会话",disabled:working||remoteRunning,onClick:()=>setManagement({type:"new",grant:remote.grant})},productIcon("message-square-plus"))),
-    management?.type==="new"&&h(ChatSheet,{title:"新建电脑会话",close:()=>setManagement(null)},h("div",{className:"chat-edit"},h("p",null,"两种方式都沿用电脑工作目录、Agent 预设与模型，旧会话保留在电脑。"),h("div",{className:"chat-edit"},h("p",null,"全新会话：不带历史，减少上下文消耗。"),h("button",{className:"filled",disabled:working,onClick:()=>newRemote(false)},"新建并连接"),remote?.management?.fork&&h(React.Fragment,null,h("p",null,"继承上下文：使用 DSH 原生分支，保留已完成的聊天历史；仍占用模型上下文。"),h("button",{className:"tonal",disabled:working,onClick:()=>newRemote(true)},"继承并连接"))))),
-    management?.type==="models"&&h(ChatSheet,{title:"选择电脑模型",close:()=>setManagement(null)},h(ChatModelCatalog,{models:management.models,working,changeModel})),
+    available&&management?.type==="new"&&h(ChatSheet,{title:"新建电脑会话",close:()=>setManagement(null)},h("div",{className:"chat-edit"},h("p",null,"两种方式都沿用电脑工作目录、Agent 预设与模型，旧会话保留在电脑。"),h("div",{className:"chat-edit"},h("p",null,"全新会话：不带历史，减少上下文消耗。"),h("button",{className:"filled",disabled:working,onClick:()=>newRemote(false)},"新建并连接"),remote?.management?.fork&&h(React.Fragment,null,h("p",null,"继承上下文：使用 DSH 原生分支，保留已完成的聊天历史；仍占用模型上下文。"),h("button",{className:"tonal",disabled:working,onClick:()=>newRemote(true)},"继承并连接"))))),
+    available&&management?.type==="models"&&h(ChatSheet,{title:"选择电脑模型",close:()=>setManagement(null)},h(ChatModelCatalog,{models:management.models,working,changeModel})),
     remoteMode&&available&&h("div",{className:"chat-view-tabs",role:"group","aria-label":"电脑 DSH 栏目"},
       h("button",{type:"button","aria-pressed":!showResults,onClick:()=>switchResults(false)},productIcon("bot-message-square"),"对话"),
       h("button",{type:"button","aria-pressed":showResults,onClick:()=>switchResults(true),"aria-label":"生图结果"+(finished?"，"+finished+" 张完成":"")+(activeDraw?"，"+activeDraw+" 项进行中":"")},
@@ -1153,7 +1167,7 @@ function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBus
     remoteMode&&available&&activeTab&&openedGrant===remote.grant&&h("div",{className:"chat-results-pane",hidden:!showResults,role:"region","aria-label":"生图结果列表"},
       h(ChatDrawJobs,{key:remote.grant,grant:remote.grant,units,visible:showResults,delivered})),
     note&&h("p",{className:"prompt-note",role:"status"},note),
-    edit&&h(ChatSheet,{title:"编辑提示词",close:()=>setEdit(null)},h("div",{className:"chat-edit"},h("textarea",{"aria-label":"编辑提示词",value:edit.text,rows:6,onChange:e=>setEdit({text:e.target.value})}),h("div",{className:"prompt-actions"},h("button",{className:"tonal",onClick:()=>setEdit(null)},"取消"),h("button",{className:"filled",disabled:busy||!edit.text.trim(),onClick:()=>{apply(edit.text);setEdit(null);showToast("已带入生图提示词")}},"用于生图")))),
+    edit&&(!remoteMode||available)&&h(ChatSheet,{title:"编辑提示词",close:()=>setEdit(null)},h("div",{className:"chat-edit"},h("textarea",{"aria-label":"编辑提示词",value:edit.text,rows:6,onChange:e=>setEdit({text:e.target.value})}),h("div",{className:"prompt-actions"},h("button",{className:"tonal",onClick:()=>setEdit(null)},"取消"),h("button",{className:"filled",disabled:busy||!edit.text.trim(),onClick:()=>{apply(edit.text);setEdit(null);showToast("已带入生图提示词")}},"用于生图")))),
     h("div",{className:"chat-composer",hidden:showResults},
       image&&h("div",{className:"chat-image-preview"},image.preview&&h("img",{src:"data:image/jpeg;base64,"+image.preview,alt:"待发送参考图"}),h("span",null,"参考图已就绪"),h("button",{className:"tonal chat-round","aria-label":"移除参考图",disabled:working,onClick:()=>doAction(async signal=>{await request("/prompt/clear-image",{signal});setImage(null)})},symbol(glyphs.close))),
       h("textarea",{"aria-label":"对话消息",ref:attachDraft,...ime,rows:1,disabled:working||remoteRunning,placeholder:remoteMode?"输入消息，发送到电脑原会话…":"输入消息，继续修改提示词…",onChange:e=>{inputDraft(e.target.value);sizeChatDraft(e.target)}}),
