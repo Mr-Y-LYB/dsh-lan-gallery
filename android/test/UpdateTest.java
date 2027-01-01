@@ -98,6 +98,31 @@ public final class UpdateTest {
     JSONObject old=entry("android-50400").put("name","Dshgallery v0.5.4");
     old.getJSONArray("assets").getJSONObject(0).put("name","DSH-Gallery-50400.apk").put("size",3).put("digest",hash);
     byte[] stale=new JSONArray().put(old).toString().getBytes(StandardCharsets.UTF_8);
+    // Two HTTP 200s can agree with the installed version while raw already has the upgrade.
+    byte[] installed=new String(stale,StandardCharsets.UTF_8).replace("50400","60401").getBytes(StandardCharsets.UTF_8);
+    byte[] latest=new String(feed,StandardCharsets.UTF_8).replace("50500","60500").getBytes(StandardCharsets.UTF_8);
+    Wire.Transport lag=url->new Fake(200,url.equals(Updates.RAW_FEED)?latest:installed);
+    JSONObject caughtUp=Updates.check(new Wire.Call(),60401,lag);
+    assert caughtUp.getLong("code")==60500 && caughtUp.getInt("sourcesChecked")==3 : caughtUp;
+    Updates.Freshness clock=new Updates.Freshness();
+    assert clock.due(60401,100);
+    JSONObject aligned=Updates.check(new Wire.Call(),60401,url->new Fake(200,installed));
+    clock.record(60401,100,aligned);
+    assert !clock.due(60401,101) && clock.due(60401,99) && clock.due(60500,101);
+    assert clock.due(60401,100+Updates.Freshness.WINDOW_MS);
+    JSONObject fast=Updates.check(new Wire.Call(),60401,lag,clock.due(60401,101));
+    assert fast.getInt("sourcesChecked")==2&&!fast.getBoolean("rawCurrent");
+    clock.record(60401,101,fast);
+    assert clock.due(60401,100+Updates.Freshness.WINDOW_MS); // no sliding expiry
+    clock.record(60401,102,caughtUp);
+    assert clock.due(60401,103);
+    assert Updates.check(new Wire.Call(),60500,lag,false).getLong("code")==60500;
+    JSONObject rawDown=Updates.check(new Wire.Call(),60401,url->{
+      if(url.equals(Updates.RAW_FEED))throw new IOException();
+      return new Fake(200,installed);
+    });
+    assert !rawDown.getBoolean("rawCurrent") && rawDown.getInt("sourcesChecked")==2;
+    System.out.println("PASS HTTP 200/200 60401 + raw 60500, bounded passive retry, manual bypass, raw outage");
     JSONObject fromFreshMirror=Updates.check(new Wire.Call(),50400,url->url.equals(Updates.FEED)?new Fake(200,stale):new Fake(200,feed));
     assert fromFreshMirror.getLong("code")==50500&&fromFreshMirror.getString("source").equals("mirror")&&fromFreshMirror.getInt("sourcesChecked")==2;
     JSONObject fromFreshPrimary=Updates.check(new Wire.Call(),50400,url->url.equals(Updates.FEED)?new Fake(200,feed):new Fake(200,stale));

@@ -15,6 +15,10 @@ final class Updates {
   static final int LIMIT = 1024 * 1024;
 
   static JSONObject check(Wire.Call call, long current, Wire.Transport transport) throws Exception {
+    return check(call,current,transport,true);
+  }
+
+  static JSONObject check(Wire.Call call,long current,Wire.Transport transport,boolean probeRaw) throws Exception {
     JSONObject primary=null, mirror=null, raw=null; Exception first=null;
     try { primary=readFeed(call,current,transport,FEED).put("source","github"); }
     catch(Exception e){call.check();first=e;}
@@ -23,17 +27,29 @@ final class Updates {
     try { mirror=trustedMirror(call,current,transport,MIRROR_FEED); }
     catch(Exception e){call.check();if(first==null)first=e;}
     JSONObject best=choose(primary,mirror);
-    // When redundancy is unavailable or the feeds disagree and neither knows
-    // of a newer APK, try the repository's original mirror manifest (not CDN).
+    // Both endpoints may serve the same old cache. Only a recent successful
+    // check of this installed build may suppress the passive tie-breaker.
     if((best==null||best.optLong("code",0)<=current)
-        &&(primary==null||mirror==null||primary.optLong("code")!=mirror.optLong("code"))){
+        &&(probeRaw||primary==null||mirror==null||primary.optLong("code")!=current||mirror.optLong("code")!=current)){
       try {raw=trustedMirror(call,current,transport,RAW_FEED);}
       catch(Exception e){call.check();if(first==null)first=e;}
       best=choose(best,raw);
     }
     call.check();
     if(best==null){if(first!=null)throw first;throw new IOException("no update feed");}
-    return best.put("sourcesChecked",(primary==null?0:1)+(mirror==null?0:1)+(raw==null?0:1));
+    return best.put("rawCurrent",raw!=null&&raw.optLong("code")==current).put("sourcesChecked",(primary==null?0:1)+(mirror==null?0:1)+(raw==null?0:1));
+  }
+
+  static final class Freshness {
+    private long build=-1, checkedAt;
+    static final long WINDOW_MS=15*60*1000L;
+    synchronized boolean due(long current,long now) {
+      return current!=build||now<checkedAt||now-checkedAt>=WINDOW_MS;
+    }
+    synchronized void record(long current,long now,JSONObject info) {
+      if(info.optBoolean("rawCurrent")){build=current;checkedAt=now;}
+      else if("new".equals(info.optString("state")))build=-1;
+    }
   }
 
   private static JSONObject trustedMirror(Wire.Call call,long current,Wire.Transport transport,String address) throws Exception {

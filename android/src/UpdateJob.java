@@ -106,10 +106,14 @@ public final class UpdateJob extends JobService {
         .put("message",prefs(c).getString("status",""));
   }
 
-  static JSONObject lookup(Context c,Wire.Call call) throws Exception {
+  private static final Updates.Freshness freshness=new Updates.Freshness();
+  static JSONObject lookup(Context c,Wire.Call call,boolean manual) throws Exception {
     PackageInfo mine=c.getPackageManager().getPackageInfo(c.getPackageName(),0);
-    JSONObject info=Updates.check(call,mine.getLongVersionCode(),HTTPS);
-    if (!"new".equals(info.optString("state"))) {
+    long build=mine.getLongVersionCode();
+    JSONObject info=Updates.check(call,build,HTTPS,manual||freshness.due(build,SystemClock.elapsedRealtime()));
+    call.check();
+    freshness.record(build,SystemClock.elapsedRealtime(),info);
+    if (info.optBoolean("rawCurrent") && !prefs(c).getBoolean("waiting",false)) {
       prefs(c).edit().remove("status").remove("deferred").apply();
       c.getSystemService(NotificationManager.class).cancel(NOTICE);
     }
@@ -123,7 +127,7 @@ public final class UpdateJob extends JobService {
     WORK.execute(()->{
       try {
         call.check();
-        JSONObject info=lookup(this,call);
+        JSONObject info=lookup(this,call,false);
         call.check();
         if ("new".equals(info.getString("state"))) {
           long code=info.getLong("code");

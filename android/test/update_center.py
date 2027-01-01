@@ -14,7 +14,8 @@ with sync_playwright() as pw:
  expect(p.locator("#updateOptions")).to_be_hidden();expect(p.locator("#updateHistory")).to_be_hidden()
  p.evaluate("window.updateMode='current'")
  button("检查更新").click()
- expect(p.locator(".update-status")).to_contain_text("当前已是最新版本")
+ expect(p.locator(".update-status")).to_contain_text("暂未发现新版本")
+ assert p.evaluate("calls.filter(([x])=>x==='/updates').map(([,d])=>d)") == [{},{"manual":True}]
  p.wait_for_timeout(350)
  p.screenshot(path="build/update-center-light.png")
  p.emulate_media(color_scheme="dark",reduced_motion="reduce")

@@ -318,9 +318,9 @@ function UpdateSheet({version, initial, close, closing, compact}) {
     setFailure("");
     showToast("正在检查更新…","pending","update-check");
     try {
-      const data=await request("/updates",{signal:controller.current.signal});
+      const data=await request("/updates",{signal:controller.current.signal,data:{manual:true}});
       setResult(data);
-      showToast(data.state==="new"?"发现新版本 "+data.version:data.state==="current"?(data.source==="mirror"?"备用源暂未发现新版本":data.sourcesChecked===1?"当前更新源暂未发现新版本":"已是最新版本"):"暂无可用发布","ok","update-check");
+      showToast(data.state==="new"?"发现新版本 "+data.version:data.state==="current"?"暂未发现新版本":"暂无可用发布","ok","update-check");
     } catch(e) {
       setFailure(e.message);
       setResult(null);
@@ -380,7 +380,7 @@ function UpdateSheet({version, initial, close, closing, compact}) {
             symbol(glyphs.refresh),checking?"检查中":"检查更新")),
         h("div",{role:"status","aria-live":"polite",className:"update-status"},
           result && h("strong",null,checking?"正在检查…":newer?"发现新版本"+(result.version?" · "+result.version:""):
-              result.state==="current"?(result.source==="mirror"?"备用源暂未发现新版本":result.sourcesChecked===1?"当前更新源暂未发现新版本":"当前已是最新版本"):"暂无可用的 Android 发布"),
+              result.state==="current"?"暂未发现新版本":"暂无可用的 Android 发布"),
           !result && !failure && h("span",null,"随时检查 GitHub 最新版本"),
           config.message && h("p",null,config.message)),
         failure && h("p",{role:"alert"},failure),
@@ -411,7 +411,7 @@ function UpdateSheet({version, initial, close, closing, compact}) {
             config.restricted ? button("查看后台限制","应用设置",()=>preferences("/update/background"),"fix")
               : config.scheduled===false && h("button",{"aria-label":"重试后台调度",className:"fix"+(scheduleBusy?" lg-working":""),"aria-disabled":scheduleBusy||authorizing,onClick:retrySchedule},symbol(glyphs.refresh),scheduleBusy?"安排中":"重试")),
           scheduleHint&&!scheduleBusy&&h("small",{className:"schedule-hint",role:"status"},scheduleHint),
-          detail("help","检查与安装说明","打开或返回应用时检查 GitHub，无法连接时检查备用镜像。重试后台调度只会重新注册系统任务，不会重复下载。下载自动回退，校验原签名后才会安装。后台任务约每 6 小时一次，执行时间由系统和网络决定。通知需单独授权。自动安装仅接受同包名、同签名的更高版本，可能需要系统确认。手动安装时请核对来源并保留旧应用。")),
+          detail("help","检查与安装说明","打开或返回应用时对比 GitHub 和备用镜像。手动检查未发现新版时还会核对原始清单。重试后台调度只会重新注册系统任务，不会重复下载。下载自动回退，校验原签名后才会安装。后台任务约每 6 小时一次，执行时间由系统和网络决定。通知需单独授权。自动安装仅接受同包名、同签名的更高版本，可能需要系统确认。手动安装时请核对来源并保留旧应用。")),
         h("button",{className:"disclosure-row","aria-expanded":showHistory,"aria-controls":"updateHistory",onClick:()=>setShowHistory(!showHistory)},
           productIcon("history"),h("span",{className:"more-title"},"历史更新",h("small",null,"查看此前版本的更新内容")),symbol(glyphs.arrow)),
         h("div",{id:"updateHistory",hidden:!showHistory},

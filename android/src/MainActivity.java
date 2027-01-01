@@ -623,7 +623,7 @@ public final class MainActivity extends Activity {
     }
     if (path.equals("/updates")) {
       try {
-        JSONObject info=UpdateJob.lookup(this,call);
+        JSONObject info=UpdateJob.lookup(this,call,input.optBoolean("manual"));
         if ("new".equals(info.getString("state")) && UpdateJob.allowed(this) && call.active())
           UpdateJob.requestAutomatic(this);
         updateOffer="new".equals(info.optString("state"))?new JSONObject(info.toString()):null;

@@ -24,7 +24,7 @@ with sync_playwright() as pw:
         p.wait_for_timeout(55)
     p.wait_for_function("typeof window.completeCheck==='function'")
     p.evaluate("window.completeCheck()")
-    expect(p.locator(".jelly-toast")).to_contain_text("已是最新版本")
+    expect(p.locator(".jelly-toast")).to_contain_text("暂未发现新版本")
     assert p.locator(".jelly-toast").count()==1
     for _ in range(3):
         frames.append(Image.open(BytesIO(p.screenshot())).convert("RGB"))
@@ -40,7 +40,7 @@ with sync_playwright() as pw:
     assert p.locator(".jelly-toast").evaluate("el=>el.getAnimations({subtree:true}).length===0")
     p.wait_for_function("typeof window.completeCheck==='function'")
     p.evaluate("window.completeCheck()")
-    expect(p.locator(".jelly-toast")).to_contain_text("已是最新版本")
+    expect(p.locator(".jelly-toast")).to_contain_text("暂未发现新版本")
     assert not p.locator(".lg-push").count()
     print("Jelly feedback: immediate pending, single replaced result, dark and reduced motion PASS")
     b.close()
