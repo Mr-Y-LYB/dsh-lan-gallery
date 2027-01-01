@@ -52,3 +52,45 @@ with sync_playwright() as pw:
     assert not errors,errors
     print("PASS offline viewer retains position after corruption, reconnect restores metadata and original, repeated save creates one export")
     b.close()
+
+# A slow startup list may replace an item after its cached original is open.
+with sync_playwright() as pw:
+    b=pw.chromium.launch(headless=True,executable_path=os.environ.get("CHROMIUM"))
+    p=b.new_page(viewport={"width":390,"height":844},has_touch=True,is_mobile=True)
+    errors=[]
+    p.on("pageerror",lambda e:errors.append(str(e)))
+    p.route("**/*",serve)
+    p.add_init_script(mock+r"""
+    sessionStorage.paired=1;localStorage.prefetch="off";
+    const base=Phone.send.bind(Phone),photo="1".repeat(32);
+    window.generation=0;
+    function rows(){return {items:[{id:photo,mtime:1700000000+generation,bytes:1024}],
+      ready:[photo],saved:[photo],verified:[photo]}}
+    Phone.send=(id,path,value)=>{
+      if(path==="/recent")return reply(id,"",rows());
+      if(path==="/list"||path==="/feed"){
+        if(generation)return reply(id,"",rows());
+        window.replacePhoto=()=>{generation=1;reply(id,"",rows())};return;
+      }
+      if(path==="/j/"+photo)return reply(id,"",{prompt:generation?"替换后的合成参数":"替换前的合成参数"});
+      base(id,path,value)
+    };
+    """)
+    p.goto("https://gallery.invalid/index.html")
+    p.wait_for_function("typeof replacePhoto==='function'")
+    p.locator(".lg-cell").first.tap()
+    expect(p.locator(".lg-stage img")).to_have_attribute("alt",re.compile("原图"))
+    p.get_by_role("button",name="生成参数").tap()
+    expect(p.get_by_text("替换前的合成参数",exact=True)).to_be_visible()
+    p.evaluate("replacePhoto()")
+    p.wait_for_timeout(450)
+    assert not p.locator(".lg-stage, .lg-info").count(),"viewer still offers old metadata and export after replacement"
+    expect(p.get_by_text("图片已更换，请重新打开",exact=True)).to_be_visible()
+    p.locator(".lg-cell").first.tap()
+    expect(p.locator(".lg-stage img")).to_have_attribute("alt",re.compile("原图"))
+    p.get_by_role("button",name="生成参数").tap()
+    expect(p.get_by_text("替换后的合成参数",exact=True)).to_be_visible()
+    assert p.evaluate("calls.filter(([x])=>x.startsWith('/part/')).length")==2
+    assert not errors,errors
+    print("PASS late same-ID replacement drops previous metadata and export, fresh re-open reads the new item")
+    b.close()

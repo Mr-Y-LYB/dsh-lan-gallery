@@ -2156,7 +2156,6 @@ function Panel() {
         offlineIndex(data);
         setStorageError(data.storageError);
       }
-      if (data.ready && data.ready.some((id) => !batchReady.current.has(id))) remember(data.ready);
       if (
         !last ||
         last.length !== data.items.length ||
@@ -2165,9 +2164,31 @@ function Panel() {
             v.id !== data.items[i].id || v.bytes !== data.items[i].bytes || v.mtime !== data.items[i].mtime,
         )
       ) {
+        if(last){
+          // An in-flight sync can finish after the user opens a cached photo.
+          // Never expose old parameters or actions for its same-ID replacement.
+          const next=new Map(data.items.map(item=>[item.id,item]));
+          let ready;
+          for(const row of last){
+            const current=next.get(row.id);
+            if(current&&current.mtime===row.mtime&&current.bytes===row.bytes)continue;
+            const task=originals.current.get(row.id);
+            if(task)discard(row.id,task);
+            if(batchReady.current.has(row.id)){
+              if(!ready)ready=new Set(batchReady.current);
+              ready.delete(row.id);
+            }
+            if(current&&openId.current===row.id){
+              openAt(null);
+              showToast("图片已更换，请重新打开","error");
+            }
+          }
+          if(ready){batchReady.current=ready;setReady(ready)}
+        }
         last = data.items;
         setItems(data.items);
       }
+      if (data.ready && data.ready.some((id) => !batchReady.current.has(id))) remember(data.ready);
       if (openId.current && !data.items.some((x) => x.id === openId.current)) openAt(null);
       setLoaded(true);
     }
@@ -2831,7 +2852,7 @@ function Panel() {
                           "button",
                           {
                             className: canLoad ? "lg-cell" : "lg-cell waiting",
-                            key: item.id,
+                            key: item.id+"-"+item.mtime+"-"+item.bytes,
                             "data-photo": item.id,
                             onClick: (e) => enterPhoto(e.currentTarget,item.id),
                             "aria-label": label + " " + time + " 查看大图" + (checked.has(item.id) ? "，已离线" : ""),
