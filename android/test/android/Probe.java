@@ -355,23 +355,24 @@ public final class Probe extends Instrumentation {
     addMonitor(monitor);
     try{
       Bitmap before=getUiAutomation().takeScreenshot();
+      // Full-display capture while holding can take >500 ms on Android 15
+      // and turn a normal tap into a context menu. Sample the app surface
+      // for contact only. Keep full-display comparisons across ACTION_VIEW.
+      Bitmap idle=Build.VERSION.SDK_INT>=35?getUiAutomation().takeScreenshot(activity.getWindow()):before;
       long down=SystemClock.uptimeMillis();
       touch(down,MotionEvent.ACTION_DOWN,x,y);
-      // WebView may not have presented its first pressed frame at 120 ms.
-      // Sample while held, keeping the original pixel threshold and release check.
-      Thread.sleep(90);
-      Bitmap pressed=getUiAutomation().takeScreenshot();
-      while(pixels(before,pressed,box)<=100 && SystemClock.uptimeMillis()-down<350){
-        pressed.recycle();
-        Thread.sleep(32);
-        pressed=getUiAutomation().takeScreenshot();
-      }
+      Thread.sleep(120);
+      Bitmap pressed=Build.VERSION.SDK_INT>=35?getUiAutomation().takeScreenshot(activity.getWindow()):getUiAutomation().takeScreenshot();
+      long duration=SystemClock.uptimeMillis()-down;
       touch(down,MotionEvent.ACTION_UP,x,y);
-      check(intercepted.await(8,TimeUnit.SECONDS),"project handoff");
+      boolean launched=intercepted.await(8,TimeUnit.SECONDS);
+      note("Project probe heldMs="+duration);
+      check(launched,"project handoff");
       Bitmap frame=transition.get();
-      int held=pixels(before,pressed,box),released=pixels(before,frame,box);
+      int held=pixels(idle,pressed,box),released=pixels(before,frame,box);
       note("Project row changed samples during press="+held+" at ACTION_VIEW="+released);
       check(held>100 && released==0,"pressed frame visible at handoff");
+      if(idle!=before)idle.recycle();
       before.recycle();pressed.recycle();frame.recycle();
       expect("!document.querySelector('.lg-push') && document.querySelector('.project').getAttribute('aria-disabled')==='false'",
           "real touch release before external intent, no extras");

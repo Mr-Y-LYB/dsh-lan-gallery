@@ -413,7 +413,10 @@ function UpdateSheet({version, initial, close, closing, compact, lookup, holdOff
       h("div",{className:"more-updates"},
         h("button",{className:"disclosure-row","aria-expanded":showOptions,"aria-controls":"updateOptions",onClick:()=>setShowOptions(!showOptions)},
           productIcon("sliders"),h("span",{className:"more-title"},"更新设置",h("small",null,(config.auto?"自动安装开启":"自动安装关闭")+" · "+(config.notify?"通知已允许":"通知未开启"))),symbol(glyphs.arrow)),
-        h("div",{id:"updateOptions",hidden:!showOptions},
+        // Mount expanded controls as a fresh named region. Some WebViews
+        // retain a collapsed accessibility subtree when only hidden changes.
+        h("div",{id:"updateOptions",hidden:!showOptions,role:"region","aria-label":"更新选项"},
+          showOptions&&h(React.Fragment,null,
           h("div",{className:"update-controls"},
             h("button",{role:"switch",className:"auto-update","aria-label":"自动安装更新",
                 "aria-describedby":"autoHint","aria-checked":!!config.auto,disabled:authorizing,
@@ -429,11 +432,11 @@ function UpdateSheet({version, initial, close, closing, compact, lookup, holdOff
             config.restricted ? button("查看后台限制","应用设置",()=>preferences("/update/background"),"fix")
               : config.scheduled===false && h("button",{"aria-label":"重试后台调度",className:"fix"+(scheduleBusy?" lg-working":""),"aria-disabled":scheduleBusy||authorizing,onClick:retrySchedule},symbol(glyphs.refresh),scheduleBusy?"安排中":"重试")),
           scheduleHint&&!scheduleBusy&&h("small",{className:"schedule-hint",role:"status"},scheduleHint),
-          detail("help","检查与安装说明","打开或返回应用时对比 GitHub 和备用镜像。手动检查未发现新版时还会核对原始清单。重试后台调度只会重新注册系统任务，不会重复下载。下载自动回退，校验原签名后才会安装。后台任务约每 6 小时一次，执行时间由系统和网络决定。通知需单独授权。自动安装仅接受同包名、同签名的更高版本，可能需要系统确认。手动安装时请核对来源并保留旧应用。")),
+          detail("help","检查与安装说明","打开或返回应用时对比 GitHub 和备用镜像。手动检查未发现新版时还会核对原始清单。重试后台调度只会重新注册系统任务，不会重复下载。下载自动回退，校验原签名后才会安装。后台任务约每 6 小时一次，执行时间由系统和网络决定。通知需单独授权。自动安装仅接受同包名、同签名的更高版本，可能需要系统确认。手动安装时请核对来源并保留旧应用。"))),
         h("button",{className:"disclosure-row","aria-expanded":showHistory,"aria-controls":"updateHistory",onClick:()=>setShowHistory(!showHistory)},
           productIcon("history"),h("span",{className:"more-title"},"历史更新",h("small",null,"查看此前版本的更新内容")),symbol(glyphs.arrow)),
-        h("div",{id:"updateHistory",hidden:!showHistory},
-          ...logs.slice(1).map(([label,summary,text])=>detail(label.replace(/\./g,""),label,text,summary))))));
+        h("div",{id:"updateHistory",hidden:!showHistory,role:"region","aria-label":"历史版本"},
+          showHistory&&logs.slice(1).map(([label,summary,text])=>detail(label.replace(/\./g,""),label,text,summary))))));
 }
 function ExportSettings({version,openUpdates}) {
   const [state, update] = useState(null);
