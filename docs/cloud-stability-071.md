@@ -1,6 +1,6 @@
-# v0.7.1 候选验证计划
+# v0.7.1 发布验证记录
 
-此候选从已正式发布的 v0.7.0 演进。正式 Release、APK 下载链接和插件索引仍保持 70000；70000 的固定源码是 d7798c01f1f5aee41ed159a534d724bef9d80ca0。只有候选全量验证、原签名发布和镜像校验均完成，才同步正式版本记录。
+从 v0.7.0 演进，原 70000 固定源码是 d7798c01f1f5aee41ed159a534d724bef9d80ca0。v0.7.1 于 2027-01-01 14:35:09 UTC 正式发布，只在候选验证、原签名及镜像核对完成后同步本记录。
 
 ## 问题与改动范围
 
@@ -17,4 +17,12 @@
 - Android 11/15 使用一次性同证书从正式 70000 源码覆盖安装，校验旧数据/配对持久化、错签拒绝、独立进程的设备身份、真实前台更新流程；另保留旧调度权限检查。测试 APK 不使用正式签名。
 - 版本号 70100，对应 v0.7.1，不改变包名 cn.dsh.gallery.mobile 或既有签名环境。正式发布后核对稳定 Release 标签指向通过测试的完整提交、APK 与公开 SHA-256、原证书指纹、raw/CDN 镜像文件及更新清单。旧插件索引不提前新增未知提交。
 
-本文件为候选验证计划，不代表已完成正式 CI、发布或个人设备验证；结果和 Actions 链接将在真实验收后加入。
+上述为候选问题、改动范围和验证门禁。正式验证结果如下；不以合成数据测试代替个人设备验证。
+
+
+## 正式验收
+
+- 固定提交 [dc318956ce5e](https://github.com/Mr-Y-LYB/dsh-lan-gallery/tree/dc318956ce5e5e858547d9311d11a56f9444afac)。完整 Android 构建、WebView、Java/Wire 及新增顶部/查看器测试 [通过](https://github.com/Mr-Y-LYB/dsh-lan-gallery/actions/runs/53151179123)；Android 11/15 覆盖升级、错签拒绝、设备身份与旧调度检查、前台更新 [通过](https://github.com/Mr-Y-LYB/dsh-lan-gallery/actions/runs/53151179128)；原生 DSH Gateway、SQLite 持久会话与设备授权 [通过](https://github.com/Mr-Y-LYB/dsh-lan-gallery/actions/runs/53151179222)。
+- 原签名正式发布 [通过](https://github.com/Mr-Y-LYB/dsh-lan-gallery/actions/runs/53152093141)。公开 Release 标签指向相同提交。v0.7.1 [正式 APK](https://github.com/Mr-Y-LYB/dsh-lan-gallery/releases/tag/android-70100) 包名 cn.dsh.gallery.mobile，versionCode 70100，大小 305545 字节，SHA-256：aa5d40b9a7fb885910017d33f6d4e604260c73c496c98af5b01d6b511a6819bf。原证书 SHA-256：648bb80e18d3a07da6873abe88086b79202ffa8669cc06931bc000a4970f510d。与 GitHub 资产、公开校验文件、raw/CDN APK 镜像字节及 raw 更新清单核对一致；截至 2027-01-01T14:42:24.269468+00:00，jsDelivr 可变更新清单仍返回已验证的旧版本 70000（缓存传播中，不影响 70100 正式包或独立电脑索引）。手机可通过 GitHub/Raw 更新源或直接下载正式 APK 覆盖安装。
+- 保留既有索引版本与兼容范围；0.7.1 索引固定以上签名源码完整 SHA。签名与一次性同证书的模拟器覆盖测试彼此独立。
+- 云端模拟器与实际运行库测试不代表在用户物理手机、Windows 安装或所有第三方 DSH 版本/插件上的验证。没有以个人会话、真实模型请求或真实 ComfyUI 生图作为该云端验证数据；真实设备输入法、网络及主观动效流畅度依设备而异。
