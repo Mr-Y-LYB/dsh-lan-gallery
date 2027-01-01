@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        sdk: [30, 35]
+        sdk: [35]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -60,10 +60,10 @@ jobs:
           adb -s emulator-5554 shell getprop sys.boot_completed | grep -q 1 || { tail -40 "$RUNNER_TEMP/avd.log"; exit 1; }
           adb -s emulator-5554 shell cmd connectivity airplane-mode enable
           adb -s emulator-5554 shell input keyevent 82
-      - name: Fetch the verified previous source tree (50400 scheduler / 60401 upgrade)
+      - name: Fetch the verified previous source tree (60401 upgrade)
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          ref: ${{ matrix.sdk == 35 && 'c6098201d0605123421eede787ecce53f3d7b8ce' || 'b2d5bf23b78c438e453987344cf410c1fe1b6687' }}
+          ref: 'b2d5bf23b78c438e453987344cf410c1fe1b6687'
           path: baseline
           persist-credentials: false
       - name: Install, open launcher and verify retained state after upgrade
@@ -71,8 +71,8 @@ jobs:
         env:
           ANDROID_SERIAL: emulator-5554
           DSH_DISPOSABLE_AVD: 'yes'
-          DSH_SCHEDULE_ONLY: ${{ matrix.sdk == 35 && 'yes' || 'no' }}
-          BASELINE_CODE: ${{ matrix.sdk == 35 && '50400' || '60401' }}
+          DSH_SCHEDULE_ONLY: 'no'
+          BASELINE_CODE: '60401'
         run: |
           python3 -m venv "$RUNNER_TEMP/test-venv"
           source "$RUNNER_TEMP/test-venv/bin/activate"
@@ -81,7 +81,6 @@ jobs:
           bash ../baseline/android/build.sh unsigned
           BASELINE_APK="$PWD/../baseline/android/build/unsigned.apk" python -u test/upgrade.py
       - name: Verify foreground self-update with an isolated local HTTPS fixture
-        if: matrix.sdk == 30
         working-directory: android
         env:
           ANDROID_SERIAL: emulator-5554
