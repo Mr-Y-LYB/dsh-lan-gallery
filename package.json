@@ -1,6 +1,6 @@
 {
   "name": "dsh-lan-gallery",
-  "version": "0.6.6",
+  "version": "0.7.0",
   "description": "电脑图库与 ComfyUI 联动、手机独立对话工作台和桌面 DSH 授权会话桥接。",
   "type": "module",
   "main": "lib/index.js",

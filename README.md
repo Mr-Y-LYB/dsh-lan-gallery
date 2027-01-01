@@ -8,7 +8,7 @@
 <p align="center">
   <a href="https://github.com/Mr-Y-LYB/dsh-lan-gallery/releases/tag/android-60600"><img src="https://img.shields.io/badge/Android-v0.6.6-116D66?style=flat&amp;logo=android&amp;logoColor=white&amp;labelColor=193748" alt="Android 正式版 v0.6.6"></a>
   <a href="android/AndroidManifest.xml"><img src="https://img.shields.io/badge/Android-10%2B-0768B3?style=flat&amp;labelColor=193748" alt="最低 Android 10"></a>
-  <a href="https://raw.githubusercontent.com/Mr-Y-LYB/dsh-lan-gallery/main/index.json"><img src="https://img.shields.io/github/package-json/v/Mr-Y-LYB/dsh-lan-gallery/main?label=DSH&amp;color=0768B3&amp;labelColor=193748" alt="DSH 插件 v0.6.6"></a>
+  <a href="https://raw.githubusercontent.com/Mr-Y-LYB/dsh-lan-gallery/main/index.json"><img src="https://img.shields.io/badge/DSH-v0.6.6-0768B3?labelColor=193748" alt="DSH 插件 v0.6.6"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/Mr-Y-LYB/dsh-lan-gallery?label=License&amp;color=116D66&amp;labelColor=193748" alt="MIT 许可证"></a>
   <a href="https://github.com/Mr-Y-LYB/dsh-lan-gallery/actions/workflows/android.yml"><img src="https://img.shields.io/github/actions/workflow/status/Mr-Y-LYB/dsh-lan-gallery/android.yml?branch=main&amp;label=Android%20CI&amp;labelColor=193748" alt="Android 主分支构建状态"></a>
 </p>
@@ -22,6 +22,10 @@
   <a href="#首次配对">首次配对</a>　·　
   <a href="#文档">文档</a>
 </p>
+
+## v0.7.0 开发候选
+
+当前分支正在验证设备级远控授权、真实会话识别和手机自主会话切换。图库配对本身不代表远控授权；旧的单会话授权不得自动扩大范围。桌面 DSH 原有权限和工具审批仍由 DSH 管理。本页下方的下载链接与插件索引仍指向已验证的正式版本，候选尚未发布。
 
 ## 选对安装入口
 

@@ -57,6 +57,7 @@ jobs:
           python -m pip install 'playwright==1.51.0' 'pillow==11.3.0'
           export CHROMIUM="$(command -v google-chrome)"
           bash test/run.sh
+          python test/device_sessions.py
       - name: Build and check unsigned production APK
         id: pack
         working-directory: android

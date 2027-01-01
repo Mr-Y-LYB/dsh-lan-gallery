@@ -27,6 +27,7 @@ import org.json.*;
 /** A packaged UI. No localhost listener, remote pages, file access or remote JavaScript. */
 public final class MainActivity extends Activity {
   static final String ORIGIN = "https://gallery.invalid", ALIAS = "gallery.pair.v1";
+  private static final String CHAT_IDENTITY_ALIAS="gallery.chat.device.v1";
   static final String API = "/api/lan-gallery/";
   private WebView view;
   private PromptApi promptApi;
@@ -84,6 +85,23 @@ public final class MainActivity extends Activity {
 
   private Wire wire(byte[] key) {
     return new Wire(key, url -> (javax.net.ssl.HttpsURLConnection) new URL(url).openConnection());
+  }
+
+  // A secret generated and held by AndroidKeyStore, never stored in the WebView.
+  // Pairing-code changes cannot reuse this authenticated phone identity.
+  private void enableChatIdentity(Wire connection,boolean renew) throws Exception {
+    KeyStore ks=KeyStore.getInstance("AndroidKeyStore");ks.load(null);
+    if(renew&&ks.containsAlias(CHAT_IDENTITY_ALIAS))ks.deleteEntry(CHAT_IDENTITY_ALIAS);
+    if(!ks.containsAlias(CHAT_IDENTITY_ALIAS)){
+      KeyGenerator generator=KeyGenerator.getInstance("HmacSHA256","AndroidKeyStore");
+      generator.init(new KeyGenParameterSpec.Builder(CHAT_IDENTITY_ALIAS,KeyProperties.PURPOSE_SIGN)
+          .setKeySize(256).setDigests(KeyProperties.DIGEST_SHA256).build());
+      generator.generateKey();
+    }
+    Mac mac=Mac.getInstance("HmacSHA256");
+    mac.init(ks.getKey(CHAT_IDENTITY_ALIAS,null));
+    mac.update("dsh-gallery/chat-device/v1/".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    connection.setChatDeviceProof(hex(mac.doFinal(connection.key)));
   }
 
   private byte[] wrap(byte[] data, boolean save) throws Exception {
@@ -171,6 +189,7 @@ public final class MainActivity extends Activity {
             if (pairFile.exists()) {
               gallery =
                   new Gallery(wire(wrap(Files.readAllBytes(pairFile.toPath()), false)), cache);
+              try{enableChatIdentity(gallery.wire,false);}catch(Exception unavailable){/* Gallery remains usable; chat fails closed. */}
               // Finish a cleanup interrupted during a pairing switch.
               File[] old = cache.listFiles();
               if (old != null) for (File f : old) if (!f.equals(gallery.root)) Gallery.remove(f);
@@ -666,18 +685,20 @@ public final class MainActivity extends Activity {
         if (next != null) {
           Gallery replacement = new Gallery(next, cache);
           Gallery.atomic(pairFile, wrap(next.key, true));
-          if (g != null) g.close(!Arrays.equals(next.key, g.wire.key));
+          try{enableChatIdentity(next,true);}catch(Exception unavailable){/* Gallery remains usable; chat fails closed. */}
+          if (g != null) {g.wire.setChatDeviceProof(null);g.close(!Arrays.equals(next.key, g.wire.key));}
           File[] old = cache.listFiles();
           if (old != null) for (File f : old) if (!f.equals(replacement.root)) Gallery.remove(f);
           gallery = replacement;
         } else {
           Files.deleteIfExists(pairFile.toPath());
-          if (g != null) g.close(true);
+          if (g != null) {g.wire.setChatDeviceProof(null);g.close(true);}
           gallery = null;
           Gallery.remove(cache);
           KeyStore ks = KeyStore.getInstance("AndroidKeyStore");
           ks.load(null);
           ks.deleteEntry(ALIAS);
+          if(ks.containsAlias(CHAT_IDENTITY_ALIAS))ks.deleteEntry(CHAT_IDENTITY_ALIAS);
         }
         for (Call other : calls.values()) if (other != call) other.stop();
         for (Call other : images) other.stop();
@@ -737,8 +758,17 @@ public final class MainActivity extends Activity {
     }
     if(path.equals("/chat")){
       String op=input.optString("op");
-      if(!op.matches("ping|snapshot|submit|stop|draw_result|models|model_select|new_session|fork_session"))throw new RemoteError("不支持的会话操作");
-      if(!op.equals("ping")&&!input.optString("grant").matches(ID))throw new RemoteError("请先在电脑授权会话");
+      if(!g.wire.hasChatDeviceIdentity())throw new RemoteError("手机安全身份不可用，请重新配对");
+      input.remove("deviceProof");
+      if(!op.matches("ping|directory|select_session|snapshot|submit|stop|draw_result|models|model_select|new_session|fork_session"))throw new RemoteError("不支持的会话操作");
+      if(!op.matches("ping|directory|select_session|new_session")&&!input.optString("grant").matches(ID))throw new RemoteError("请先在电脑授权会话");
+      if(input.has("grant")&&!input.optString("grant").matches(ID))throw new RemoteError("会话授权无效");
+      if(input.has("session")&&!input.optString("session").matches("[A-Za-z0-9_-]{1,100}"))throw new RemoteError("会话编号无效");
+      if(op.equals("select_session")&&!input.optString("target").matches("[A-Za-z0-9_-]{1,100}"))throw new RemoteError("会话编号无效");
+      if(input.has("directoryGrant")&&!input.optString("directoryGrant").matches(ID))throw new RemoteError("设备授权无效");
+      if(input.has("model")&&!input.optString("model").matches(ID))throw new RemoteError("模型编号无效");
+      if(op.equals("new_session"))for(String field:new String[]{"workspace","preset"})
+        if(input.has(field)&&!input.optString(field).matches("[A-Za-z0-9_-]{1,100}"))throw new RemoteError("工作区或预设无效");
       if(op.equals("submit")||op.equals("stop")||op.equals("draw_result")||op.equals("model_select")||op.equals("new_session")||op.equals("fork_session")){
         if(!input.optString("task").matches(ID))throw new RemoteError("会话任务编号无效");
       }

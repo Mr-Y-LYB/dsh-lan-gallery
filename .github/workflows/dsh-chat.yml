@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main, 'android/v*']
-    paths: ['lib/chat.js', 'lib/index.js', 'lib/remote.js', 'lib/comfy.js', 'lib/draw-*.js', 'lib/generation.js', 'test/dsh-runtime.mjs', 'test/draw-runtime.mjs', 'test/remote-parity.mjs', 'test/draw-review.mjs', 'test/gallery-prompts.mjs', 'test/gallery-loopback.mjs', 'test/native-delivered.mjs', 'test/long-turn.mjs', 'test/local-route.mjs', 'test/fork-session.mjs', '.github/workflows/dsh-chat.yml']
+    paths: ['lib/chat.js', 'lib/session-label.js', 'lib/device-trust.js', 'lib/device-access.js', 'test/device-access.mjs', 'lib/native-remote.js', 'test/device-trust.mjs', 'test/native-remote.mjs', 'test/v070-*', 'lib/index.js', 'lib/remote.js', 'lib/comfy.js', 'lib/draw-*.js', 'lib/generation.js', 'test/dsh-runtime.mjs', 'test/draw-runtime.mjs', 'test/remote-parity.mjs', 'test/draw-review.mjs', 'test/gallery-prompts.mjs', 'test/gallery-loopback.mjs', 'test/native-delivered.mjs', 'test/long-turn.mjs', 'test/local-route.mjs', 'test/fork-session.mjs', '.github/workflows/dsh-chat.yml']
 permissions:
   contents: read
 jobs:
@@ -22,7 +22,7 @@ jobs:
         run: |
           node -v
           test "$(node -p 'process.versions.node.split(".")[0]')" -ge 24
-          npm install --prefix "$RUNNER_TEMP/dsh-fixture" --ignore-scripts --no-audit --no-fund @deepseek-ai/dsh-agent-loop-testkit@0.4.0-rc.2 @deepseek-ai/dsh-attachment-local@0.4.0-rc.2 sharp@0.35.5
+          npm install --prefix "$RUNNER_TEMP/dsh-fixture" --ignore-scripts --no-audit --no-fund @deepseek-ai/dsh-agent-loop-testkit@0.4.0-rc.2 @deepseek-ai/dsh-attachment-local@0.4.0-rc.2 sharp@0.35.5 @deepseek-ai/dsh-api-session-controller@0.4.0-rc.2 @deepseek-ai/dsh-api-gateway@0.4.0-rc.2 @deepseek-ai/dsh-api-remote-access@0.4.0-rc.2 @deepseek-ai/dsh-typert-registry@0.4.0-rc.2 @deepseek-ai/dsh-client-connection@0.4.0-rc.2 @deepseek-ai/dsh-api-settings-controller@0.4.0-rc.2
           ln -s "$RUNNER_TEMP/dsh-fixture/node_modules" node_modules
           python3 -m venv "$RUNNER_TEMP/dsh-preview-venv"
           "$RUNNER_TEMP/dsh-preview-venv/bin/python" -m pip install 'pillow==11.3.0'
@@ -30,6 +30,10 @@ jobs:
           echo "$RUNNER_TEMP/dsh-preview-venv/bin" >> "$GITHUB_PATH"
       - name: Exercise real AgentLoop, native attachment and tool permission
         run: |
+          node test/device-trust.mjs
+          node test/device-access.mjs
+          node test/native-remote.mjs
+          node test/v070-real-runtime.mjs
           node test/long-turn.mjs
           node test/local-route.mjs
           node test/fork-session.mjs

@@ -68,7 +68,7 @@ let server,proxy,handler,pairedReader,ready;
 const native=fetch,logs=[];
 async function local(path,method="GET"){
   let body;
-  await handler({method,url:"/api/lan-gallery"+path,headers:{"x-gallery-action":"pair"}},{
+  await handler({method,socket:{remoteAddress:"127.0.0.1"},url:"/api/lan-gallery"+path,headers:{"x-gallery-action":"pair"}},{
     writeHead(status){assert.equal(status,200)},end(bytes){body=bytes}
   });
   return JSON.parse(body);

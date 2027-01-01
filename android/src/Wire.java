@@ -46,6 +46,23 @@ final class Wire {
   }
 
   final Transport transport;
+  // Native-only, derived from an AndroidKeyStore key for the active pairing.
+  private volatile String chatDeviceProof;
+
+  void setChatDeviceProof(String proof) {
+    if(proof!=null&&!proof.matches("[a-f0-9]{64}"))throw new IllegalArgumentException("invalid identity");
+    chatDeviceProof=proof;
+  }
+
+  boolean hasChatDeviceIdentity(){return chatDeviceProof!=null;}
+  private JSONObject chatFrame(JSONObject source)throws JSONException {
+    if(source==null)return null;
+    JSONObject frame=new JSONObject(source.toString());
+    // WebView never supplies its own authenticated principal.
+    frame.remove("deviceProof");
+    if(chatDeviceProof!=null)frame.put("deviceProof",chatDeviceProof);
+    return frame;
+  }
 
   Wire(byte[] key, Transport transport) {
     this.key = key;
@@ -271,12 +288,16 @@ final class Wire {
   }
 
   private Reply chatUpload(Call call,JSONObject input)throws Exception {
-    byte[] bytes=input.toString().getBytes(UTF_8);
+    // The nested payload is independently scoped by session/grant and never carries a supplied credential.
+    JSONObject nested=new JSONObject(input.toString());nested.remove("deviceProof");
+    byte[] bytes=nested.toString().getBytes(UTF_8);
     if(bytes.length>4*1024*1024)throw new RemoteError("对话附件超过 4 MiB，请减少图片或文字");
     String task=input.getString("task"),grant=input.getString("grant");
+    String session=input.optString("session","");
     try{
       JSONObject begin=new JSONObject().put("op","begin").put("task",task).put("grant",grant)
         .put("size",bytes.length).put("digest",hex(MessageDigest.getInstance("SHA-256").digest(bytes)));
+      if(!session.isEmpty())begin.put("session",session);
       JSONObject ready=send(call,"/chat",begin,0,null,true).json();
       int total=(bytes.length+PIECE-1)/PIECE,start=ready.getInt("next");
       if(ready.getInt("part")!=PIECE||start<0||start>total)throw new RemoteError("电脑返回无效上传状态");
@@ -284,9 +305,12 @@ final class Wire {
         call.check();byte[] part=Arrays.copyOfRange(bytes,i*PIECE,Math.min(bytes.length,(i+1)*PIECE));
         JSONObject frame=new JSONObject().put("op","piece").put("task",task).put("grant",grant)
           .put("index",i).put("data",Base64.getUrlEncoder().withoutPadding().encodeToString(part));
+        if(!session.isEmpty())frame.put("session",session);
         if(send(call,"/chat",frame,0,null,true).json().getInt("next")!=i+1)throw new RemoteError("对话分片未确认");
       }
-      return send(call,"/chat",new JSONObject().put("op","finish").put("task",task).put("grant",grant),0,null,true);
+      JSONObject finish=new JSONObject().put("op","finish").put("task",task).put("grant",grant);
+      if(!session.isEmpty())finish.put("session",session);
+      return send(call,"/chat",finish,0,null,true);
     }finally{Arrays.fill(bytes,(byte)0);}
   }
 
@@ -307,7 +331,7 @@ final class Wire {
             .put("path", path)
             .put("time", System.currentTimeMillis())
             .put("id", id)
-            .put("input", input);
+            .put("input", path.equals("/chat") ? chatFrame(input) : input);
     if (count > 0) req.put("count", count);
     byte[] plainRequest = req.toString().getBytes(UTF_8);
     // AES-GCM envelope carries a 12-byte nonce and a 16-byte tag.
@@ -378,17 +402,19 @@ final class Wire {
         if (op.equals("submit") || op.equals("finish")) {
           String task = input.getString("task"), grant = input.getString("grant");
           try {
-            Reply reply = request(call, path, new JSONObject().put("op","snapshot")
-                .put("grant",grant).put("receipt",task));
+            JSONObject receipt=new JSONObject().put("op","snapshot").put("grant",grant).put("receipt",task);
+            if(input.has("session"))receipt.put("session",input.getString("session"));
+            Reply reply = request(call,path,receipt);
             JSONObject state = reply.json();
-            if (!state.optBoolean("available") || !grant.equals(state.optString("grant")))
+            if (!state.optBoolean("available") || !grant.equals(state.optString("grant")) ||
+                input.has("session")&&!input.getString("session").equals(state.optString("session")))
               throw new RemoteError("会话授权已变化");
             if (task.equals(state.optString("receipt"))) return reply;
           } catch (IOException unavailable) {
             call.check();
           }
         }
-        if (!op.matches("ping|snapshot|models|draw_result|begin|piece"))
+        if (!op.matches("ping|directory|snapshot|models|draw_result|begin|piece"))
           throw new RemoteError("未收到电脑确认，请核对会话。操作不会自动重发");
       }
       if (retry && !delete && !path.startsWith("/v/")) {

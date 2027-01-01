@@ -358,6 +358,7 @@ function UpdateSheet({version, initial, close, closing, compact, lookup, holdOff
       h("ul",{id:"offerNotes"},...updateItems(result.notes).map((x,i)=>h("li",{key:i},x))),
       h(InstallNow,{key:result.code,beginInstall,offer:result,compact:true,close})));
   const logs=[
+    ["v0.7.0","可信设备远控","电脑端一次明确授权后可在手机端选择原生会话、新建和切换模型；保留电脑端原生审批。"],
     ["v0.6.6","更新、远控与离线图库","手动检查补查原始清单，原生远控断线后恢复同一会话，已替换的旧图不再沿用。"],
     ["v0.6.5","失效历史结果收纳","已完成但原图不可用的历史任务结束等待，默认折叠。"],
     ["v0.6.4","长任务、原生会话及输入法修正","修复消息关联和微信输入法；新增原生上下文继承，电脑 DSH 纯远控。"],
@@ -373,6 +374,7 @@ function UpdateSheet({version, initial, close, closing, compact, lookup, holdOff
     ["v0.5.1","独立图库与生图","支持加密配对、离线原图、预览与参数并行加载、导出目录和更新检测。"]
   ];
   const currentNotes={
+    "v0.7.0":["通过电脑确认的设备身份连接 DSH，可在手机选择会话或新建独立对话。","显示原生会话标题及状态，模型与历史按会话区分。","电脑端保留原生工具权限及审批；可撤销设备授权。"],
     "v0.6.6":["手动检查更新会核对原始清单，恢复网络后可继续查看图片参数。","电脑 DSH 断线后重连同一会话，未收到确认时不会自动重发。","改进长草稿输入、离线图替换检查和自动安装选项的无障碍操作。"],
     "v0.6.5":["历史生图已完成但原图被删除、移动或替换时，不再无限等待。","默认收纳失效记录，允许查看或隐藏，不删除原图、聊天和任务历史。","电脑 DSH 仍为纯远控，独立生图不受影响。"],
     "v0.6.4":["修复 DSH 长任务生图消息关联和任务恢复。","电脑 DSH 原样中继，不注入生图工具，不改变原有插件与渠道。","新增原生会话分支，明确选择继承上下文或新建空会话。","优化微信输入法重新进入会话时的输入连接。"],
@@ -658,6 +660,23 @@ function PromptModes({mode,select,busy}){
       mode===id&&h("span",{className:"choice-frame","aria-hidden":true}))));
 }
 const chatDrafts={api:"",dsh:""};
+// Avoid plaintext persistence in localStorage. Each confirmed device and native
+// session owns its own in-process draft and lost-response receipt.
+const desktopDrafts=new Map(), desktopReceipts=new Map();
+function remoteDraftKey(r){
+  return r?.available&&r?.session?
+    (r.deviceMode?"device:"+r.session:"legacy:"+r.session+":"+r.grant):null;
+}
+function sessionRequest(r){
+  return r?.deviceMode?{session:r.session,grant:r.grant}:{grant:r?.grant};
+}
+function newChatTask(){return Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,"0")).join("");}
+function clearDesktopDrafts(){desktopDrafts.clear();desktopReceipts.clear();}
+function rememberDesktop(map,key,value){
+  if(!key)return;
+  map.delete(key);
+  if(value){map.set(key,value);while(map.size>50)map.delete(map.keys().next().value);}
+}
 let apiChatSelection; // undefined: first visit; null: intentionally new conversation
 // Lucian UX/UI Prompt #028 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#028
 function sizeChatDraft(node){
@@ -735,7 +754,7 @@ function ChatTools({tools}){
 // A tool return is not an image completion. Keep preview requests in this view,
 // never in localStorage or the independent API conversation.
 const chatJobTerminal=new Set(["done","failed","cancelled"]);
-function ChatDrawJob({job,grant,auto,waiting=false,settled}){
+function ChatDrawJob({job,grant,session,auto,waiting=false,settled}){
   const [preview,setPreview]=useState(null),[loading,setLoading]=useState(false),[error,setError]=useState("");
   const active=useRef(null);
   const {task,state,phase,code}=job;
@@ -743,7 +762,7 @@ function ChatDrawJob({job,grant,auto,waiting=false,settled}){
     if(active.current||state!=="done")return;
     const controller=new AbortController();active.current=controller;setLoading(true);setError("");
     try{
-      const r=await request("/chat",{signal:controller.signal,data:{op:"draw_result",grant,task}});
+      const r=await request("/chat",{signal:controller.signal,data:{op:"draw_result",grant,task,...(session?{session}:{})}});
       if(controller.signal.aborted)return;
       if(r.task!==task||r.state!=="done"||typeof r.preview!=="string"||r.preview.length>23000||
          !/^[A-Za-z0-9+/]+={0,2}$/.test(r.preview)||
@@ -753,8 +772,8 @@ function ChatDrawJob({job,grant,auto,waiting=false,settled}){
       setPreview({data:r.preview,width:r.width,height:r.height});
     }catch(_){if(!controller.signal.aborted)setError("预览连接中断，请重试。")}
     finally{if(active.current===controller){active.current=null;if(!controller.signal.aborted){setLoading(false);settled?.(task)}}}
-  },[grant,task,state,settled]);
-  useEffect(()=>()=>{active.current?.abort();active.current=null},[grant,task,state]);
+  },[grant,session,task,state,settled]);
+  useEffect(()=>()=>{active.current?.abort();active.current=null},[grant,session,task,state]);
   useEffect(()=>{if(auto&&state==="done"&&!preview)load()},[auto,state,load]);
   const measured=state==="running"&&phase==="steps"&&Number.isSafeInteger(job.value)&&Number.isSafeInteger(job.max)&&job.max>0&&job.value>=0&&job.value<=job.max;
   const label=state==="done"?"生成完成":state==="failed"?(job.completed&&code==="result_unavailable"?"原图已不可用":job.submitted===false?"未提交":"生成失败"):state==="cancelled"?"已取消":
@@ -778,7 +797,7 @@ function ChatDrawJob({job,grant,auto,waiting=false,settled}){
       h("button",{className:"tonal chat-preview-action",disabled:loading,onClick:load,"aria-label":loading?"正在加载预览":undefined},loading?h("span",{className:"lg-spinner","aria-hidden":true}):error?"重试预览":"查看预览")),
     error&&h("small",{className:"chat-draw-detail",role:"status"},error));
 }
-function ChatDrawBatch({rows,grant,autoTasks,settled}){
+function ChatDrawBatch({rows,grant,session,autoTasks,settled}){
   const count=rows[0].count,finished=rows.filter(j=>chatJobTerminal.has(j.state)).length;
   const complete=finished===count,done=rows.filter(j=>j.state==="done");
   const unavailable=rows.filter(j=>j.state==="failed"&&j.completed&&j.code==="result_unavailable").length;
@@ -787,7 +806,7 @@ function ChatDrawBatch({rows,grant,autoTasks,settled}){
     h("div",{className:"chat-draw-batch-title"},productIcon("image"),h("strong",{role:"status"},complete?
       "本批已结束 · 成功 "+done.length+" · 失败 "+failed+" · 取消 "+(count-done.length-failed-unavailable)+(unavailable?" · 原图不可用 "+unavailable:" "):
       "批量生图 · 已结束 "+finished+" / "+count+" · 全部结束后展示结果")),
-    h("div",{className:"chat-draw-batch-grid"},...rows.map(job=>h(ChatDrawJob,{key:job.task,job,grant,waiting:!complete,settled,auto:autoTasks.includes(job.task)}))));
+    h("div",{className:"chat-draw-batch-grid"},...rows.map(job=>h(ChatDrawJob,{key:job.task,job,grant,session,waiting:!complete,settled,auto:autoTasks.includes(job.task)}))));
 }
 function chatDrawGroups(jobs){
   const valid=Array.isArray(jobs)?jobs.filter(j=>j?.source==="dshgallery"&&/^[a-f0-9]{32}$/.test(j.task)&&
@@ -836,7 +855,7 @@ function ChatDeliveredImage({row,index,visible}){
     failed?h("button",{className:"tonal",onClick:()=>{setFailed(false);setRetry(x=>x+1)}},"重试预览"):null,
     h("small",null,"第 "+(index+1)+" 张"));
 }
-function ChatDrawJobs({units,grant,visible,delivered=[]}){
+function ChatDrawJobs({units,grant,session,visible,delivered=[]}){
   // This pane is not mounted before the user opens it. Keep the previews only
   // in the current grant and limit automatic preview requests across all jobs.
   const [loaded,setLoaded]=useState([]);
@@ -853,8 +872,8 @@ function ChatDrawJobs({units,grant,visible,delivered=[]}){
   return h(React.Fragment,null,delivered.length>0&&h(ChatDelivered,{rows:delivered,visible}),hidden.length>0&&h("button",{className:"tonal",onClick:()=>setShowUnavailable(v=>!v),"aria-expanded":showUnavailable},showUnavailable?"隐藏失效记录":"查看已隐藏的失效记录（"+hidden.flat().length+" 项）"),valid.length>0&&h("section",{className:"chat-draw-jobs","aria-label":"Dshgallery 本地生图任务","data-grid":shown.filter(r=>r.length===1&&r[0].state==="done").length>1},
     h("div",{className:"chat-draw-title"},h("span",null,"本机生图"),h("small",null,valid.filter(j=>j.state==="done").length+" 张完成 · "+valid.length+" 项")),
     ready.length>0&&h("p",{className:"chat-results-note"},"原图已自动入图库"),
-    ...shown.map(rows=>rows.length>1?h(ChatDrawBatch,{key:grant+rows[0].task,rows,grant,autoTasks,settled}):
-      h(ChatDrawJob,{key:grant+rows[0].task,job:rows[0],grant,settled,auto:autoTasks.includes(rows[0].task)}))));
+    ...shown.map(rows=>rows.length>1?h(ChatDrawBatch,{key:grant+rows[0].task,rows,grant,session,autoTasks,settled}):
+      h(ChatDrawJob,{key:grant+rows[0].task,job:rows[0],grant,session,settled,auto:autoTasks.includes(rows[0].task)}))));
 }
 // WebView handles normal focus and composition. After a genuine composer tap,
 // check only if the same editor is still idle after the native keyboard has
@@ -930,7 +949,7 @@ function ChatModelCatalog({models,working,changeModel}){
 function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBusy}){
   const [sessions,setSessions]=useState([]),[current,setCurrent]=useState(null),[history,setHistory]=useState(false),[historyReady,setHistoryReady]=useState(false);
   const [remote,setRemote]=useState(null),[note,setNote]=useState(""),[working,setWorking]=useState(false),[generating,setGenerating]=useState(false);
-  const draftBuffer=useRef(chatDrafts[engine]||""),draftField=useRef(null),draftFlag=useRef(!!draftBuffer.current.trim());
+  const draftBuffer=useRef(engine==="dsh"?"":chatDrafts[engine]||""),draftField=useRef(null),draftFlag=useRef(!!draftBuffer.current.trim()),draftKey=useRef(null);
   const [hasDraft,setHasDraft]=useState(draftFlag.current),[sendingDraft,setSendingDraft]=useState(""),[remoteSending,setRemoteSending]=useState(false);
   const [image,setImage]=useState(null),[live,setLive]=useState("");
   const attachDraft=useCallback(node=>{draftField.current=node;if(node){node.value=draftBuffer.current;requestAnimationFrame(()=>sizeChatDraft(node))}},[]);
@@ -957,23 +976,52 @@ function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBus
     return()=>{observer.disconnect();field.removeEventListener("focus",fit)};
   },[activeTab,showResults]);
   const inputDraft=value=>{
-    chatDrafts[engine]=value;draftBuffer.current=value;
+    if(remoteMode)rememberDesktop(desktopDrafts,draftKey.current,value);
+    else chatDrafts[engine]=value;
+    draftBuffer.current=value;
     const next=!!value.trim();if(next!==draftFlag.current){draftFlag.current=next;setHasDraft(next)}
   };
   const setDraft=value=>{inputDraft(value);if(draftField.current){draftField.current.value=value;sizeChatDraft(draftField.current)}};
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;pending.current?.abort();pollAbort.current?.abort();cancelAnimationFrame(frame.current)}},[]);
   function acceptRemote(r,full=false){
+    if(!mounted.current||!r||typeof r!=="object")return;
+    // Never paint a transcript from a malformed or unauthorised device-mode reply.
+    if(r.deviceMode&&r.trusted!==true)r={deviceMode:true,trusted:false,available:false,deviceFingerprint:r.deviceFingerprint,message:r.message};
+    if(r.deviceMode&&r.available&&(typeof r.grant!=="string"||typeof r.session!=="string"||!/^[a-f0-9]{32}$/.test(r.grant)||!/^[A-Za-z0-9_-]{1,100}$/.test(r.session)))
+      r={deviceMode:true,trusted:false,available:false,deviceFingerprint:r.deviceFingerprint};
     const old=remoteRef.current;
-    if(!r.available||old&&old.grant!==r.grant){
+    const identity=r.deviceFingerprint||old?.deviceFingerprint;
+    if(old?.deviceMode&&old.deviceFingerprint&&r.deviceFingerprint&&old.deviceFingerprint!==r.deviceFingerprint)clearDesktopDrafts();
+    if(r.deviceMode&&r.trusted!==true)clearDesktopDrafts();
+    const nextBase=r.deviceMode&&r.trusted?{
+      ...r,deviceFingerprint:identity,
+      directoryGrant:r.directoryGrant??old?.directoryGrant,
+      sessionList:r.sessionList??old?.sessionList??[],
+      workspaces:r.workspaces??old?.workspaces??[],
+      presets:r.presets??old?.presets??[]
+    }:r;
+    const nextKey=remoteDraftKey(nextBase),sessionChanged=old?.session!==r.session||old?.grant!==r.grant;
+    // The legacy client preserved its last local draft while awaiting the same
+    // explicit session. It remains disabled until that exact session returns.
+    const keepLegacyDraft=!r.available&&!r.deviceMode&&!old?.deviceMode&&draftKey.current?.startsWith("legacy:");
+    if(sessionChanged||old?.trusted!==r.trusted||old?.deviceFingerprint!==nextBase.deviceFingerprint){
       setResultGrant(null);setOpenedGrant(null);setManagement(null);setEdit(null);setNote("");
-      sendTask.current=null;entry.current=null;scrollNear.current=true;
+      sendTask.current=null;entry.current=null;scrollNear.current=true;savedScroll.current=0;
+      setImage(null);setSendingDraft("");setRemoteSending(false);
+      if(!keepLegacyDraft&&nextKey!==draftKey.current){
+        draftKey.current=nextKey;
+        setDraft(desktopDrafts.get(nextKey)||"");
+      }
+      if(r.available)sendTask.current=desktopReceipts.get(nextKey)||null;
     }
-    if(!r.available){remoteRef.current=null;setRemote(null);return;}
-    const same=old?.grant===r.grant&&!full;
+    if(!r.available){
+      remoteRef.current=r.deviceMode?nextBase:null;setRemote(r.deviceMode?nextBase:null);return;
+    }
+    const same=old?.grant===r.grant&&old?.session===r.session&&!full;
     const messages=same?[...(old.messages||[])]:[];
     const ids=new Set(messages.map(m=>m.id));
     for(const m of r.messages||[])if(!ids.has(m.id)){messages.push(m);ids.add(m.id)}
-    const next={...r,messages:messages.slice(-80)};
+    const next={...nextBase,messages:messages.slice(-80)};
     remoteRef.current=next;setRemote(next);
   }
   // Keep the incremental cursor privately, but never paint a previous grant
@@ -1003,7 +1051,7 @@ function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBus
       controller=new AbortController();pollAbort.current=controller;
       const old=remoteRef.current;
       try{
-        const r=await request("/chat",{signal:controller.signal,data:old?{op:"snapshot",grant:old.grant,after:old.cursor}:{op:"ping"}});
+        const r=await request("/chat",{signal:controller.signal,data:old?.available?{op:"snapshot",...sessionRequest(old),after:old.cursor}:{op:"ping"}});
         if(!alive||controller.signal.aborted||remoteRef.current!==old)return;
         acceptRemote(r,!old);setOnline(true);setPollError("");
       }catch(e){
@@ -1044,7 +1092,7 @@ function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBus
   },[showResults]);
   // The shipped desktop reports a revoked snapshot as a 409 via the text bridge.
   function grantLost(e){
-    return e.message==="会话未授权或已更换，请重新连接"||e.message==="会话授权已变化";
+    return e.message==="会话未授权或已更换，请重新连接"||e.message==="会话授权已变化"||e.message==="设备未授权或授权已撤销"||e.message==="会话授权已变化，请重新选择"||e.message==="会话列表已过期，请刷新"||e.message==="电脑拒绝了请求"||e.message==="授权已变化，请重新连接";
   }
   async function doAction(work){
     if(pending.current)return;
@@ -1068,7 +1116,7 @@ function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBus
   function chooseModel(){
     const grant=remoteRef.current?.grant;
     return doAction(async signal=>{
-      const r=await request("/chat",{signal,data:{op:"models",grant}});
+      const r=await request("/chat",{signal,data:{op:"models",...sessionRequest(remoteRef.current)}});
       if(remoteRef.current?.grant===grant)setManagement({type:"models",grant,models:r.models||[]});
     })
   }
@@ -1076,35 +1124,79 @@ function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBus
     const grant=management?.grant;
     if(!grant||remoteRef.current?.grant!==grant)return;
     return doAction(async signal=>{
-      const r=await request("/chat",{signal,data:{op:"model_select",grant,task:id}});
+      const original=remoteRef.current;
+      const r=await request("/chat",{signal,data:{op:"model_select",...sessionRequest(original),...(original?.deviceMode?{model:id,task:newChatTask()}:{task:id})}});
+      if(signal.aborted||!r.available||r.session!==original.session||r.grant!==original.grant)throw Error("模型切换尚未确认，请在电脑查看");
       acceptRemote(r,true);setManagement(null);showToast("电脑会话模型已切换");
     })
   }
+  function selectRemote(target){
+    const original=remoteRef.current;
+    if(!original?.deviceMode||!original.trusted)return;
+    return doAction(async signal=>{
+      const r=await request("/chat",{signal,data:{op:"select_session",target,directoryGrant:original.directoryGrant}});
+      if(signal.aborted)return;
+      if(!r.available||r.session!==target)throw Error("会话尚未确认，请重新查看列表");
+      acceptRemote(r,true);setManagement(null);setOnline(true);
+      showToast("已连接电脑会话");
+    });
+  }
+  function openDirectory(){
+    const original=remoteRef.current;
+    if(!original?.trusted)return;
+    return doAction(async signal=>{
+      const r=await request("/chat",{signal,data:{op:"directory",directoryGrant:original.directoryGrant}});
+      if(signal.aborted)return;
+      if(!r.trusted){acceptRemote(r,true);return;}
+      // Directory responses may omit the selected transcript. Keep only the
+      // directory metadata here; never replace the visible history with a list.
+      const next={...original,...Object.fromEntries(["sessionList","workspaces","presets","directoryGrant"].filter(k=>r[k]!==undefined).map(k=>[k,r[k]]))};
+      remoteRef.current=next;setRemote(next);
+      setManagement({type:"directory"});
+    });
+  }
   function newRemote(inherit=false){
-    const grant=management?.grant;
-    if(!grant||remoteRef.current?.grant!==grant)return;
-    const task=Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,"0")).join("");
+    const original=remoteRef.current,grant=management?.grant;
+    if(!original?.deviceMode&&(!grant||original?.grant!==grant))return;
+    if(original?.deviceMode&&!original.trusted)return;
+    const task=newChatTask(),choices=management;
     setManagement(null);
     return doAction(async signal=>{
-      const r=await request("/chat",{signal,data:{op:inherit?"fork_session":"new_session",grant,task}});
-      if(!r.available||r.grant===grant)throw Error("新会话尚未确认，请在电脑查看");
-      acceptRemote(r,true);showToast(inherit?"已继承原会话上下文":"已新建电脑会话");
-    })
+      const selected=inherit||!original.deviceMode?sessionRequest(original):{};
+      const data={op:inherit?"fork_session":"new_session",...selected,task};
+      if(original.deviceMode)data.directoryGrant=original.directoryGrant;
+      if(!inherit&&original.deviceMode){
+        if(choices?.workspace)data.workspace=choices.workspace;
+        if(choices?.preset)data.preset=choices.preset;
+      }
+      const r=await request("/chat",{signal,data});
+      if(signal.aborted)return;
+      if(!r.available||r.session===original.session||r.grant===grant)throw Error("新会话尚未确认，请在电脑查看");
+      acceptRemote(r,true);setOnline(true);showToast(inherit?"已继承原会话上下文":"已新建电脑会话");
+    });
   }
   function send(){
     if(working||(!draftBuffer.current.trim()&&!image))return;
     const text=draftBuffer.current,token=image?.token||"";scrollNear.current=true;
     if(remoteMode){
       if(!remoteRef.current?.available||!online||remoteRef.current.status!=="idle")return;
-      const grant=remoteRef.current.grant;
-      if(!sendTask.current||sendTask.current.text!==text||sendTask.current.token!==token||sendTask.current.grant!==grant)
-        sendTask.current={text,token,grant,task:Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,"0")).join("")};
+      const original=remoteRef.current,grant=original.grant;
+      const existing=sendTask.current;
+      // If the grant changes after an uncertain submit, do not silently turn
+      // the same draft into a new task; the original turn may have run.
+      if(existing&&existing.text===text&&(existing.grant!==grant||existing.token!==token)){
+        setNote("旧授权下的提交尚未确认，请先在电脑核对，不会重复发送。");return;
+      }
+      if(!existing||existing.text!==text||existing.token!==token||existing.grant!==grant)
+        sendTask.current={text,token,...sessionRequest(original),task:newChatTask()};
+      rememberDesktop(desktopReceipts,draftKey.current,sendTask.current);
       const task=sendTask.current;
       entry.current={start:performance.now(),cursor:remoteRef.current.cursor??-1,text};
       setSendingDraft(text);setRemoteSending(true);
       return doAction(async signal=>{
         const r=await request("/chat",{signal,data:{op:"submit",...task}});
-        acceptRemote(r,true);setDraft("");setImage(null);sendTask.current=null;setOnline(true);
+        if(signal.aborted||!r.available||r.session!==original.session||r.grant!==original.grant)throw Error("会话状态尚未确认，请在电脑查看");
+        acceptRemote(r,true);setDraft("");setImage(null);sendTask.current=null;rememberDesktop(desktopReceipts,draftKey.current,null);setOnline(true);
       }).finally(()=>setRemoteSending(false));
     }
     if(!cfg?.configured)return openSettings();
@@ -1125,6 +1217,8 @@ function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBus
   const sending=generating&&!remoteMode,rows=remoteMode?(remote?.messages||[]):(current?.messages||[]);
   const available=remoteMode?online&&remote?.available:cfg?.configured&&historyReady;
   const remoteRunning=remoteMode&&remote?.status==="running";
+  const trustedDevice=!!(remoteMode&&online&&remote?.deviceMode&&remote?.trusted);
+  const canCreate=(trustedDevice||available)&&remote?.management?.create===true;
   const units=remoteMode&&available?chatDrawGroups(remote.jobs):[],drawJobs=units.flat();
   const delivered=remoteMode&&available&&Array.isArray(remote.delivered)?remote.delivered.filter(r=>/^[a-f0-9]{32}$/.test(r?.id)&&Number.isSafeInteger(r.turn)&&Number.isSafeInteger(r.seq)).slice(-64):[];
   // Android 10/11 may have an older WebView without Array.prototype.at.
@@ -1147,9 +1241,9 @@ function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBus
   const sentIndex=stamp?rows.findIndex((m,i)=>m.role==="user"&&m.text===stamp.text&&(remoteMode?m.id>stamp.cursor:i>=stamp.count)):-1;
   const elapsed=stamp?Math.max(0,Math.round(performance.now()-stamp.start)):320;
   const entryDelay=sentIndex>=0&&elapsed<320?-elapsed:null;
-  const connection=available?"电脑 DSH 已授权":online===null?"正在连接电脑":online?"电脑在线 · 待授权":"电脑暂时不可达";
-  const hint=online===null?"正在核对会话状态":!online?"请检查配对和网络，将自动重试":!available?"请在电脑图库中授权会话":
-    remote.waiting?"DSH 等待电脑端确认或回答":remoteRunning?"会话正在执行":remote.management?.model?"电脑执行 · "+remote.management.model:"原会话 · 电脑执行";
+  const connection=available?(trustedDevice?(remote.title||remote.sessionList?.find(s=>s.id===remote.session)?.label||"电脑 DSH 已连接"):"电脑 DSH 已授权"):trustedDevice?"电脑 DSH 已授权":online===null?"正在连接电脑":online?"电脑在线 · 待授权":"电脑暂时不可达";
+  const hint=online===null?"正在核对会话状态":!online?"请检查配对和网络，将自动重试":!available?(trustedDevice?"选择或新建电脑会话":remote?.deviceFingerprint?"在电脑确认设备 "+remote.deviceFingerprint:"请在电脑图库中授权会话"):
+    remote.waiting?"DSH 等待电脑端确认或回答":remoteRunning?"会话正在执行"+(trustedDevice&&remote.management?.model?" · "+remote.management.model:""):remote.management?.model?"电脑执行 · "+remote.management.model:"原会话 · 电脑执行";
   return h("section",{className:"chat-workbench","data-engine":engine},
     h("div",{className:"chat-status-bar"},
       h("span",{className:"chat-status-dot","data-online":!!available}),
@@ -1157,9 +1251,18 @@ function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBus
         h("small",null,remoteMode?hint:"API 直连 · 本机加密历史")),
       !remoteMode&&h("button",{className:"tonal chat-round","aria-label":"历史对话",disabled:working,onClick:()=>setHistory(!history)},productIcon("history")),
       !remoteMode&&h("button",{className:"tonal chat-round","aria-label":"新建对话",disabled:working,onClick:newDraft},productIcon("message-square-plus")),
+      trustedDevice&&h("button",{className:"tonal chat-round","aria-label":"选择电脑会话",disabled:working,onClick:openDirectory},productIcon("history")),
       remoteMode&&available&&remote.management?.models&&h("button",{className:"tonal chat-round","aria-label":"选择电脑模型",disabled:working||remoteRunning,onClick:chooseModel},productIcon("sliders")),
-      remoteMode&&available&&remote.management?.create&&h("button",{className:"tonal chat-round","aria-label":"新建电脑会话",disabled:working||remoteRunning,onClick:()=>setManagement({type:"new",grant:remote.grant})},productIcon("message-square-plus"))),
-    available&&management?.type==="new"&&h(ChatSheet,{title:"新建电脑会话",close:()=>setManagement(null)},h("div",{className:"chat-edit"},h("p",null,"两种方式都沿用电脑工作目录、Agent 预设与模型，旧会话保留在电脑。"),h("div",{className:"chat-edit"},h("p",null,"全新会话：不带历史，减少上下文消耗。"),h("button",{className:"filled",disabled:working,onClick:()=>newRemote(false)},"新建并连接"),remote?.management?.fork&&h(React.Fragment,null,h("p",null,"继承上下文：使用 DSH 原生分支，保留已完成的聊天历史；仍占用模型上下文。"),h("button",{className:"tonal",disabled:working,onClick:()=>newRemote(true)},"继承并连接"))))),
+      remoteMode&&canCreate&&h("button",{className:"tonal chat-round","aria-label":"新建电脑会话",disabled:working||(!trustedDevice&&remoteRunning),onClick:()=>setManagement({type:"new",grant:remote.grant})},productIcon("message-square-plus"))),
+    trustedDevice&&management?.type==="directory"&&h(ChatSheet,{title:"电脑会话",close:()=>setManagement(null)},
+      h("div",{className:"chat-history desktop-chat-history"},
+        !remote.sessionList?.length&&h("p",{className:"help"},"还没有可访问的会话。"),
+        ...(remote.sessionList||[]).map(s=>h("button",{key:s.id,className:"chat-history-row desktop-session-row",disabled:working,onClick:()=>selectRemote(s.id),"aria-pressed":s.id===remote.session},
+          h("div",{className:"desktop-session-copy"},h("span",null,s.label||"未命名会话 · "+s.id.slice(-8)),h("small",null,[s.state==="running"?"运行中":s.state==="history"?"历史会话":s.blank?"新会话":"",s.model||"",s.updatedAt&&Number.isFinite(Number(s.updatedAt))?new Date(Number(s.updatedAt)).toLocaleString("zh-CN",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"}):""].filter(Boolean).join(" · "))),
+          s.id===remote.session?h("b",{className:"chat-model-selected"},"✓"):symbol(glyphs.arrow))))),
+    (available||trustedDevice)&&management?.type==="new"&&h(ChatSheet,{title:"新建电脑会话",close:()=>setManagement(null)},h("div",{className:"chat-edit"},h("p",null,trustedDevice?"新会话由电脑 DSH 创建，原会话不会停止。":"两种方式都沿用电脑工作目录、Agent 预设与模型，旧会话保留在电脑。"),
+      trustedDevice&&!!remote.workspaces?.length&&h("label",{className:"desktop-session-field"},"工作区",h("select",{value:management.workspace||"",onChange:e=>setManagement({...management,workspace:e.target.value})},h("option",{value:""},"电脑默认"),...remote.workspaces.map(w=>h("option",{key:w.id,value:w.id},w.label||w.id)))),
+      trustedDevice&&!!remote.presets?.length&&h("label",{className:"desktop-session-field"},"Agent 预设",h("select",{value:management.preset||"",onChange:e=>setManagement({...management,preset:e.target.value})},h("option",{value:""},"电脑默认"),...remote.presets.map(w=>h("option",{key:w.id,value:w.id},w.label||w.id)))),h("div",{className:"chat-edit"},h("p",null,"全新会话：不带历史，减少上下文消耗。"),h("button",{className:"filled",disabled:working,onClick:()=>newRemote(false)},"新建并连接"),available&&remote?.management?.fork&&!remoteRunning&&h(React.Fragment,null,h("p",null,"继承上下文：使用 DSH 原生分支，保留已完成的聊天历史；仍占用模型上下文。"),h("button",{className:"tonal",disabled:working,onClick:()=>newRemote(true)},"继承并连接"))))),
     available&&management?.type==="models"&&h(ChatSheet,{title:"选择电脑模型",close:()=>setManagement(null)},h(ChatModelCatalog,{models:management.models,working,changeModel})),
     remoteMode&&available&&h("div",{className:"chat-view-tabs",role:"group","aria-label":"电脑 DSH 栏目"},
       h("button",{type:"button","aria-pressed":!showResults,onClick:()=>switchResults(false)},productIcon("bot-message-square"),"对话"),
@@ -1173,7 +1276,7 @@ function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBus
     !remoteMode&&!current&&h("button",{className:"chat-guide",role:"switch","aria-checked":guide,disabled:working,onClick:()=>setGuide(!guide)},productIcon("book-open"),h("span",null,"使用生图总纲"),h("i",{className:guide?"on":""}),guide?"开启":"关闭"),
     h("div",{className:"chat-transcript",ref:pane,hidden:showResults,onScroll:e=>{if(showResults)return;const x=e.currentTarget;scrollNear.current=x.scrollHeight-x.scrollTop-x.clientHeight<160;savedScroll.current=x.scrollTop}},
       !rows.length&&!replyText&&h("div",{className:"chat-empty"},h("span",{className:"chat-empty-art"},symbol(remoteMode?icons.device:icons.prompt)),
-        h("h2",null,remoteMode?(available?"新会话已连接":online?"把电脑 DSH 带在身边":"电脑 DSH"):"从一句灵感开始"),h("p",null,remoteMode?(available?"发送消息即可使用电脑当前模型开始对话。旧会话不会被删除。":!online?"连接后将同步电脑会话，不会自动发送草稿。":"在电脑图库的配对面板选中并授权一个空闲 DSH 会话。连接后会显示真实对话和回复。"):"发送文字或参考图，接着追问、调整构图、细节和风格。"),
+        h("h2",null,remoteMode?(available?"新会话已连接":online?"把电脑 DSH 带在身边":"电脑 DSH"):"从一句灵感开始"),h("p",null,remoteMode?(available?"发送消息即可使用电脑当前模型开始对话。旧会话不会被删除。":!online?"连接后将同步电脑会话，不会自动发送草稿。":(trustedDevice?"从上方选择已有会话，或新建独立会话。":remote?.deviceMode?"请在电脑图库确认此手机的设备授权。":"在电脑图库的配对面板选中并授权一个空闲 DSH 会话。")):"发送文字或参考图，接着追问、调整构图、细节和风格。"),
         !remoteMode&&!cfg?.configured&&h("p",{className:"help"},"使用右上角 API 设置后即可开始。")),
       ...chatRows(rows,remoteRunning).map(({tools,message:m,index:i})=>tools?
         h(ChatTools,{key:"tools-"+remote?.session+"-"+tools.turn,tools}):
@@ -1182,17 +1285,17 @@ function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBus
       replyText&&h("article",{className:"chat-message assistant live"},h("small",{className:"chat-role"},h("i",null,productIcon("bot-message-square")),"助手 · 回复中"),h(ChatBubble,{text:replyText})),
       (sending||remoteRunning)&&!replyText&&h("p",{className:"chat-wait",role:"status"},remote?.waiting?"等待电脑端确认或回答":"正在处理…")),
     remoteMode&&available&&activeTab&&openedGrant===remote.grant&&h("div",{className:"chat-results-pane",hidden:!showResults,role:"region","aria-label":"生图结果列表"},
-      h(ChatDrawJobs,{key:remote.grant,grant:remote.grant,units,visible:showResults,delivered})),
+      h(ChatDrawJobs,{key:remote.grant,grant:remote.grant,session:remote.deviceMode?remote.session:undefined,units,visible:showResults,delivered})),
     (note||pollError)&&h("p",{className:"prompt-note",role:"status"},note||pollError),
     edit&&(!remoteMode||available)&&h(ChatSheet,{title:"编辑提示词",close:()=>setEdit(null)},h("div",{className:"chat-edit"},h("textarea",{"aria-label":"编辑提示词",value:edit.text,rows:6,onChange:e=>setEdit({text:e.target.value})}),h("div",{className:"prompt-actions"},h("button",{className:"tonal",onClick:()=>setEdit(null)},"取消"),h("button",{className:"filled",disabled:busy||!edit.text.trim(),onClick:()=>{apply(edit.text);setEdit(null);showToast("已带入生图提示词")}},"用于生图")))),
     h("div",{className:"chat-composer",hidden:showResults},
       image&&h("div",{className:"chat-image-preview"},image.preview&&h("img",{src:"data:image/jpeg;base64,"+image.preview,alt:"待发送参考图"}),h("span",null,"参考图已就绪"),h("button",{className:"tonal chat-round","aria-label":"移除参考图",disabled:working,onClick:()=>doAction(async signal=>{await request("/prompt/clear-image",{signal});setImage(null)})},symbol(glyphs.close))),
-      h("textarea",{"aria-label":"对话消息",ref:attachDraft,...ime,rows:1,disabled:working||remoteRunning,placeholder:remoteMode?"输入消息，发送到电脑原会话…":"输入消息，继续修改提示词…",onChange:e=>{inputDraft(e.target.value);sizeChatDraft(e.target)}}),
+      h("textarea",{"aria-label":"对话消息",ref:attachDraft,...ime,rows:1,disabled:working||remoteRunning||(remoteMode&&!available),placeholder:remoteMode?"输入消息，发送到电脑原会话…":"输入消息，继续修改提示词…",onChange:e=>{inputDraft(e.target.value);sizeChatDraft(e.target)}}),
       h("div",{className:"chat-composer-actions"},
         h("button",{className:"tonal chat-round","aria-label":"添加参考图",disabled:working||remoteRunning||(remoteMode&&!remote?.image),onClick:()=>doAction(async signal=>{const r=await request("/prompt/choose-image",{signal});if(r.token)setImage(r)})},productIcon("image-plus")),
         h("small",null,remoteMode?"原文加密发送到电脑":cfg?.configured?((current?.guide??guide)?"发送对话与所选总纲":"发送对话至已配置 API"):"配置 API 后可发送"),
         sending?h("button",{className:"tonal",onClick:()=>pending.current?.abort()},"停止"):
-        remoteRunning&&remote?.task?h("button",{className:"tonal",disabled:working,onClick:()=>doAction(async signal=>{const r=await request("/chat",{signal,data:{op:"stop",grant:remote.grant,task:remote.task}});acceptRemote(r,true)})},"停止"):
+        remoteRunning&&remote?.task&&!remote?.deviceMode?h("button",{className:"tonal",disabled:working,onClick:()=>doAction(async signal=>{const r=await request("/chat",{signal,data:{op:"stop",...sessionRequest(remote),task:remote.task}});acceptRemote(r,true)})},"停止"):
         h("button",{className:"filled chat-send","aria-label":"发送",disabled:working||remoteRunning||!available||(!hasDraft&&!image),onClick:send},productIcon("arrow-up")))));
 }
 // Opt-in assistant: original ComfyUI prompts are never automatically overwritten.
@@ -2082,7 +2185,7 @@ function Panel() {
         method: "POST",
         headers: { "x-gallery-action": "pair", "x-gallery-code": code.replace(/[\s-]/g, "") },
       });
-      localStorage.removeItem("drawTask");localStorage.removeItem("drawResult");
+      localStorage.removeItem("drawTask");localStorage.removeItem("drawResult");clearDesktopDrafts();
       location.reload();
     } catch (e) {
       setMessage(e.message);

@@ -15,6 +15,11 @@ const bridge=conversationBridge(ctx,{makeMessage:async content=>({source:{kind:"
 const key=newKey();
 const s=encryptedServer(key,()=>assert.fail(),undefined,async x=>{
  log.push(x.op);
+ if(log.length===1)assert.equal(x.deviceProof,undefined,"without native identity, strip WebView-supplied proof");
+ else {
+   assert.equal(x.deviceProof,"a".repeat(64),"every chat operation including staged frames must carry native identity");
+   if(x.op!=="ping")assert.equal(x.session,agent.id,"selected session on each encrypted frame and receipt");
+ }
  // A previous desktop ignores receipt requests for this synthetic task.
  if(x.receipt==="e".repeat(32))delete x.receipt;
  const result=await bridge.remote(x);
@@ -35,7 +40,7 @@ const drop=new Set(["piece","finish","submit","stop","model_select","new_session
 const proxy=createServer(async(req,res)=>{
  if(req.url==="/address"){res.end(JSON.stringify({message:encrypt("address",{url:"https://fixture.trycloudflare.com",time:Date.now()}).toString("base64url")}));return}
  const chunks=[];for await(const b of req)chunks.push(b);
- const body=Buffer.concat(chunks);max=Math.max(max,body.length);assert(body.length<=12288&&!body.includes("雨夜"));
+ const body=Buffer.concat(chunks);max=Math.max(max,body.length);assert(body.length<=12288&&!body.includes("雨夜")&&!body.includes("a".repeat(64))&&!body.includes("deviceProof"));
  const r=await fetch("http://127.0.0.1:"+port+"/v1",{method:"POST",body});const data=Buffer.from(await r.arrayBuffer());
  if(drop.delete(log.at(-1))||log.at(-1)==="submit"){lost++;res.destroy();return}
  res.writeHead(r.status,{"content-type":"application/octet-stream"});res.end(data);
