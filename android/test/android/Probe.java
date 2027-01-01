@@ -354,20 +354,21 @@ public final class Probe extends Instrumentation {
     };
     addMonitor(monitor);
     try{
+      eval("window.gestureProbe=[];for(const k of ['pointerdown','pointerup','pointercancel','click','contextmenu','scroll'])window.addEventListener(k,e=>gestureProbe.push([k,Math.round(performance.now()),!!e.target.closest?.('.project')]),true)");
+      note("Project probe rect="+rect+" device="+Arrays.toString(box));
       Bitmap before=getUiAutomation().takeScreenshot();
       long down=SystemClock.uptimeMillis();
       touch(down,MotionEvent.ACTION_DOWN,x,y);
       // WebView may not have presented its first pressed frame at 120 ms.
       // Sample while held, keeping the original pixel threshold and release check.
-      Thread.sleep(90);
+      Thread.sleep(100);
+      String state=eval("(()=>{const p=document.querySelector('.project');return [p.className,getComputedStyle(p,'::before').opacity,document.documentElement.dataset.motion]})()");
       Bitmap pressed=getUiAutomation().takeScreenshot();
-      while(pixels(before,pressed,box)<=100 && SystemClock.uptimeMillis()-down<350){
-        pressed.recycle();
-        Thread.sleep(32);
-        pressed=getUiAutomation().takeScreenshot();
-      }
+      long duration=SystemClock.uptimeMillis()-down;
       touch(down,MotionEvent.ACTION_UP,x,y);
-      check(intercepted.await(8,TimeUnit.SECONDS),"project handoff");
+      boolean launched=intercepted.await(8,TimeUnit.SECONDS);
+      note("Project probe heldMs="+duration+" state="+state+" events="+eval("gestureProbe"));
+      check(launched,"project handoff");
       Bitmap frame=transition.get();
       int held=pixels(before,pressed,box),released=pixels(before,frame,box);
       note("Project row changed samples during press="+held+" at ACTION_VIEW="+released);

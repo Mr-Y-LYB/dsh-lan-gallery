@@ -176,6 +176,8 @@ with tempfile.TemporaryDirectory() as td:
   tap("^设备$");tap("版本与更新",scroll=True)
   find("v"+re.escape(NEXT_VERSION))
   tap("更新设置",scroll=True)
+  # Focus the first control in the expanded group and wait for its WebView node.
+  sh("input","keyevent","KEYCODE_TAB")
   find("自动安装更新",scroll=True)
   assert any(x=="自动安装更新" and k=="false" for _ in range(3) for x,b,p,c,k in dump())
   print("PASS foreground install, real PackageInstaller, matching signer, entry point and no auto opt-in")
