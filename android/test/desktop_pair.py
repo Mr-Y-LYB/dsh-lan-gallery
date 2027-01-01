@@ -12,6 +12,8 @@ body.dark{--dsw-alias-bg-layer-1:#24262a;--dsw-alias-bg-layer-2:#30343a;--dsw-al
 def serve(route):
  path=route.request.url.split("desktop.invalid")[-1]
  if path=="/":return route.fulfill(content_type="text/html",body=html)
+ if path.startswith(("/api/lan-gallery/t/","/api/lan-gallery/i/")):
+  return route.fulfill(content_type="image/svg+xml",body='<svg xmlns="http://www.w3.org/2000/svg" width="60" height="50"><rect width="60" height="50" fill="#547ad6"/></svg>')
  if path=="/client.js":return route.fulfill(path=root/"lib/client.js")
  if path in ("/react.js","/react-dom.js"):return route.fulfill(path=root/"android/assets"/path[1:])
  return route.fulfill(status=404)
@@ -88,4 +90,35 @@ with sync_playwright() as pw:
  page.get_by_role("button",name="关闭").click()
  assert not errors,errors
  print("PASS desktop modal, scoped opt-in, switch/reopen/reset/revoke, masked pairing code, 320/430/950px, light/dark")
+ # Simulate opening a cached image while a newer list is still in flight.
+ page=browser.new_page(viewport={"width":390,"height":844},has_touch=True,is_mobile=True)
+ page.on("pageerror",lambda e:errors.append(str(e)))
+ page.route("**/*",serve)
+ page.add_init_script("""
+ const id='a'.repeat(32);
+ window.revision=1;
+ window.fetch=async url=>{
+   const path=url.replace('/api/lan-gallery','');
+   if(path==='/device')return Response.json({paired:true,batch:true,canSave:true});
+   if(path==='/list')await new Promise(resolve=>window.syncNow=()=>{revision=2;resolve()});
+   if(path==='/list'||path==='/recent')return Response.json({
+     items:[{id,bytes:128,mtime:1700000000+revision*3600}],ready:[id],saved:revision===1?[id]:[]});
+   if(path.startsWith('/j/'))return Response.json({prompt:'合成参数'+revision});
+   if(path.startsWith('/part/'))return new Response(new Uint8Array([100]));
+   return Response.json({});
+ };
+ """)
+ page.goto("https://desktop.invalid/")
+ page.locator(".lg-cell").tap()
+ page.get_by_role("button",name="生成参数").tap()
+ expect(page.locator(".lg-info")).to_contain_text("合成参数1")
+ page.wait_for_function('document.querySelector(".lg-stage img")?.naturalWidth===60')
+ page.evaluate("syncNow()")
+ expect(page.locator(".lg-stage")).to_have_count(0,timeout=2500)
+ expect(page.get_by_label("原图可离线查看")).to_have_count(0)
+ page.locator(".lg-cell").tap()
+ page.get_by_role("button",name="生成参数").tap()
+ expect(page.locator(".lg-info")).to_contain_text("合成参数2")
+ assert not errors,errors
+ print("PASS plugin gallery closes replaced cached detail and shows only the new metadata on reopen")
  browser.close()
