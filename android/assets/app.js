@@ -637,7 +637,10 @@ const chatDrafts={api:"",dsh:""};
 let apiChatSelection; // undefined: first visit; null: intentionally new conversation
 // Lucian UX/UI Prompt #028 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#028
 function sizeChatDraft(node){
-  if(!node)return;
+  if(!node||!node.isConnected)return;
+  // Once the draft is scrollable, don't collapse and expand it on every edit.
+  // Re-measure as soon as it might fit again, including after a paste/delete.
+  if(node.style.height==="144px"&&node.style.overflowY==="auto"&&node.scrollHeight>144)return;
   const previous=node.offsetHeight;
   node.style.transition="none";node.style.height="auto";
   const natural=node.scrollHeight,need=Math.max(48,Math.min(144,natural));
@@ -837,7 +840,7 @@ function useChatIme(enabled){
   const composing=useRef(false),live=useRef(enabled);live.current=enabled;
   function cancel(){clearTimeout(timer.current);timer.current=0}
   function reset(){cancel();lastTap.current=null;lastEdit.current=-Infinity}
-  function editing(){cancel();lastEdit.current=performance.now()}
+  function editing(){cancel();lastTap.current=null;lastEdit.current=performance.now()}
   function eligible(field){
     return live.current&&field===fieldRef.current&&field===document.activeElement&&field.isConnected&&
       !field.disabled&&!field.readOnly&&field.getClientRects().length!==0&&
@@ -857,14 +860,14 @@ function useChatIme(enabled){
   return {
     onFocus:e=>{reset();fieldRef.current=e.currentTarget;composing.current=false},
     onBlur:()=>{reset();fieldRef.current=null;composing.current=false},
-    onCompositionStart:()=>{cancel();composing.current=true},
+    onCompositionStart:()=>{editing();composing.current=true},
     onCompositionEnd:()=>{composing.current=false;editing()},
     onInput:editing,
     onClick:e=>{
       const field=e.currentTarget,now=performance.now();
       if(!e.isTrusted||e.detail!==1||!eligible(field)||now-lastEdit.current<550)return;
       const previous=lastTap.current;
-      const repeat=previous?.field===field&&now-previous.time>=550;
+      const repeat=previous?.field===field&&now-previous.time>=550&&now-previous.time<=3000;
       lastTap.current={field,time:now};
       cancel();
       const value=field.value,caret=field.selectionStart;
