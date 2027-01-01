@@ -125,7 +125,7 @@ with sync_playwright() as pw:
     p.get_by_role("img",name="生成结果预览").scroll_into_view_if_needed()
     p.screenshot(path="build/chat-job-preview.png")
     p.evaluate("revokeChatJob()")
-    expect(p.get_by_text("电脑 DSH 未连接")).to_be_visible(timeout=7000)
+    expect(p.get_by_text("电脑在线 · 待授权")).to_be_visible(timeout=7000)
     assert p.get_by_role("img",name="生成结果预览").count()==0
     assert p.evaluate("!JSON.stringify(localStorage).includes('base64')")
     p.evaluate("newGrant()")
@@ -167,7 +167,7 @@ with sync_playwright() as pw:
     print("PASS compact batch responsive layout in narrow, dark and wide views")
     assert p.evaluate("previewCalls.slice(1).every(c=>c[0]==='b'.repeat(32))")
     p.evaluate("revokeChatJob()")
-    expect(p.get_by_text("电脑 DSH 未连接")).to_be_visible(timeout=7000)
+    expect(p.get_by_text("电脑在线 · 待授权")).to_be_visible(timeout=7000)
     expect(p.get_by_role("img",name="生成结果预览")).to_have_count(0)
     assert p.evaluate("!JSON.stringify(localStorage).includes('base64')")
     print("PASS 8 ordered result-tab cards, wait for all, failure/cancel summary, bounded concurrent previews, preview-only retry and revoke")

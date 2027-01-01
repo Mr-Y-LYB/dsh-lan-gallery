@@ -908,7 +908,7 @@ function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBus
   const [image,setImage]=useState(null),[live,setLive]=useState("");
   const attachDraft=useCallback(node=>{draftField.current=node;if(node){node.value=draftBuffer.current;requestAnimationFrame(()=>sizeChatDraft(node))}},[]);
   const [guide,setGuide]=useState(true),[edit,setEdit]=useState(null),[remove,setRemove]=useState(false);
-  const [online,setOnline]=useState(false),pending=useRef(null),remoteRef=useRef(null),sendTask=useRef(null),liveRef=useRef(""),frame=useRef(0);
+  const [online,setOnline]=useState(null),pending=useRef(null),remoteRef=useRef(null),sendTask=useRef(null),liveRef=useRef(""),frame=useRef(0);
   const mounted=useRef(true),pollAbort=useRef(null),scrollNear=useRef(true),pane=useRef(null),entry=useRef(null);
   const [resultGrant,setResultGrant]=useState(null),[openedGrant,setOpenedGrant]=useState(null),[management,setManagement]=useState(null);
   const savedScroll=useRef(0);
@@ -935,8 +935,11 @@ function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBus
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;pending.current?.abort();pollAbort.current?.abort();cancelAnimationFrame(frame.current)}},[]);
   function acceptRemote(r,full=false){
     const old=remoteRef.current;
-    if(!r.available){remoteRef.current=null;setRemote(r);return;}
-    if(old&&old.grant!==r.grant){setResultGrant(null);setOpenedGrant(null);setManagement(null);sendTask.current=null;entry.current=null;scrollNear.current=true}
+    if(!r.available||old&&old.grant!==r.grant){
+      setResultGrant(null);setOpenedGrant(null);setManagement(null);setEdit(null);
+      sendTask.current=null;entry.current=null;scrollNear.current=true;
+    }
+    if(!r.available){remoteRef.current=null;setRemote(null);return;}
     const same=old?.grant===r.grant&&!full;
     const messages=same?[...(old.messages||[])]:[];
     const ids=new Set(messages.map(m=>m.id));
@@ -958,21 +961,35 @@ function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBus
     }
     let alive=true,timer,controller;
     async function poll(){
-      if(!alive)return;
+      if(!alive||controller)return;
+      clearTimeout(timer);
       if(pending.current){timer=setTimeout(poll,800);return;}
       controller=new AbortController();pollAbort.current=controller;
       const old=remoteRef.current;
       try{
         const r=await request("/chat",{signal:controller.signal,data:old?{op:"snapshot",grant:old.grant,after:old.cursor}:{op:"ping"}});
-        if(!alive||controller.signal.aborted)return;
-        if(old&&remoteRef.current?.grant!==old.grant){timer=setTimeout(poll,500);return;}
+        if(!alive||controller.signal.aborted||remoteRef.current!==old)return;
         acceptRemote(r,!old);setOnline(true);setNote("");
-      }catch(e){if(!alive||controller.signal.aborted)return;if(old&&remoteRef.current?.grant!==old.grant){timer=setTimeout(poll,500);return;}setOnline(false);remoteRef.current=null;setRemote(null);setNote(e.message);}
-      if(alive)timer=setTimeout(poll,remoteRef.current?.status==="running"||
-        (Array.isArray(remoteRef.current?.jobs)&&remoteRef.current.jobs.some(j=>!chatJobTerminal.has(j.state)))?1200:4000);
+      }catch(e){
+        if(!alive||controller.signal.aborted||remoteRef.current!==old)return;
+        if(grantLost(e)){acceptRemote({available:false});setOnline(true);setNote("")}
+        else{
+          // Hide stale data but keep the last confirmed cursor for a read-only retry.
+          setRemote(null);setOnline(false);setManagement(null);setEdit(null);setNote(e.message);
+        }
+      }finally{
+        if(alive){
+          controller=pollAbort.current=null;
+          const last=remoteRef.current;
+          timer=setTimeout(poll,last?.status==="running"||last?.jobs?.some(j=>!chatJobTerminal.has(j.state))?1200:4000);
+        }
+      }
     }
     poll();
-    return()=>{alive=false;clearTimeout(timer);controller?.abort();pollAbort.current=null};
+    window.addEventListener("online",poll);
+    window.addEventListener("foreground",poll);
+    return()=>{alive=false;clearTimeout(timer);controller?.abort();pollAbort.current=null;
+      window.removeEventListener("online",poll);window.removeEventListener("foreground",poll)};
   },[remoteMode,activeTab]);
   useEffect(()=>{
     const node=pane.current;
@@ -982,10 +999,20 @@ function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBus
   React.useLayoutEffect(()=>{
     if(!showResults&&pane.current&&!scrollNear.current)pane.current.scrollTop=savedScroll.current;
   },[showResults]);
+  // The shipped desktop reports a revoked snapshot as a 409 via the text bridge.
+  function grantLost(e){
+    return e.message==="会话未授权或已更换，请重新连接"||e.message==="会话授权已变化";
+  }
   async function doAction(work){
     if(pending.current)return;
     const c=pending.current=new AbortController();setWorking(true);onBusy(true);setNote("");
-    try{await work(c.signal)}catch(e){if(mounted.current)setNote(e.message)}
+    // A delayed snapshot must not overwrite a completed submit or session change.
+    pollAbort.current?.abort();
+    try{await work(c.signal)}catch(e){
+      if(!mounted.current)return;
+      if(remoteMode&&grantLost(e)){acceptRemote({available:false});setOnline(true)}
+      setNote(e.message);
+    }
     finally{if(pending.current===c){pending.current=null;if(mounted.current){setWorking(false);onBusy(false)}}}
   }
   async function open(id){return doAction(async signal=>{
@@ -1077,11 +1104,14 @@ function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBus
   const sentIndex=stamp?rows.findIndex((m,i)=>m.role==="user"&&m.text===stamp.text&&(remoteMode?m.id>stamp.cursor:i>=stamp.count)):-1;
   const elapsed=stamp?Math.max(0,Math.round(performance.now()-stamp.start)):320;
   const entryDelay=sentIndex>=0&&elapsed<320?-elapsed:null;
+  const connection=available?"电脑 DSH 已授权":online===null?"正在连接电脑":online?"电脑在线 · 待授权":"电脑暂时不可达";
+  const hint=online===null?"正在核对会话状态":!online?"请检查配对和网络，将自动重试":!available?"请在电脑图库中授权会话":
+    remote.waiting?"DSH 等待电脑端确认或回答":remoteRunning?"会话正在执行":remote.management?.model?"电脑执行 · "+remote.management.model:"原会话 · 电脑执行";
   return h("section",{className:"chat-workbench","data-engine":engine},
     h("div",{className:"chat-status-bar"},
       h("span",{className:"chat-status-dot","data-online":!!available}),
-      h("div",{className:"chat-status-text"},h("strong",null,remoteMode?(online&&remote?.available?"电脑 DSH 已授权":"电脑 DSH 未连接"):cfg?.configured?cfg.model:"尚未配置模型"),
-        h("small",null,remoteMode?(remote?.waiting?"DSH 等待电脑端确认或回答":remoteRunning?"会话正在执行":remote?.management?.model?"电脑执行 · "+remote.management.model:"原会话 · 电脑执行"):"API 直连 · 本机加密历史")),
+      h("div",{className:"chat-status-text",role:"status"},h("strong",null,remoteMode?connection:cfg?.configured?cfg.model:"尚未配置模型"),
+        h("small",null,remoteMode?hint:"API 直连 · 本机加密历史")),
       !remoteMode&&h("button",{className:"tonal chat-round","aria-label":"历史对话",disabled:working,onClick:()=>setHistory(!history)},productIcon("history")),
       !remoteMode&&h("button",{className:"tonal chat-round","aria-label":"新建对话",disabled:working,onClick:newDraft},productIcon("message-square-plus")),
       remoteMode&&available&&remote.management?.models&&h("button",{className:"tonal chat-round","aria-label":"选择电脑模型",disabled:working||remoteRunning,onClick:chooseModel},productIcon("sliders")),
@@ -1100,7 +1130,7 @@ function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBus
     !remoteMode&&!current&&h("button",{className:"chat-guide",role:"switch","aria-checked":guide,disabled:working,onClick:()=>setGuide(!guide)},productIcon("book-open"),h("span",null,"使用生图总纲"),h("i",{className:guide?"on":""}),guide?"开启":"关闭"),
     h("div",{className:"chat-transcript",ref:pane,hidden:showResults,onScroll:e=>{if(showResults)return;const x=e.currentTarget;scrollNear.current=x.scrollHeight-x.scrollTop-x.clientHeight<160;savedScroll.current=x.scrollTop}},
       !rows.length&&!replyText&&h("div",{className:"chat-empty"},h("span",{className:"chat-empty-art"},symbol(remoteMode?icons.device:icons.prompt)),
-        h("h2",null,remoteMode?(available?"新会话已连接":"把电脑 DSH 带在身边"):"从一句灵感开始"),h("p",null,remoteMode?(available?"发送消息即可使用电脑当前模型开始对话。旧会话不会被删除。":"在电脑图库的配对面板选中并授权一个空闲 DSH 会话。连接后会显示真实对话和回复。"):"发送文字或参考图，接着追问、调整构图、细节和风格。"),
+        h("h2",null,remoteMode?(available?"新会话已连接":online?"把电脑 DSH 带在身边":"电脑 DSH"):"从一句灵感开始"),h("p",null,remoteMode?(available?"发送消息即可使用电脑当前模型开始对话。旧会话不会被删除。":!online?"连接后将同步电脑会话，不会自动发送草稿。":"在电脑图库的配对面板选中并授权一个空闲 DSH 会话。连接后会显示真实对话和回复。"):"发送文字或参考图，接着追问、调整构图、细节和风格。"),
         !remoteMode&&!cfg?.configured&&h("p",{className:"help"},"使用右上角 API 设置后即可开始。")),
       ...chatRows(rows,remoteRunning).map(({tools,message:m,index:i})=>tools?
         h(ChatTools,{key:"tools-"+remote?.session+"-"+tools.turn,tools}):

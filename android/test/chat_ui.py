@@ -67,7 +67,7 @@ with sync_playwright() as pw:
  p.wait_for_timeout(500)
  p.screenshot(path="build/chat-api-dark.png")
  button("电脑 DSH").click()
- expect(p.get_by_text("电脑 DSH 未连接")).to_be_visible()
+ expect(p.get_by_text("电脑在线 · 待授权")).to_be_visible()
  p.evaluate("window.allowHost=true")
  expect(p.get_by_text("电脑 DSH 已授权")).to_be_visible(timeout=8000)
  p.get_by_label("对话消息").fill("继续修改构图")
