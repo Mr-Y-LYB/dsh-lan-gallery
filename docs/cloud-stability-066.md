@@ -28,3 +28,11 @@
 | Android 15 | 310 毫秒 | 47870 | 0 | 通过 | 通过 |
 
 独立安装器使用临时预览包和本地 HTTPS。两版均验证了三源相同之后手动补查 raw、拒绝授权、损坏字节拒绝、系统取消、重试安装与重开。Android 15 的自动安装复选框可见、可点击、可勾选。系统无障碍操作按关闭 → 开启 → 关闭的顺序逐项核对网页和原生偏好，通过后恢复为关闭。60601 只存在于临时预览测试。未操作任何个人设备，也未验证第三方输入法、真机帧率或更新送达。
+
+## 发布复核
+
+- [仓库原有升级检查的首次运行](https://github.com/Mr-Y-LYB/dsh-lan-gallery/actions/runs/53136306042/attempts/1) 在 Android 11 从 50500 升级后遇到一次 251 毫秒点击未触发项目跳转，未取得足够日志确定原因。[同提交复测](https://github.com/Mr-Y-LYB/dsh-lan-gallery/actions/runs/53136306042/attempts/2) 通过。Android 15 从 50400 升级后的调度注册也通过。
+- [追加触摸跟踪](https://github.com/Mr-Y-LYB/dsh-lan-gallery/actions/runs/53136701598) 只在隔离测试分支增加日志与重复次数。Android 11 和 15 各执行四次，八次均记录按下、松手和点击，跳转时的变化点均为零。两版独立安装和重开也通过。未能再次复现前述单次失败。
+- [发布源码](https://github.com/Mr-Y-LYB/dsh-lan-gallery/tree/874a926e9496da1cb33f6266173aeb44fe371294) 通过[主线 Android 构建](https://github.com/Mr-Y-LYB/dsh-lan-gallery/actions/runs/53137428996)及[主线 DSH 集成](https://github.com/Mr-Y-LYB/dsh-lan-gallery/actions/runs/53137428963)。[正式签名发布](https://github.com/Mr-Y-LYB/dsh-lan-gallery/actions/runs/53137870497)使用仓库既有 android-release 环境。插件索引固定到同一源码，打包核实 22 个文件逐一匹配。
+- [正式 APK](https://github.com/Mr-Y-LYB/dsh-lan-gallery/releases/tag/android-60600) 包名 `cn.dsh.gallery.mobile`，版本 60600，大小 297353 字节，SHA-256 为 `4e9a0f60423119af3d6ce5a084296cdcebe07de3ddb3db1dbcd912f72301c47e`。签名证书与 60500 一致。原始镜像和 CDN 的 APK、校验文件均与 Release 逐字节相同。
+- [镜像清单](https://cdn.jsdelivr.net/gh/Mr-Y-LYB/dsh-lan-gallery@android-mirror/releases.json) 已读到与[镜像提交](https://github.com/Mr-Y-LYB/dsh-lan-gallery/tree/50a2820743cbc9e380266e01b872768987d24573)一致的 60600。发布后部分节点仍返回 60500。用真实旧清单配合 GitHub 新清单及 raw 新清单回放检查，模拟已装 60500，分别验证 GitHub 正常和不可用，均选到 60600 并匹配文件摘要。没有向个人手机推送或安装应用。
