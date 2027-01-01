@@ -26,6 +26,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Prepare disposable Android emulator
+        id: prepare
         env:
           EMULATOR_SDK: ${{ matrix.sdk }}
         run: |
@@ -80,7 +81,14 @@ jobs:
           bash build.sh unsigned
           bash ../baseline/android/build.sh unsigned
           BASELINE_APK="$PWD/../baseline/android/build/unsigned.apk" python -u test/upgrade.py
+      - name: Diagnose instrumented launcher on the disposable emulator
+        if: failure() && steps.prepare.outcome == 'success'
+        run: |
+          adb -s emulator-5554 shell dumpsys webviewupdate | head -20 || true
+          adb -s emulator-5554 logcat -d -b crash -t 80 | grep -E 'AndroidRuntime|Fatal signal|Abort message|gallery|Caused by' | tail -35 || true
+          adb -s emulator-5554 logcat -d -t 3000 | grep -E 'GalleryProbe|AndroidRuntime|am_crash|FATAL|ANR in cn.dsh.gallery|Killing .*cn.dsh.gallery|Process cn.dsh.gallery|Uncaught|instrumentation' | tail -45 || true
       - name: Verify foreground self-update with an isolated local HTTPS fixture
+        if: "!cancelled() && steps.prepare.outcome == 'success'"
         working-directory: android
         env:
           ANDROID_SERIAL: emulator-5554
