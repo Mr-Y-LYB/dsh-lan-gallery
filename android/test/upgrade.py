@@ -92,7 +92,7 @@ def emulator(d,first,second,other,probe):
     adb("shell","svc","data","disable")
     assert adb("shell","settings","get","global","airplane_mode_on").strip()=="1"
     previous_code=int(os.environ.get("BASELINE_CODE","0"))
-    assert previous_code in (70000,70100), "populated upgrade gate requires the pinned 0.7.0/0.7.1 baselines"
+    assert previous_code in (70000,70100,70200), "populated upgrade gate requires the pinned 0.7.0/0.7.1/0.7.2 baselines"
     assert "Success" in adb("install",first)
     assert "versionCode="+str(previous_code)+" " in adb("shell","dumpsys","package",identity)
     assert "Success" in adb("install",probe)

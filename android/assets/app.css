@@ -2193,6 +2193,7 @@ nav [aria-current] .prompt-nav-star{transform-origin:20px 4px;animation:glint .3
 .offline-batch-headline strong{font-size:.92rem}
 .offline-batch-number{color:var(--accent);font-variant-numeric:tabular-nums;white-space:nowrap}
 .offline-batch-summary small,.offline-batch-switch small{display:block;font-size:.78rem;color:var(--muted);line-height:1.5}
+.offline-batch-byte-line{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 8px;font-variant-numeric:tabular-nums}
 .offline-batch-meter{width:100%;height:8px;border-radius:8px;overflow:hidden;background:var(--line)}
 .offline-batch-meter i{height:100%;width:100%;display:block;transform-origin:left;background:var(--accent);border-radius:inherit}
 :root[data-motion=full] .offline-batch-meter i{transition:transform .24s var(--ease)}
@@ -2206,3 +2207,27 @@ nav [aria-current] .prompt-nav-star{transform-origin:20px 4px;animation:glint .3
 .lg-root .offline-batch-actions button{padding-inline:16px;min-height:48px}
 @media(prefers-reduced-motion:reduce){.offline-batch-loading .lg-spinner,.offline-batch-meter i{animation:none!important;transition:none!important}}
 :root[data-motion=reduce] .offline-batch-loading .lg-spinner,:root[data-motion=reduce] .offline-batch-meter i{animation:none!important;transition:none!important}
+
+/* A local pending message is not a confirmed desktop transcript entry. */
+.chat-message.chat-pending{content-visibility:visible!important}
+.chat-pending-status{align-self:flex-end;padding:0 1px;color:var(--muted);font-size:.73rem;line-height:1.4;font-variant-numeric:tabular-nums;text-align:right;overflow-wrap:anywhere}
+.chat-confirmation-note{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0;flex:none;color:var(--muted);font-size:.75rem;padding:0 4px}
+.chat-confirmation-note small{min-width:0;overflow-wrap:anywhere;line-height:1.35}
+.lg-root .chat-confirmation-note button{min-height:48px;min-width:48px;flex:none;padding-inline:10px;font-size:.75rem}
+
+/* Keyboard occlusion is independent of popup/notification motion; keep the
+   absolute bottom navigation anchored to the native safe-area app rectangle.
+   Only actual IME overlap hides it; normal sheets leave it in place. */
+@supports(overflow:clip){
+  html,body,#app,#app .lg-root{overflow:clip}
+}
+@media(max-width:699px){
+  :root[data-ime-occluded=true] #app .lg-root{
+    height:var(--ime-visible-height,100%);
+  }
+  :root[data-ime-occluded=true][data-ime-resized=true] #app .lg-root{--nav:0px}
+  :root[data-ime-occluded=true] #app .lg-root > nav,
+  :root[data-ime-occluded=true] #app .lg-root .photo-nav > nav{
+    display:none!important;
+  }
+}

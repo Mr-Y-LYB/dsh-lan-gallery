@@ -19,12 +19,15 @@ node test/fixture.mjs
 for suite in mobile replacement stream comfy viewer resolution chat long-turn local-route fork-session draw-jobs generation; do node "../test/$suite.mjs"; done
 node ../test/long.mjs "$PWD"
 node ../test/chatwire.mjs "$PWD"
+node ../test/chat-fast.mjs "$PWD"
 node ../test/gallery-prompts.mjs "$PWD"
 python test/ui.py
 python test/prompt_ui.py
 python test/chat_ui.py
 python test/chat_interaction.py
 python test/chat_recovery.py
+python test/chat_send_feedback.py
+python test/navigation_occlusion.py
 python test/chat_draft.py
 node ../test/native-delivered.mjs
 python test/chat_jobs.py

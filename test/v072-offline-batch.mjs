@@ -35,15 +35,23 @@ for i in range(216):
   const expected={};
   for(const row of meta.items)expected[row.id]=createHash("sha256").update(await readFile(join(generated,String(row.mtime-1700000000).padStart(4,"0")+".png"))).digest("hex");
   const hashes=join(root,"hashes.json");await writeFile(hashes,JSON.stringify(expected));
-  let stats={parts:0,oldParts:0,resumes:0},slow=false,changed=false;
+  let stats={parts:0,oldParts:0,resumes:0,lists:0,priorityStalls:0,committedFirstParts:0};
+  let slow=false,changed=false,priorityStall=false;
+  const firstMissing=[...missing].sort()[0];
   server=encryptedServer(key,async(method,path,version)=>{
     if(path.startsWith("/part/")){
       const [, ,id,index]=path.split("/");
       stats.parts++;if(old.has(id))stats.oldParts++;
       if(Number(index)>0)stats.resumes++;
-      if(slow)await pause(130);
+      if(id===firstMissing&&Number(index)===0)stats.committedFirstParts++;
+      // Simulate a bulk request whose next chunk stalls on the WAN; the
+      // foreground reader must take over the exact resumable image promptly.
+      if(priorityStall&&id===firstMissing&&Number(index)===1&&stats.priorityStalls++===0)
+        await pause(3200);
+      else if(slow)await pause(130);
     }
     const response=await gallery(method,path,false,()=>true,version);
+    if(path==="/list")stats.lists++;
     if(path==="/list"&&changed){
       const body=JSON.parse(response.body);
       // Omit one target (authenticated but different list); existing encrypted
@@ -61,7 +69,9 @@ for i in range(216):
     const route=new URL(req.url,"http://127.0.0.1");
     if(route.pathname.startsWith("/control/")){
       const cmd=route.pathname.slice(9);
-      if(cmd==="reset-seen")stats={parts:0,oldParts:0,resumes:0};
+      if(cmd==="reset-seen")stats={parts:0,oldParts:0,resumes:0,lists:0,priorityStalls:0,committedFirstParts:0};
+      if(cmd==="priority-stall")priorityStall=true;
+      if(cmd==="priority-clear")priorityStall=false;
       if(cmd==="slow")slow=true;if(cmd==="fast")slow=false;
       if(cmd==="changed")changed=true;if(cmd==="restored")changed=false;
       return res.end(JSON.stringify(stats));

@@ -134,6 +134,11 @@ final class Wire {
 
   private <T> T http(Call call, String url, byte[] packet, int timeout, Handler<T> handler)
       throws Exception {
+    return http(call,url,packet,timeout,null,handler);
+  }
+
+  private <T> T http(Call call,String url,byte[] packet,int timeout,String uploadProof,Handler<T> handler)
+      throws Exception {
     call.check();
     HttpURLConnection c = transport.connect(url);
     call.running = c;
@@ -150,6 +155,7 @@ final class Wire {
         c.setRequestMethod("POST");
         c.setFixedLengthStreamingMode(packet.length);
         c.setRequestProperty("Content-Type", "application/octet-stream");
+        if(uploadProof!=null)c.setRequestProperty("X-DSH-Chat-Upload",uploadProof);
         try (OutputStream o = c.getOutputStream()) {
           o.write(packet);
         }
@@ -303,6 +309,7 @@ final class Wire {
   }
 
   static final int DRAW_LIMIT=12288, UPLOAD_LIMIT=1<<20, PIECE=8192;
+  static final int CHAT_FAST_PART=128*1024, CHAT_UPLOAD_LIMIT=192*1024;
 
   // Do not increase the unauthenticated HTTP body limit. Each v1 envelope is
   // measured after JSON encoding and authenticated separately with a fresh ID.
@@ -366,15 +373,36 @@ final class Wire {
       JSONObject begin=new JSONObject().put("op","begin").put("task",task).put("grant",grant)
         .put("size",bytes.length).put("digest",hex(MessageDigest.getInstance("SHA-256").digest(bytes)));
       if(!session.isEmpty())begin.put("session",session);
-      JSONObject ready=send(call,"/chat",begin,0,null,true).json();
-      int total=(bytes.length+PIECE-1)/PIECE,start=ready.getInt("next");
-      if(ready.getInt("part")!=PIECE||start<0||start>total)throw new RemoteError("电脑返回无效上传状态");
-      for(int i=start;i<total;i++){
-        call.check();byte[] part=Arrays.copyOfRange(bytes,i*PIECE,Math.min(bytes.length,(i+1)*PIECE));
-        JSONObject frame=new JSONObject().put("op","piece").put("task",task).put("grant",grant)
-          .put("index",i).put("data",Base64.getUrlEncoder().withoutPadding().encodeToString(part));
-        if(!session.isEmpty())frame.put("session",session);
-        if(send(call,"/chat",frame,0,null,true).json().getInt("next")!=i+1)throw new RemoteError("对话分片未确认");
+      int preferred=CHAT_FAST_PART;
+      for(;;){
+        JSONObject ready=send(call,"/chat",begin.put("part",preferred),0,null,true).json();
+        int partSize=ready.getInt("part");
+        // Previous desktop versions ignore the proposed size and still
+        // return 8 KiB. Never send a large envelope unless it opted in.
+        if(partSize!=PIECE&&(partSize!=CHAT_FAST_PART||preferred!=CHAT_FAST_PART))
+          throw new RemoteError("电脑返回无效上传状态");
+        int total=(bytes.length+partSize-1)/partSize,start=ready.getInt("next");
+        if(start<0||start>total)throw new RemoteError("电脑返回无效上传状态");
+        if(call.uploading!=null)call.uploading.accept((int)(Math.min((long)bytes.length,(long)start*partSize)*100/bytes.length));
+        boolean fallback=false;
+        for(int i=start;i<total;i++){
+          call.check();byte[] part=Arrays.copyOfRange(bytes,i*partSize,Math.min(bytes.length,(i+1)*partSize));
+          JSONObject frame=new JSONObject().put("op","piece").put("task",task).put("grant",grant)
+            .put("index",i).put("data",Base64.getUrlEncoder().withoutPadding().encodeToString(part));
+          if(!session.isEmpty())frame.put("session",session);
+          try{
+            if(send(call,"/chat",frame,0,null,true).json().getInt("next")!=i+1)throw new RemoteError("对话分片未确认");
+          }catch(IOException unavailable){
+            call.check();
+            if(partSize!=CHAT_FAST_PART)throw unavailable;
+            // A relay may reject a larger authenticated request. Renegotiate
+            // the SAME staged task once, never a second native submission.
+            // Already verified bytes are returned as the legacy next index.
+            preferred=PIECE;fallback=true;break;
+          }
+          if(call.uploading!=null)call.uploading.accept((int)(Math.min((long)bytes.length,(long)(i+1)*partSize)*100/bytes.length));
+        }
+        if(!fallback)break;
       }
       JSONObject finish=new JSONObject().put("op","finish").put("task",task).put("grant",grant);
       if(!session.isEmpty())finish.put("session",session);
@@ -393,17 +421,19 @@ final class Wire {
     if(!addressValid(selected))current=locate(call,null);
     else if(call.allowBackgroundRefresh()&&(path.equals("/list")||path.equals("/feed")||path.equals("/meta")||path.equals("/draw")&&input!=null&&"ping".equals(input.optString("op"))))refreshIfDue();
     String id = hex(random(16));
+    long time=System.currentTimeMillis();
     boolean delete = path.startsWith("/d/");
     JSONObject req =
         new JSONObject()
             .put("method", delete ? "DELETE" : path.equals("/chat") || path.equals("/draw") ? "POST" : "GET")
             .put("path", path)
-            .put("time", System.currentTimeMillis())
+            .put("time", time)
             .put("id", id)
             .put("input", path.equals("/chat") ? chatFrame(input) : input);
     if (count > 0) req.put("count", count);
     byte[] plainRequest = req.toString().getBytes(UTF_8);
     // AES-GCM envelope carries a 12-byte nonce and a 16-byte tag.
+    boolean largeChatPiece=false;
     if(path.equals("/draw") && input!=null){
       if("submit".equals(input.optString("op")) && (plainRequest.length+28>DRAW_LIMIT || input.has("negative_prompt") || advancedDraw(input)))
         return upload(call,input);
@@ -411,9 +441,21 @@ final class Wire {
     }
     if(path.equals("/chat")&&input!=null){
       if("submit".equals(input.optString("op"))&&plainRequest.length+28>DRAW_LIMIT)return chatUpload(call,input);
-      if(plainRequest.length+28>DRAW_LIMIT)throw new RemoteError("对话加密分片超过 12 KiB");
+      if(plainRequest.length+28>DRAW_LIMIT){
+        if(!"piece".equals(input.optString("op"))||plainRequest.length+28>CHAT_UPLOAD_LIMIT)
+          throw new RemoteError("对话加密分片超过上限");
+        largeChatPiece=true;
+      }
     }
     byte[] data = crypt("request", plainRequest, true);
+    String uploadProof=null;
+    if(largeChatPiece){
+      String digest=hex(MessageDigest.getInstance("SHA-256").digest(data));
+      Mac admission=Mac.getInstance("HmacSHA256");
+      admission.init(new SecretKeySpec(derive("chat-upload-admission/v1"),"HmacSHA256"));
+      String mac=hex(admission.doFinal(("POST /v1 /chat piece."+id+"."+time+"."+data.length+"."+digest).getBytes(UTF_8)));
+      uploadProof=id+"."+time+"."+digest+"."+mac;
+    }
     try {
       int timeout =
           input!=null && "cancel".equals(input.optString("op")) ? 4000 :
@@ -425,6 +467,7 @@ final class Wire {
           current + "/v1",
           data,
           timeout,
+          uploadProof,
           (type, in) -> {
             if (sink != null && "application/x-dsh-gallery-parts".equals(type)) {
               for (int n = 0; n < count; n++) {

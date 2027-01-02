@@ -22,6 +22,8 @@ const s=encryptedServer(key,()=>assert.fail(),undefined,async x=>{
  }
  // A previous desktop ignores receipt requests for this synthetic task.
  if(x.receipt==="e".repeat(32))delete x.receipt;
+ // Simulate an old desktop (8 KiB only) for this compatibility/loss test.
+ if(x.op==="begin")delete x.part;
  const result=await bridge.remote(x);
  // Simulate a turn ending before the phone can recover its lost receipt.
  if(x.op==="submit"||(x.op==="finish"&&log.filter(op=>op==="finish").length===2)){

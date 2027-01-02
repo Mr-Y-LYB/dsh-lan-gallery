@@ -33,12 +33,98 @@ final class OfflineBatch implements AutoCloseable {
   private volatile Gallery owner;
   private volatile Network runningNetwork;
   private JSONArray target;
+  private long targetEpoch=-1;
   private int total,done;
-  private long missingBytes;
+  private long missingBytes,totalBytes,receivedBytes;
+  // The byte denominator belongs to the initial exact missing-row plan, not
+  // the whole gallery. It is pinned across both manual and priority resumes.
+  private Map<String,Long> plan;
+  private final Map<String,Long> received=new HashMap<>();
+  private static final long SPEED_WINDOW=TimeUnit.SECONDS.toNanos(4);
+  private static final class Sample {
+    final long time,bytes;
+    Sample(long time,long bytes){this.time=time;this.bytes=bytes;}
+  }
+  private final ArrayDeque<Sample> speedSamples=new ArrayDeque<>();
+  private long lastNetworkAt,rateSince;
   private Call active;
-  private boolean closed;
+  private boolean closed,priorityWaiting,reusableListing;
+  private final Set<Priority> priorities=Collections.newSetFromMap(new IdentityHashMap<>());
+
+  // Each lease lasts for one viewer/interactive command, including queueing.
+  // It only pauses this exact Gallery instance; reset invalidates old leases.
+  final class Priority implements AutoCloseable {
+    final Gallery gallery;
+    private Priority(Gallery gallery){this.gallery=gallery;}
+    @Override public void close(){release(this);}
+  }
+  private boolean hasPriority(Gallery gallery){
+    for(Priority lease:priorities)if(lease.gallery==gallery)return true;
+    return false;
+  }
+  synchronized Priority prioritize(Gallery selected){
+    Priority lease=new Priority(selected);
+    if(closed||selected==null||!host.current(selected))return lease;
+    priorities.add(lease);
+    if(owner==selected&&state.equals("running")&&!priorityWaiting){
+      priorityWaiting=true;
+      ++generation; // Old worker cannot commit counts or start a retry.
+      reason="priority";resetRate();
+      Call old=active;active=null;
+      stop(old);
+    }
+    return lease;
+  }
+  private synchronized void release(Priority lease){
+    if(!priorities.remove(lease))return;
+    if(!priorityWaiting||!state.equals("running")||owner!=lease.gallery||hasPriority(owner))return;
+    String problem=environment(owner,runningNetwork,allowMobile);
+    priorityWaiting=false;
+    if(!problem.isEmpty()){
+      suspend(generation,problem);return;
+    }
+    queueWorker(reusableListing);
+  }
+  private void queueWorker(boolean priorityResume){
+    long token=++generation;
+    Gallery selected=owner;JSONArray pinned=target;
+    Network network=runningNetwork;boolean mobile=allowMobile;
+    long epoch=priorityResume?targetEpoch:-1;
+    if(!priorityResume)reusableListing=false;
+    reason="scanning";resetRate();
+    worker.execute(()->run(token,selected,pinned,epoch,network,mobile));
+  }
+  private void resetRate(){speedSamples.clear();lastNetworkAt=0;rateSince=0;}
+  private void resetPlan(){
+    target=null;targetEpoch=-1;reusableListing=false;plan=null;received.clear();
+    total=done=0;missingBytes=totalBytes=receivedBytes=0;resetRate();
+  }
+  private long speed(long now){
+    while(!speedSamples.isEmpty()&&now-speedSamples.peekFirst().time>SPEED_WINDOW)speedSamples.removeFirst();
+    if(!state.equals("running")||!reason.equals("transferring")||lastNetworkAt==0||
+       now-lastNetworkAt>SPEED_WINDOW||speedSamples.isEmpty())return 0;
+    long bytes=0;for(Sample sample:speedSamples)bytes+=sample.bytes;
+    // Use elapsed (at least one second) including the wait for the first
+    // authenticated packet. Never imply zero-delay/instantaneous throughput.
+    long elapsed=Math.max(TimeUnit.SECONDS.toNanos(1),Math.min(SPEED_WINDOW,now-rateSince));
+    return (long)(bytes*1_000_000_000.0/elapsed);
+  }
 
   OfflineBatch(Host host){this.host=host;}
+
+  // Periodic chat snapshots/status polling must not starve a bulk job. Only
+  // user actions, original/preview reads and the small bounded neighbor fetch
+  // group receive the interactive lease. No new remote authority is granted.
+  static boolean interactiveRequest(String path,String value){
+    if(path.matches("/(?:part|preview)/"+ID))return true;
+    if(!path.equals("/chat")&&!path.equals("/draw"))return false;
+    try{
+      String op=new JSONObject(value).optString("op");
+      return path.equals("/chat")?
+          op.matches("submit|stop|directory|models|model_select|select_session|new_session|fork_session"):
+          op.matches("submit|cancel|original|claim");
+    }catch(JSONException malformed){return false;}
+  }
 
   private String environment(Gallery gallery,Network expected,boolean mobile){
     if(gallery==null||!host.current(gallery))return "changed";
@@ -51,9 +137,13 @@ final class OfflineBatch implements AutoCloseable {
   }
   private JSONObject snapshot()throws JSONException{
     Network current=host.network();
+    long now=System.nanoTime();
+    String phase=state.equals("running")&&reason.equals("transferring")&&
+        now-lastNetworkAt>SPEED_WINDOW?"waiting":reason;
     return new JSONObject().put("state",state).put("total",total).put("done",done)
       .put("remaining",Math.max(0,total-done)).put("missingBytes",missingBytes)
-      .put("reason",reason).put("metered",current!=null&&current.metered)
+      .put("totalBytes",totalBytes).put("receivedBytes",receivedBytes).put("speedBps",speed(now))
+      .put("reason",phase).put("metered",current!=null&&current.metered)
       .put("allowMobile",allowMobile);
   }
   synchronized JSONObject status()throws JSONException{return snapshot();}
@@ -77,7 +167,7 @@ final class OfflineBatch implements AutoCloseable {
         if(owner!=gallery||"changed".equals(reason)){state="failed";reason="changed";return snapshot();}
       }else{
         generation++;
-        target=null;total=done=0;missingBytes=0;
+        resetPlan();
         owner=gallery;
       }
       allowMobile=mobile;
@@ -90,12 +180,12 @@ final class OfflineBatch implements AutoCloseable {
       if(network==null||network.identity==null||(network.metered&&!mobile)){
         state="paused";reason=network==null?"network":"metered";return snapshot();
       }
-      long token=++generation;
-      Gallery selected=owner;
-      JSONArray pinned=target;
       runningNetwork=network;
-      state="running";reason="scanning";
-      worker.execute(()->run(token,selected,pinned,network,mobile));
+      state="running";
+      reusableListing=false; // explicit start/resume always revalidates remote list
+      priorityWaiting=hasPriority(owner);
+      if(priorityWaiting){reason="priority";resetRate();}
+      else queueWorker(false);
       return snapshot();
     }
   }
@@ -106,6 +196,7 @@ final class OfflineBatch implements AutoCloseable {
       if(next.equals("paused")&&!state.equals("running"))return;
       generation++;
       state=next;reason=why;runningNetwork=null;old=active;active=null;
+      priorityWaiting=false;resetRate();
     }
     stop(old);
   }
@@ -125,14 +216,16 @@ final class OfflineBatch implements AutoCloseable {
       generation++;
       state=problem.equals("changed")?"failed":"paused";reason=problem;
       runningNetwork=null;old=active;active=null;
+      priorityWaiting=false;resetRate();
     }
     stop(old);
   }
   void reset(){
     Call old;
     synchronized(this){
-      generation++;state="idle";reason="";owner=null;target=null;total=done=0;missingBytes=0;
+      generation++;state="idle";reason="";owner=null;resetPlan();
       allowMobile=false;runningNetwork=null;old=active;active=null;
+      priorityWaiting=false;priorities.clear();
     }
     stop(old);
   }
@@ -144,6 +237,7 @@ final class OfflineBatch implements AutoCloseable {
   private void stop(Call call){
     if(call==null)return;
     call.stopped=true;
+    if(call instanceof BatchCall)((BatchCall)call).gallery.relinquishBulk(call);
     // Never block Android's lifecycle or ConnectivityManager callback thread
     // on a vendor HTTP disconnect. Worker checks the stop bit before writes.
     try{aborts.execute(call::stop);}catch(RejectedExecutionException ignored){}
@@ -213,36 +307,97 @@ final class OfflineBatch implements AutoCloseable {
   private void counts(long token,JSONArray rows,int completed,long missing)throws Halt{
     synchronized(this){
       if(token!=generation||!state.equals("running"))throw new Halt("user");
-      target=rows;total=rows.length();done=completed;missingBytes=missing;reason="";
+      target=rows;total=rows.length();done=completed;missingBytes=missing;
     }
   }
-  private void run(long token,Gallery gallery,JSONArray old,Network expected,boolean mobile){
+  private void requireRunning(long token)throws Halt{
+    if(token!=generation||!state.equals("running"))throw new Halt("user");
+  }
+  private synchronized void beginPlan(long token,Map<String,Long> missing,Set<String> saved)throws Halt{
+    requireRunning(token);
+    if(plan==null){
+      plan=new HashMap<>(missing);totalBytes=0;
+      for(long size:plan.values())totalBytes=Math.addExact(totalBytes,size);
+    }else for(String id:missing.keySet()){
+      // If an initially complete image later fails its cache marker, the
+      // original denominator would be misleading. Require an explicit new
+      // plan, without deleting any previously downloaded data.
+      if(!plan.containsKey(id))throw new Halt("changed");
+    }
+    // A manually loaded image may finish while the bulk worker yields. That
+    // exact row already has a valid full marker and belongs to this plan.
+    for(Map.Entry<String,Long> row:plan.entrySet()){
+      if(saved.contains(row.getKey()))credit(row.getKey(),row.getValue());
+      else if(Objects.equals(received.get(row.getKey()),row.getValue()))
+        credit(row.getKey(),0); // repair a previously completed, damaged row
+    }
+  }
+  private void credit(String id,long value){
+    Long size=plan==null?null:plan.get(id);
+    if(size==null)return;
+    value=Math.min(size,Math.max(0,value));
+    Long old=received.put(id,value);
+    receivedBytes+=value-(old==null?0:old);
+  }
+  private synchronized void record(long token,String id,long bytes,long network)throws Halt{
+    requireRunning(token);
+    credit(id,bytes);
+    if(network>0){
+      long now=System.nanoTime();
+      if(rateSince==0)rateSince=now;
+      lastNetworkAt=now;reason="transferring";
+      speedSamples.addLast(new Sample(now,network));speed(now);
+    }
+  }
+  private synchronized void waiting(long token)throws Halt{
+    requireRunning(token);reason="waiting";
+    if(rateSince==0)rateSince=System.nanoTime();
+  }
+  private boolean saved(BatchCall call,JSONObject row)throws Exception{
+    boolean planned;
+    synchronized(this){
+      requireRunning(call.token);planned=plan!=null&&plan.containsKey(row.getString("id"));
+    }
+    return planned?call.gallery.batchVerified(call,row):call.gallery.batchSaved(row);
+  }
+  private void run(long token,Gallery gallery,JSONArray old,long oldEpoch,Network expected,boolean mobile){
     try{
       BatchCall call=guarded(token,gallery,expected,mobile);
-      Gallery.BatchList scan=gallery.batchListing(call);
-      JSONArray rows=canonical(scan.rows);
-      call.epoch=scan.epoch;call.check();
+      // Auto-yield is not a new user job. Reuse the pinned authoritative
+      // listing if its generation is still current, avoiding a new slow list
+      // request after every foreground command. Explicit resume still re-lists.
+      JSONArray rows;
+      if(old!=null&&oldEpoch>=0){rows=old;call.epoch=oldEpoch;}
+      else {
+        Gallery.BatchList scan=gallery.batchListing(call);
+        rows=canonical(scan.rows);call.epoch=scan.epoch;
+      }
+      call.check();
       if(old!=null&&!identical(old,rows))throw new Halt("changed");
       if(!gallery.batchMatches(rows))throw new Halt("changed");
       // Pin immediately, including when an explicit pause arrives while
       // measuring local cache. A resumed worker must authenticate this set.
       synchronized(this){
         if(token!=generation||!state.equals("running"))throw new Halt("user");
-        target=rows;total=rows.length();
+        target=rows;targetEpoch=call.epoch;reusableListing=true;total=rows.length();
       }
       long required=0;int completed=0;
       boolean[] accounted=new boolean[rows.length()];
+      Map<String,Long> missing=new HashMap<>();
+      Set<String> completeIds=new HashSet<>();
       for(int i=0;i<rows.length();i++){
         call.check();JSONObject row=rows.getJSONObject(i);
-        if(gallery.batchSaved(row)){accounted[i]=true;completed++;}
-        else required=Math.addExact(required,budget(row.getLong("bytes")));
+        String id=row.getString("id");long bytes=row.getLong("bytes");
+        if(saved(call,row)){accounted[i]=true;completed++;completeIds.add(id);}
+        else {required=Math.addExact(required,budget(bytes));missing.put(id,bytes);}
       }
-      counts(token,rows,completed,required);
+      beginPlan(token,missing,completeIds);counts(token,rows,completed,required);
       if(required>0)checkSpace(gallery,required);
       for(int i=0;i<rows.length();i++){
         call.check();JSONObject row=rows.getJSONObject(i);
-        long cost=budget(row.getLong("bytes"));
-        if(gallery.batchSaved(row)){
+        String id=row.getString("id");long bytes=row.getLong("bytes"),cost=budget(bytes);
+        if(saved(call,row)){
+          record(token,id,bytes,0);
           if(!accounted[i]){
             accounted[i]=true;completed++;required-=cost;
             counts(token,rows,completed,required);
@@ -250,15 +405,17 @@ final class OfflineBatch implements AutoCloseable {
           continue;
         }
         if(accounted[i]){
+          synchronized(this){requireRunning(token);if(!plan.containsKey(id))throw new Halt("changed");}
           accounted[i]=false;completed--;required=Math.addExact(required,cost);
           counts(token,rows,completed,required);
         }
         checkSpace(gallery,cost);
+        waiting(token);
         call.transferring=true;
-        try{gallery.prepare(call,row.getString("id"),row,p->{});}
+        try{gallery.prepare(call,id,row,p->{},(authenticated,network)->record(token,id,authenticated,network));}
         finally{call.transferring=false;}
         call.check();
-        if(!gallery.batchSaved(row))throw new Halt("changed");
+        if(!saved(call,row))throw new Halt("changed");
         accounted[i]=true;completed++;required-=cost;
         counts(token,rows,completed,required);
       }
@@ -267,13 +424,15 @@ final class OfflineBatch implements AutoCloseable {
       completed=0;required=0;
       for(int i=0;i<rows.length();i++){
         call.check();JSONObject row=rows.getJSONObject(i);
-        if(gallery.batchSaved(row))completed++;
+        if(saved(call,row)){completed++;record(token,row.getString("id"),row.getLong("bytes"),0);}
         else required=Math.addExact(required,budget(row.getLong("bytes")));
       }
       counts(token,rows,completed,required);call.check();
       if(completed!=rows.length())throw new Halt("changed");
       synchronized(this){
-        if(generation==token&&state.equals("running")){state="complete";reason="";runningNetwork=null;}
+        if(generation==token&&state.equals("running")){
+          state="complete";reason="";runningNetwork=null;resetRate();
+        }
       }
     }catch(Halt halt){
       suspend(token,halt.reason);
@@ -286,7 +445,7 @@ final class OfflineBatch implements AutoCloseable {
       synchronized(this){
         if(generation==token&&state.equals("running")){
           state=problem.isEmpty()?"failed":problem.equals("changed")?"failed":"paused";
-          reason=problem.isEmpty()?"error":problem;runningNetwork=null;
+          reason=problem.isEmpty()?"error":problem;runningNetwork=null;resetRate();
         }
       }
     }finally{

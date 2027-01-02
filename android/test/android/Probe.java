@@ -104,6 +104,12 @@ public final class Probe extends Instrumentation {
     expect(
         "document.querySelector('.welcome') && typeof Phone.send==='function'",
         "launcher, local scripts, native device reply, unpaired welcome");
+    if(Build.VERSION.SDK_INT>=30 && getTargetContext().getPackageManager()
+        .getPackageInfo(getTargetContext().getPackageName(),0).getLongVersionCode()>=70300){
+      expect("typeof Phone.imeBottomOccluded==='function' && Phone.imeBottomOccluded()===0 && "+
+          "document.querySelector('nav').getClientRects().length>0",
+          "native no-IME inset signal and visible startup navigation");
+    }
   }
 
   private static Object call(Object target, String name, Object... args) throws Exception {

@@ -63,6 +63,7 @@ public final class MainActivity extends Activity {
   private final ExecutorService cached = Executors.newFixedThreadPool(2);
   private final ExecutorService offlineControls=Executors.newSingleThreadExecutor();
   private final ExecutorService details = Executors.newFixedThreadPool(2);
+  private final ExecutorService chatActions = Executors.newFixedThreadPool(2);
   private final ExecutorService cancels = Executors.newSingleThreadExecutor();
   private final ExecutorService pool = Executors.newFixedThreadPool(6);
   private final ConcurrentMap<Integer, Request> calls = new ConcurrentHashMap<>();
@@ -71,6 +72,9 @@ public final class MainActivity extends Activity {
   private volatile boolean destroyed;
   private volatile int page;
   private volatile boolean trusted;
+  // -1 = older Android/initial layout; 0/1 = actual bottom IME overlap.
+  // Read-only WebView layout signal, populated only by native window insets.
+  private volatile int bottomImeOccluded=-1;
   private static final String ENTRY = ORIGIN + "/index.html";
 
   private final class Request extends Call {
@@ -226,6 +230,15 @@ public final class MainActivity extends Activity {
       getWindow().setDecorFitsSystemWindows(false);
       frame.setOnApplyWindowInsetsListener(
           (v, insets) -> {
+            android.graphics.Insets safe=insets.getInsets(
+                WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            int occluded=insets.getInsets(WindowInsets.Type.ime()).bottom>safe.bottom?1:0;
+            if(bottomImeOccluded!=occluded){
+              bottomImeOccluded=occluded;
+              // Notify before resizing so the web layout can hide navigation
+              // rather than lifting its visible buttons above the keyboard.
+              js("window.imeOcclusionChanged && window.imeOcclusionChanged()");
+            }
             android.graphics.Insets p =
                 insets.getInsets(
                     WindowInsets.Type.systemBars()
@@ -488,6 +501,11 @@ public final class MainActivity extends Activity {
 
   final class Bridge {
     @JavascriptInterface
+    public int imeBottomOccluded() {
+      return bottomImeOccluded;
+    }
+
+    @JavascriptInterface
     public void retryChatIme(boolean repeat) {
       int owner = page;
       if (trusted && !destroyed) runOnUiThread(() -> MainActivity.this.retryChatIme(owner, repeat));
@@ -590,10 +608,17 @@ public final class MainActivity extends Activity {
         return;
       }
       if (path.startsWith("/save/") || path.equals("/original")) call.target=exports.acquire();
+      boolean interactive=OfflineBatch.interactiveRequest(path,value);
+      // Acquire before queueing: otherwise a bulk stream keeps competing while
+      // an explicit message/original request waits for a generic network worker.
+      OfflineBatch.Priority priority=interactive&&offlineBatch!=null?
+          offlineBatch.prioritize(call.session):null;
       try {
         boolean local=path.equals("/recent") || path.startsWith("/save/") ||
             (path.startsWith("/part/") && call.session!=null && call.session.local(path.substring(6)));
-        ExecutorService queue=path.equals("/offline-batch")?offlineControls:local?cached:path.startsWith("/j/") || path.startsWith("/preview/") ? details : pool;
+        ExecutorService queue=path.equals("/offline-batch")?offlineControls:
+            interactive&&path.equals("/chat")?chatActions:local?cached:
+            path.startsWith("/j/") || path.startsWith("/preview/") ? details : pool;
         queue.execute(
             () -> {
               try {
@@ -618,11 +643,13 @@ public final class MainActivity extends Activity {
                                             : "连接中断，请检查网络后重试";
                 respond(call, id, error, null);
               } finally {
+                if(priority!=null)priority.close();
                 if (call.target!=null) call.target.close();
                 calls.remove(id, call);
               }
             });
       } catch (RejectedExecutionException ignored) {
+        if(priority!=null)priority.close();
         if (call.target!=null) call.target.close();
         calls.remove(id, call);
       }
@@ -865,6 +892,10 @@ public final class MainActivity extends Activity {
         if(!input.optString("task").matches(ID))throw new RemoteError("会话任务编号无效");
       }
       if(op.equals("submit")){
+        call.uploading=pct->runOnUiThread(()->{
+          if(call.active()&&gallery==g&&view!=null&&calls.get(id)==call)
+            view.evaluateJavascript("window.progress && window.progress("+id+","+pct+")",null);
+        });
         PromptWire.limited(input.optString("text"),ChatWire.MAX_TEXT);
         byte[] photo=promptApi.remotePhoto(input.optString("token"));
         input.remove("token");input.remove("image");
@@ -1148,6 +1179,7 @@ public final class MainActivity extends Activity {
     cached.shutdown();
     offlineControls.shutdown();
     details.shutdown();
+    chatActions.shutdown();
     cancels.shutdown();
     if (view != null) {
       view.removeJavascriptInterface("Phone");

@@ -51,9 +51,11 @@ jobs:
           fi
       - name: Fetch exact public cache-writer and reader reference releases
         run: |
-          git fetch --no-tags --depth 1 origin refs/tags/android-70000 refs/tags/android-70100
+          git fetch --no-tags --depth 1 origin refs/tags/android-70000 refs/tags/android-70100 refs/tags/android-70200
           git cat-file -e d7798c01f1f5aee41ed159a534d724bef9d80ca0^{commit}
           git cat-file -e dc318956ce5e5e858547d9311d11a56f9444afac^{commit}
+          git cat-file -e 2284c7cf51ad4d0d3d07bf327d5745a32345a0c7^{commit}
+          git worktree add --detach "$RUNNER_TEMP/dsh-chat-legacy" 2284c7cf51ad4d0d3d07bf327d5745a32345a0c7
       - name: Run synthetic protocol, update and WebView UI tests
         working-directory: android
         run: |
@@ -61,6 +63,7 @@ jobs:
           source "$RUNNER_TEMP/test-venv/bin/activate"
           python -m pip install 'playwright==1.51.0' 'pillow==11.3.0'
           export CHROMIUM="$(command -v google-chrome)"
+          export CHAT_FAST_LEGACY_ROOT="$RUNNER_TEMP/dsh-chat-legacy"
           bash test/run.sh
           python test/device_sessions.py
           python test/v071_header_touch.py
@@ -168,12 +171,12 @@ jobs:
         with:
           name: Dshgallery-${{ needs.build.outputs.code }}-${{ github.run_attempt }}
           path: signed-smoke
-      - name: Fetch pinned genuine 70100 Release APK
+      - name: Fetch pinned genuine 70200 Release APK
         run: |
           curl --retry 4 --retry-delay 3 --fail --silent --show-error --location \
-            https://github.com/Mr-Y-LYB/dsh-lan-gallery/releases/download/android-70100/DSH-Gallery-70100.apk \
-            --output signed-smoke/DSH-Gallery-70100.apk
-          echo 'aa5d40b9a7fb885910017d33f6d4e604260c73c496c98af5b01d6b511a6819bf  signed-smoke/DSH-Gallery-70100.apk' | sha256sum -c -
+            https://github.com/Mr-Y-LYB/dsh-lan-gallery/releases/download/android-70200/DSH-Gallery-70200.apk \
+            --output signed-smoke/DSH-Gallery-70200.apk
+          echo '4ee896e963a8443a6e57704e76beb5d16026b6a3cd804463a471f7e7aac5d85a  signed-smoke/DSH-Gallery-70200.apk' | sha256sum -c -
       - name: Start isolated offline Android emulator
         env:
           EMULATOR_SDK: ${{ matrix.sdk }}
@@ -212,7 +215,7 @@ jobs:
           DSH_DISPOSABLE_AVD: 'yes'
           CODE: ${{ needs.build.outputs.code }}
           CANDIDATE_DIGEST: ${{ needs.sign.outputs.digest }}
-          BASELINE_SIGNED_APK: signed-smoke/DSH-Gallery-70100.apk
+          BASELINE_SIGNED_APK: signed-smoke/DSH-Gallery-70200.apk
           CANDIDATE_SIGNED_APK: signed-smoke/DSH-Gallery-${{ needs.build.outputs.code }}.apk
         run: |
           python3 -m venv "$RUNNER_TEMP/smoke-venv"

@@ -19,6 +19,11 @@ window.progress = (id, value) => {
 };
 window.chatDelta=(id,chunk)=>{const job=jobs.get(id);if(job?.delta&&typeof chunk==="string")job.delta(chunk)};
 function request(path, { signal, data = {}, progress, headers, delta } = {}) {
+  // The native reference picker owns one in-memory image token, shared by
+  // both chat engines and quick optimization. Never replace a referenced
+  // payload while an earlier send is still in flight or unconfirmed.
+  if((path==="/prompt/choose-image"||path==="/prompt/clear-image")&&pendingDesktopPhoto())
+    return Promise.reject(Error("待确认的参考图已保留，请在原会话核对后结束待确认。"));
   return new Promise((resolve, reject) => {
     const id = ++serial;
     const cancel = () => {
@@ -27,7 +32,7 @@ function request(path, { signal, data = {}, progress, headers, delta } = {}) {
     };
     if (signal && signal.aborted) return reject(Error("已停止"));
     signal && signal.addEventListener("abort", cancel, { once: true });
-    const timer = progress || delta || path === "/storage/choose" || path.startsWith("/prompt/choose-") ? null : setTimeout(cancel, path === "/device" ? 30000 : 155000);
+    const timer = (progress && path!=="/chat") || delta || path === "/storage/choose" || path.startsWith("/prompt/choose-") ? null : setTimeout(cancel, path === "/device" ? 30000 : 155000);
     const cleanup = () => {
       clearTimeout(timer);
       signal && signal.removeEventListener("abort", cancel);
@@ -98,6 +103,77 @@ function Welcome({ settings, warning }) {
 }
 const rootUI=document.documentElement;
 rootUI.dataset.tone=/^[012]$/.test(localStorage.palette)?localStorage.palette:"0";
+// The application root is independent of transient overlays. Android
+// adjustResize and edge-to-edge IME padding shrink the actual WebView, so
+// bottom:0 by itself would lift the navigation bar above the keyboard.
+// Hide mobile navigation while occluded and give that space to the editor.
+(function installNavigationViewport(){
+  let lastWidth=0,baseHeight=0,hidden=false,releaseTimer=0;
+  function editable(){
+    const el=document.activeElement;
+    return !!(el&&!el.disabled&&!el.readOnly&&(el.isContentEditable||
+      el.matches('textarea,input[type="text"],input[type="password"],input[type="search"],input[type="email"],input[type="url"],input[type="tel"],input[type="number"],input:not([type])')));
+  }
+  function nativeOcclusion(){
+    try{
+      const value=window.Phone?.imeBottomOccluded?.();
+      return value===0||value===1?value:-1;
+    }catch{return -1;}
+  }
+  function update(release=false){
+    const width=window.innerWidth,height=window.innerHeight;
+    if(!width||!height)return;
+    const changedWidth=Math.abs(width-lastWidth)>2;
+    if(changedWidth||!baseHeight){lastWidth=width;baseHeight=height;}
+    const native=nativeOcclusion(),editing=editable(),vv=window.visualViewport;
+    const unzoomed=vv&&Math.abs(vv.scale-1)<.02;
+    const visualGap=unzoomed?Math.max(0,height-vv.height):0;
+    const bottom=unzoomed?Math.min(height,Math.max(0,vv.offsetTop)+vv.height):height;
+    const visualIme=visualGap>20&&(editing||hidden||native===1);
+    const resizedGap=Math.max(0,baseHeight-height);
+    // On Android 10/older WebViews the native IME inset is unavailable.
+    // A focused editor plus vertical-only shrinking identifies the same
+    // condition. Ordinary resize, orientation and pinch-zoom are not IME.
+    let obscured=native===1||visualIme||native<0&&!changedWidth&&(editing||hidden)&&resizedGap>4;
+    // A native closing notification can precede the final resize. On the
+    // older fallback, once editing truly ends there may instead be a
+    // permanent shorter split window. Allow a bounded blur settle only if
+    // the visual viewport no longer shows IME overlap; otherwise retain the
+    // hidden bar until the occlusion actually clears.
+    const settling=hidden&&!changedWidth&&!visualIme&&
+      (native===0&&resizedGap>12||native<0&&!editing&&resizedGap>4);
+    if(settling){
+      obscured=!release;
+      if(!release&&!releaseTimer)releaseTimer=setTimeout(()=>{
+        releaseTimer=0;update(true)
+      },native===0?350:550);
+    }else if(releaseTimer){
+      clearTimeout(releaseTimer);releaseTimer=0;
+    }
+    // Rotate/re-window while not editing: start a fresh baseline.
+    if(!obscured&&(!editing||native===0||changedWidth||height>baseHeight))baseHeight=height;
+    if(obscured!==hidden){
+      hidden=obscured;
+      rootUI.dataset.imeOccluded=String(obscured);
+    }
+    const resized=obscured&&(resizedGap>1||visualGap>1||changedWidth);
+    if(rootUI.dataset.imeResized!==String(resized))rootUI.dataset.imeResized=String(resized);
+    // Most Android WebViews resize their layout viewport. If only the visual
+    // viewport shrinks instead, stop the pane at its actual visible bottom.
+    const limit=obscured&&bottom<height-1?Math.floor(bottom)+"px":"";
+    if(rootUI.style.getPropertyValue("--ime-visible-height")!==limit){
+      if(limit)rootUI.style.setProperty("--ime-visible-height",limit);
+      else rootUI.style.removeProperty("--ime-visible-height");
+    }
+  }
+  window.imeOcclusionChanged=()=>update();
+  for(const type of ["resize","orientationchange","foreground","pageshow"])
+    window.addEventListener(type,()=>update(),{passive:true});
+  for(const type of ["resize","scroll"])window.visualViewport?.addEventListener(type,()=>update(),{passive:true});
+  document.addEventListener("focusin",()=>update(),true);
+  document.addEventListener("focusout",()=>requestAnimationFrame(()=>update()),true);
+  update();
+})();
 // Transient input feedback has one owner. Never let the next page inherit it.
 let pressed=null;
 function clearPress(){
@@ -358,6 +434,7 @@ function UpdateSheet({version, initial, close, closing, compact, lookup, holdOff
       h("ul",{id:"offerNotes"},...updateItems(result.notes).map((x,i)=>h("li",{key:i},x))),
       h(InstallNow,{key:result.code,beginInstall,offer:result,compact:true,close})));
   const logs=[
+    ["v0.7.3","图文传输与下载反馈","发送即时反馈，优化图文上传与离线补齐；修复底部导航浮动。"],
     ["v0.7.2","离线保全与响应优化","保留待核验旧图，新增主动批量离线缓存，优化缩略图、生图状态和线路刷新。"],
     ["v0.7.1","会话与预览优化","会话列表对齐电脑端，顶部操作和图库查看过渡更流畅。"],
     ["v0.7.0","可信设备远控","电脑端一次明确授权后可在手机端选择原生会话、新建和切换模型；保留电脑端原生审批。"],
@@ -376,6 +453,7 @@ function UpdateSheet({version, initial, close, closing, compact, lookup, holdOff
     ["v0.5.1","独立图库与生图","支持加密配对、离线原图、预览与参数并行加载、导出目录和更新检测。"]
   ];
   const currentNotes={
+    "v0.7.3":["发送后输入框立即恢复，未确认图文消息单独显示状态。","优化参考图分片上传，兼容旧版电脑插件。","批量补齐主动为当前查看和发送操作让路，显示实际校验下载量及速度。","修复底部导航随键盘和布局上浮，保留原生 DSH 远控与缓存。"],
     "v0.7.2":["异常图库列表或图片版本变化时保留旧加密缓存，准确匹配并通过校验后才恢复。","新增用户主动发起的前台批量离线缓存；支持暂停、恢复和取消，检查网络、图像身份与空间。","区分已保存、已验证、损坏及暂不可核验的缓存；优化离线缩略图。","生图状态更快同步，已经认证的有效线路续期不阻塞操作。","保留原签名、原生 DSH 权限和工作流；未恢复的旧图片不计为已恢复。"],
     "v0.7.1":["会话目录不再混入电脑端隐藏的空白会话。","优化历史、模型和新会话弹层，点击后即时响应。","图库查看器从缩略图自然过渡，支持减少动效。"],
     "v0.7.0":["通过电脑确认的设备身份连接 DSH，可在手机选择会话或新建独立对话。","显示原生会话标题及状态，模型与历史按会话区分。","电脑端保留原生工具权限及审批；可撤销设备授权。"],
@@ -526,6 +604,9 @@ function ExportSettings({version,openUpdates}) {
 const offlineBatchStates=new Set(["idle","running","paused","complete","cancelled","failed"]);
 const offlineBatchReasons={
   scanning:"正在核对电脑图库…",
+  waiting:"正在连接电脑或等待下一个数据分片…",
+  priority:"正在优先处理查看原图或发送消息，稍后自动继续。",
+  transferring:"正在下载并校验数据分片。",
   user:"已暂停，可随时继续。",
   network:"连接暂不可用，请联网后继续。",
   metered:"当前网络按流量计费。连接 Wi-Fi，或明确允许移动数据后继续。",
@@ -539,12 +620,22 @@ function parseOfflineBatch(value){
   if(!value||!offlineBatchStates.has(value.state)||!Number.isSafeInteger(value.total)||value.total<0||
       !Number.isSafeInteger(value.done)||value.done<0||value.done>value.total)throw Error("无法读取任务状态");
   const missingBytes=Number.isSafeInteger(value.missingBytes)&&value.missingBytes>=0?value.missingBytes:0;
+  const validBytes=Number.isSafeInteger(value.totalBytes)&&value.totalBytes>0&&
+    Number.isSafeInteger(value.receivedBytes)&&value.receivedBytes>=0&&value.receivedBytes<=value.totalBytes;
   return {state:value.state,total:value.total,done:value.done,remaining:value.total-value.done,missingBytes,
+    totalBytes:validBytes?value.totalBytes:0,receivedBytes:validBytes?value.receivedBytes:0,
+    speedBps:Number.isFinite(value.speedBps)&&value.speedBps>0?value.speedBps:0,
     metered:value.metered===true,allowMobile:value.allowMobile===true,
     reason:typeof value.reason==="string"&&Object.prototype.hasOwnProperty.call(offlineBatchReasons,value.reason)?value.reason:""};
 }
 function offlineBatchSize(bytes){
   return bytes>=1073741824?(bytes/1073741824).toFixed(1)+" GiB":bytes>=1048576?Math.ceil(bytes/1048576)+" MiB":Math.ceil(bytes/1024)+" KiB";
+}
+function offlineBatchAmount(bytes){
+  if(bytes>=1073741824)return (bytes/1073741824).toFixed(2)+" GiB";
+  if(bytes>=1048576)return (bytes/1048576).toFixed(1)+" MiB";
+  if(bytes>=1024)return (bytes/1024).toFixed(bytes<10240?1:0)+" KiB";
+  return Math.round(bytes)+" B";
 }
 function OfflineBatch({count,saved,onCacheProgress,onSheet}){
   const [opened,setOpened]=useState(false),[state,setState]=useState(null),[mobile,setMobile]=useState(false);
@@ -579,8 +670,8 @@ function OfflineBatch({count,saved,onCacheProgress,onSheet}){
       const next=parseOfflineBatch(value),previous=scope.state;
       scope.state=next;scope.blocked=false;scope.failures=0;
       setState(next);setBlocked(false);setNotice("");
-      // The native status contains only counts. Refresh our existing local
-      // index when the saved count actually changes, never once per poll.
+      // Refresh the local index only when a full original is finished, not
+      // when individual verified byte counters change.
       if(next.total>0&&next.done!==scope.lastDone){
         scope.lastDone=next.done;cacheCallback.current?.();
       }
@@ -645,8 +736,13 @@ function OfflineBatch({count,saved,onCacheProgress,onSheet}){
   }
   const kind=state?.state,known=!!state&&state.total>0;
   const showConsent=!!state&&!blocked&&kind!=="running";
-  const headline=kind==="running"?(state.reason==="scanning"?"正在核对图库":"正在补齐离线原图"):
+  const headline=kind==="running"?(state.reason==="scanning"?"正在核对图库":
+    state.reason==="priority"?"优先处理当前操作":state.reason==="waiting"?"等待数据传输":"正在补齐离线原图"):
     kind==="paused"?"补齐已暂停":kind==="complete"?"补齐完成":kind==="cancelled"?"已取消补齐":kind==="failed"?"补齐未完成":"准备补齐";
+  const byteProgress=known&&state.totalBytes>0;
+  const meterMax=byteProgress?state.totalBytes:state?.total;
+  const meterNow=byteProgress?state.receivedBytes:state?.done;
+  const meterText=byteProgress?"本批已校验 "+offlineBatchAmount(meterNow)+" / "+offlineBatchAmount(meterMax):known?state.done+" / "+state.total+" 张已保存":"";
   return h(React.Fragment,null,
     h("button",{type:"button",className:"row offline-batch-entry","aria-label":"补齐离线原图","aria-haspopup":"dialog",onClick:openSheet},
       productIcon("folder-open"),h("span",{className:"row-title"},"补齐离线原图",h("small",null,"手动下载缺失原图")),symbol(glyphs.arrow)),
@@ -657,13 +753,15 @@ function OfflineBatch({count,saved,onCacheProgress,onSheet}){
           h("div",{className:"offline-batch-headline"},h("strong",{role:"status"},headline),
             known&&h("strong",{className:"offline-batch-number"},state.done+" / "+state.total)),
           known?h(React.Fragment,null,
-            h("div",{className:"offline-batch-meter",role:"progressbar","aria-label":"离线原图保存进度","aria-valuemin":0,"aria-valuemax":state.total,"aria-valuenow":state.done,"aria-valuetext":state.done+" / "+state.total+" 张已保存"},
-              h("i",{style:{transform:"scaleX("+state.done/state.total+")"}})),
+            h("div",{className:"offline-batch-meter",role:"progressbar","aria-label":"离线原图保存进度","aria-valuemin":0,"aria-valuemax":meterMax,"aria-valuenow":meterNow,"aria-valuetext":meterText},
+              h("i",{style:{transform:"scaleX("+meterNow/meterMax+")"}})),
+            byteProgress&&h("div",{className:"offline-batch-byte-line"},h("small",null,meterText),
+              kind==="running"&&state.reason==="transferring"&&state.speedBps>0&&h("small",null,offlineBatchAmount(state.speedBps)+"/s")),
             h("small",null,state.remaining+" 张待补齐",state.missingBytes>0?" · 预计需空间 "+offlineBatchSize(state.missingBytes):"")):
             h("small",null,"当前已离线 "+saved+" / "+count+" 张 · 约 "+Math.max(0,count-saved)+" 张待补齐",
               state.missingBytes>0?" · 预计需空间 "+offlineBatchSize(state.missingBytes):"",
               kind==="running"?" · 正在核对":" · 开始后核对电脑图库"),
-          state.reason&&state.reason!=="scanning"&&h("p",{className:"offline-batch-reason"},offlineBatchReasons[state.reason]),
+          state.reason&&state.reason!=="scanning"&&state.reason!=="transferring"&&h("p",{className:"offline-batch-reason"},offlineBatchReasons[state.reason]),
           state.metered&&!mobile&&kind!=="running"&&state.reason!=="metered"&&h("small",null,"当前网络按流量计费，未授权移动数据时不会下载。"),
           kind==="running"&&h("small",null,state.allowMobile?"本批已允许移动数据":"本批不使用计费网络")),
         showConsent&&h("button",{type:"button",className:"offline-batch-switch",role:"switch","aria-label":"允许使用移动数据","aria-checked":mobile,disabled:busy,onClick:()=>setMobile(!mobile)},
@@ -831,17 +929,48 @@ const chatDrafts={api:"",dsh:""};
 const desktopDrafts=new Map(), desktopReceipts=new Map();
 function remoteDraftKey(r){
   return r?.available&&r?.session?
-    (r.deviceMode?"device:"+r.session:"legacy:"+r.session+":"+r.grant):null;
+    (r.deviceMode?"device:"+(r.deviceFingerprint||"")+":"+r.session:"legacy:"+r.session+":"+r.grant):null;
 }
 function sessionRequest(r){
   return r?.deviceMode?{session:r.session,grant:r.grant}:{grant:r?.grant};
 }
 function newChatTask(){return Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,"0")).join("");}
 function clearDesktopDrafts(){desktopDrafts.clear();desktopReceipts.clear();}
+function pendingDesktopPhoto(){
+  return [...desktopReceipts.values()].some(r=>r.token&&r.phase!=="accepted");
+}
+function pendingScope(record,r){
+  return !!(record&&r?.available&&record.key===remoteDraftKey(r)&&record.grant===r.grant);
+}
+// A matching history row is presentation reconciliation, never proof that a
+// request was delivered. Only the exact submit response or task receipt is proof.
+function receivedChatRow(record,rows){
+  return rows.some(m=>m.role==="user"&&Number.isSafeInteger(m.id)&&m.id>record.cursor&&
+    (m.text===record.text.slice(0,130000)||m.text===""&&!record.text.trim())&&!!m.hasImage===!!record.token);
+}
+function nextSendFrame(){
+  return new Promise(resolve=>{
+    let frame,timer,finished=false;
+    const done=()=>{if(finished)return;finished=true;cancelAnimationFrame(frame);clearTimeout(timer);resolve()};
+    frame=requestAnimationFrame(()=>setTimeout(done,0));
+    // An intentional send must also continue if the app goes to background
+    // before the browser's first paint.
+    timer=setTimeout(done,80);
+  });
+}
 function rememberDesktop(map,key,value){
   if(!key)return;
   map.delete(key);
-  if(value){map.set(key,value);while(map.size>50)map.delete(map.keys().next().value);}
+  if(value){
+    map.set(key,value);
+    while(map.size>50){
+      // The singleton native image token must remain protected until its
+      // uncertain message is explicitly resolved; evict older text receipts.
+      const oldest=map===desktopReceipts?[...map].find(([,r])=>!r.token||r.phase==="accepted")?.[0]:map.keys().next().value;
+      if(!oldest)break;
+      map.delete(oldest);
+    }
+  }
 }
 let apiChatSelection; // undefined: first visit; null: intentionally new conversation
 // Lucian UX/UI Prompt #028 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#028
@@ -1152,8 +1281,10 @@ function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBus
   const [sessions,setSessions]=useState([]),[current,setCurrent]=useState(null),[history,setHistory]=useState(false),[historyReady,setHistoryReady]=useState(false);
   const [remote,setRemote]=useState(null),[note,setNote]=useState(""),[working,setWorking]=useState(false),[generating,setGenerating]=useState(false);
   const draftBuffer=useRef(engine==="dsh"?"":chatDrafts[engine]||""),draftField=useRef(null),draftFlag=useRef(!!draftBuffer.current.trim()),draftKey=useRef(null);
-  const [hasDraft,setHasDraft]=useState(draftFlag.current),[sendingDraft,setSendingDraft]=useState(""),[remoteSending,setRemoteSending]=useState(false);
-  const [image,setImage]=useState(null),[live,setLive]=useState("");
+  const [hasDraft,setHasDraft]=useState(draftFlag.current),[sendingDraft,setSendingDraft]=useState("");
+  const [pendingSend,setPendingSend]=useState(null);
+  const [image,setImageState]=useState(null),imageRef=useRef(null),[live,setLive]=useState("");
+  function setImage(value){imageRef.current=value;setImageState(value)}
   const attachDraft=useCallback(node=>{draftField.current=node;if(node){node.value=draftBuffer.current;requestAnimationFrame(()=>sizeChatDraft(node))}},[]);
   const [guide,setGuide]=useState(true),[edit,setEdit]=useState(null),[remove,setRemove]=useState(false);
   const [online,setOnline]=useState(null),pending=useRef(null),remoteRef=useRef(null),sendTask=useRef(null),liveRef=useRef(""),frame=useRef(0);
@@ -1192,7 +1323,30 @@ function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBus
   };
   const setDraft=value=>{inputDraft(value);if(draftField.current){draftField.current.value=value;sizeChatDraft(draftField.current)}};
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;cancelManagementRead();pending.current?.abort();pollAbort.current?.abort();cancelAnimationFrame(frame.current)}},[]);
-  function acceptRemote(r,full=false){
+  function updateSend(record){
+    sendTask.current=record;
+    rememberDesktop(desktopReceipts,record.key,record);
+    setPendingSend(record);
+  }
+  function clearSend(record){
+    if(desktopReceipts.get(record.key)?.task===record.task)rememberDesktop(desktopReceipts,record.key,null);
+    if(sendTask.current?.task===record.task){sendTask.current=null;setPendingSend(null)}
+  }
+  function settleSend(r,messages,acceptedTask){
+    const record=sendTask.current;
+    if(!pendingScope(record,r))return;
+    if(record.phase!=="accepted"&&r.receipt!==record.task&&acceptedTask!==record.task)return;
+    // A late authenticated receipt may arrive after a lost response restored
+    // the composer. Do not clear an edited draft or a different reference.
+    if(record.phase==="uncertain"&&draftBuffer.current===record.text&&
+        (imageRef.current?.token||"")===record.token){
+      setDraft("");setImage(null);
+    }
+    if(record.phase==="uncertain")setNote("");
+    if(receivedChatRow(record,messages))clearSend(record);
+    else if(record.phase!=="accepted")updateSend({...record,phase:"accepted"});
+  }
+  function acceptRemote(r,full=false,acceptedTask=null){
     if(!mounted.current||!r||typeof r!=="object")return;
     // Never paint a transcript from a malformed or unauthorised device-mode reply.
     if(r.deviceMode&&r.trusted!==true)r={deviceMode:true,trusted:false,available:false,deviceFingerprint:r.deviceFingerprint,message:r.message};
@@ -1216,12 +1370,26 @@ function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBus
     if(sessionChanged||old?.trusted!==r.trusted||old?.deviceFingerprint!==nextBase.deviceFingerprint){
       setResultGrant(null);setOpenedGrant(null);closeManagement();setEdit(null);setNote("");
       sendTask.current=null;entry.current=null;scrollNear.current=true;savedScroll.current=0;
-      setImage(null);setSendingDraft("");setRemoteSending(false);
+      setImage(null);setSendingDraft("");setPendingSend(null);
       if(!keepLegacyDraft&&nextKey!==draftKey.current){
+        // A single-session legacy grant cannot be recovered after a different
+        // authenticated grant replaces it. Old text stays private, and its
+        // irrecoverable token may no longer block the shared image picker.
+        if(nextKey&&draftKey.current?.startsWith("legacy:"))rememberDesktop(desktopReceipts,draftKey.current,null);
         draftKey.current=nextKey;
         setDraft(desktopDrafts.get(nextKey)||"");
       }
-      if(r.available)sendTask.current=desktopReceipts.get(nextKey)||null;
+      if(r.available){
+        const record=sendTask.current=desktopReceipts.get(nextKey)||null;
+        if(record?.phase==="uncertain"&&record.key===nextKey)setPendingSend(record);
+        if(record&&pendingScope(record,nextBase)){
+          setPendingSend(record);
+          if(record.phase==="uncertain"){
+            if(draftBuffer.current===record.text)setImage(record.attachment);
+            setNote(record.error);
+          }
+        }
+      }
     }
     if(!r.available){
       remoteRef.current=r.deviceMode?nextBase:null;setRemote(r.deviceMode?nextBase:null);return;
@@ -1232,6 +1400,7 @@ function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBus
     for(const m of r.messages||[])if(!ids.has(m.id)){messages.push(m);ids.add(m.id)}
     const next={...nextBase,messages:messages.slice(-80)};
     remoteRef.current=next;setRemote(next);
+    settleSend(next,messages,acceptedTask);
   }
   // Keep the incremental cursor privately, but never paint a previous grant
   // on tab re-entry before the desktop has confirmed it is still authorized.
@@ -1260,12 +1429,14 @@ function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBus
       controller=new AbortController();pollAbort.current=controller;
       const old=remoteRef.current;
       try{
-        const r=await request("/chat",{signal:controller.signal,data:old?.available?{op:"snapshot",...sessionRequest(old),after:old.cursor}:{op:"ping"}});
+        const receipt=sendTask.current;
+        const r=await request("/chat",{signal:controller.signal,data:old?.available?{op:"snapshot",...sessionRequest(old),after:old.cursor,
+          ...(pendingScope(receipt,old)?{receipt:receipt.task}:{})}:{op:"ping"}});
         if(!alive||controller.signal.aborted||remoteRef.current!==old)return;
         acceptRemote(r,!old);setOnline(true);setPollError("");
       }catch(e){
         if(!alive||controller.signal.aborted||remoteRef.current!==old)return;
-        if(grantLost(e)){acceptRemote({available:false});setOnline(true);setPollError("")}
+        if(grantLost(e)){acceptGrantLoss(e);setOnline(true);setPollError("")}
         else{
           // Hide stale data but keep the last confirmed cursor for a read-only retry.
           setRemote(null);setOnline(false);closeManagement();setEdit(null);setPollError(e.message);
@@ -1295,13 +1466,20 @@ function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBus
     const node=pane.current;
     if(!showResults&&scrollNear.current&&node&&!node.querySelector(".chat-tools:focus-within"))
       node.scrollTop=node.scrollHeight;
-  },[live,current,remote?.cursor,remote?.stream,showResults]);
+  },[live,current,remote?.cursor,remote?.stream,showResults,pendingSend?.task]);
   React.useLayoutEffect(()=>{
     if(!showResults&&pane.current&&!scrollNear.current)pane.current.scrollTop=savedScroll.current;
   },[showResults]);
   // The shipped desktop reports a revoked snapshot as a 409 via the text bridge.
+  function deviceRevoked(e){
+    return e.message==="设备未授权或授权已撤销"||e.message==="请在电脑插件里核对设备指纹并允许远控";
+  }
+  function acceptGrantLoss(e){
+    const old=remoteRef.current;
+    acceptRemote(deviceRevoked(e)&&old?.deviceMode?{deviceMode:true,trusted:false,available:false,deviceFingerprint:old.deviceFingerprint}:{available:false});
+  }
   function grantLost(e){
-    return e.message==="会话未授权或已更换，请重新连接"||e.message==="会话授权已变化"||e.message==="设备未授权或授权已撤销"||e.message==="会话授权已变化，请重新选择"||e.message==="会话列表已过期，请刷新"||e.message==="电脑拒绝了请求"||e.message==="授权已变化，请重新连接";
+    return deviceRevoked(e)||e.message==="会话未授权或已更换，请重新连接"||e.message==="会话授权已变化"||e.message==="设备未授权或授权已撤销"||e.message==="会话授权已变化，请重新选择"||e.message==="会话列表已过期，请刷新"||e.message==="电脑拒绝了请求"||e.message==="授权已变化，请重新连接";
   }
   async function doAction(work){
     if(pending.current||managementRead.current)return;
@@ -1310,7 +1488,7 @@ function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBus
     pollAbort.current?.abort();
     try{await work(c.signal)}catch(e){
       if(!mounted.current)return;
-      if(remoteMode&&grantLost(e)){acceptRemote({available:false});setOnline(true)}
+      if(remoteMode&&grantLost(e)){acceptGrantLoss(e);setOnline(true)}
       setNote(e.message);
     }
     finally{if(pending.current===c){pending.current=null;if(mounted.current){setWorking(false);onBusy(false)}}}
@@ -1365,7 +1543,7 @@ function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBus
         if(e.message==="正在同步，请稍候"&&job.retries<3){
           retrying=true;job.timer=setTimeout(run,[150,300,600][job.retries++]);return;
         }
-        if(grantLost(e)){acceptRemote({available:false});setOnline(true);setNote(e.message)}
+        if(grantLost(e)){acceptGrantLoss(e);setOnline(true);setNote(e.message)}
         else setManagement({...base,loading:false,error:e.message||"连接暂时不可用"});
       }finally{if(!retrying&&managementRead.current===job)managementRead.current=null}
     };
@@ -1421,28 +1599,60 @@ function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBus
     });
   }
   function send(){
-    if(working||(!draftBuffer.current.trim()&&!image))return;
+    if(working||pending.current||managementRead.current||(!draftBuffer.current.trim()&&!image))return;
     const text=draftBuffer.current,token=image?.token||"";scrollNear.current=true;
     if(remoteMode){
       if(!remoteRef.current?.available||!online||remoteRef.current.status!=="idle")return;
-      const original=remoteRef.current,grant=original.grant;
+      const original=remoteRef.current;
       const existing=sendTask.current;
-      // If the grant changes after an uncertain submit, do not silently turn
-      // the same draft into a new task; the original turn may have run.
-      if(existing&&existing.text===text&&(existing.grant!==grant||existing.token!==token)){
-        setNote("旧授权下的提交尚未确认，请先在电脑核对，不会重复发送。");return;
+      if(existing&&existing.phase!=="accepted"&&(!pendingScope(existing,original)||existing.text!==text||existing.token!==token)){
+        setNote("上一条消息尚未确认。请先在电脑核对，不会重复发送。");return;
       }
-      if(!existing||existing.text!==text||existing.token!==token||existing.grant!==grant)
-        sendTask.current={text,token,...sessionRequest(original),task:newChatTask()};
-      rememberDesktop(desktopReceipts,draftKey.current,sendTask.current);
-      const task=sendTask.current;
-      entry.current={start:performance.now(),cursor:remoteRef.current.cursor??-1,text};
-      setSendingDraft(text);setRemoteSending(true);
+      const record={...(existing&&existing.phase!=="accepted"?existing:{
+        text,token,...sessionRequest(original),task:newChatTask(),key:draftKey.current,
+        cursor:original.cursor??-1,attachment:image
+      }),phase:"sending",error:"",percent:null};
+      updateSend(record);
+      entry.current={start:performance.now(),cursor:record.cursor,text:record.text};
+      // Clear the actual DOM textarea synchronously, before crossing the
+      // native bridge. The pending bubble owns the exact text and reference.
+      setDraft("");setImage(null);
+      const data={op:"submit",text:record.text,token:record.token,...sessionRequest(original),task:record.task};
       return doAction(async signal=>{
-        const r=await request("/chat",{signal,data:{op:"submit",...task}});
-        if(signal.aborted||!r.available||r.session!==original.session||r.grant!==original.grant)throw Error("会话状态尚未确认，请在电脑查看");
-        acceptRemote(r,true);setDraft("");setImage(null);sendTask.current=null;rememberDesktop(desktopReceipts,draftKey.current,null);setOnline(true);
-      }).finally(()=>setRemoteSending(false));
+        try{
+          await nextSendFrame();
+          if(signal.aborted||!pendingScope(record,remoteRef.current))throw Error("会话状态尚未确认，请在电脑查看");
+          const r=await request("/chat",{signal,data,progress:p=>{
+            const current=sendTask.current;
+            if(!mounted.current||signal.aborted||current?.task!==record.task||current.phase!=="sending"||
+                !pendingScope(current,remoteRef.current)||!Number.isFinite(p))return;
+            const percent=Math.max(current.percent||0,Math.min(100,Math.max(0,Math.floor(p))));
+            if(percent!==current.percent)updateSend({...current,percent});
+          }});
+          if(signal.aborted)throw Error("会话状态尚未确认，请在电脑查看");
+          if(original.deviceMode&&r.deviceMode&&r.trusted!==true)throw Error("设备未授权或授权已撤销");
+          if(!pendingScope(record,r)||r.session!==original.session||
+              (original.deviceMode&&r.trusted!==true))throw Error("会话授权已变化");
+          acceptRemote(r,true,record.task);setOnline(true);
+        }catch(e){
+          // No automatic retransmit: retain exactly the same task, text and
+          // native image token. Restore the composer only in its own scope.
+          const saved=desktopReceipts.get(record.key);
+          if(saved?.task===record.task){
+            const failed={...saved,phase:"uncertain",error:e.message};
+            rememberDesktop(desktopReceipts,record.key,failed);
+            // A session grant may rotate without revoking the device. Keep
+            // locally-authored text under its old key, but do not display it
+            // until that exact session is authorized again; never retry with
+            // the new grant. A definitive device revoke clears everything.
+            if(!deviceRevoked(e))rememberDesktop(desktopDrafts,record.key,record.text);
+            if(mounted.current&&pendingScope(record,remoteRef.current)&&!grantLost(e)){
+              updateSend(failed);setDraft(record.text);setImage(record.attachment);
+            }
+          }
+          throw e;
+        }
+      });
     }
     if(!cfg?.configured)return openSettings();
     entry.current={start:performance.now(),count:current?.messages?.length||0,text};
@@ -1462,6 +1672,15 @@ function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBus
   const sending=generating&&!remoteMode,rows=remoteMode?(remote?.messages||[]):(current?.messages||[]);
   const available=remoteMode?online&&remote?.available:cfg?.configured&&historyReady;
   const remoteRunning=remoteMode&&remote?.status==="running";
+  const visiblePending=remoteMode&&activeTab&&available&&pendingScope(pendingSend,remote)?pendingSend:null;
+  const uncertain=remoteMode&&activeTab&&available&&pendingSend?.key===remoteDraftKey(remote)&&pendingSend.phase==="uncertain"?pendingSend:null;
+  function clearUncertain(){
+    if(!uncertain||working||sendTask.current?.task!==uncertain.task)return;
+    if(draftBuffer.current===uncertain.text&&(imageRef.current?.token||"")===uncertain.token){
+      setDraft("");setImage(null);
+    }
+    clearSend(uncertain);setNote("");
+  }
   const trustedDevice=!!(remoteMode&&online&&remote?.deviceMode&&remote?.trusted);
   const canCreate=(trustedDevice||available)&&remote?.management?.create===true;
   const units=remoteMode&&available?chatDrawGroups(remote.jobs):[],drawJobs=units.flat();
@@ -1523,24 +1742,31 @@ function ChatWorkbench({engine,activeTab,cfg,busy,apply,openSettings,style,onBus
       remove&&h("button",{className:"tonal",disabled:working,onClick:deleteCurrent},"确认删除该对话"))),
     !remoteMode&&!current&&h("button",{className:"chat-guide",role:"switch","aria-checked":guide,disabled:working,onClick:()=>setGuide(!guide)},productIcon("book-open"),h("span",null,"使用生图总纲"),h("i",{className:guide?"on":""}),guide?"开启":"关闭"),
     h("div",{className:"chat-transcript",ref:pane,hidden:showResults,onScroll:e=>{if(showResults)return;const x=e.currentTarget;scrollNear.current=x.scrollHeight-x.scrollTop-x.clientHeight<160;savedScroll.current=x.scrollTop}},
-      !rows.length&&!replyText&&h("div",{className:"chat-empty"},h("span",{className:"chat-empty-art"},symbol(remoteMode?icons.device:icons.prompt)),
+      !rows.length&&!replyText&&(!visiblePending||visiblePending.phase==="uncertain")&&h("div",{className:"chat-empty"},h("span",{className:"chat-empty-art"},symbol(remoteMode?icons.device:icons.prompt)),
         h("h2",null,remoteMode?(available?"新会话已连接":online?"把电脑 DSH 带在身边":"电脑 DSH"):"从一句灵感开始"),h("p",null,remoteMode?(available?"发送消息即可使用电脑当前模型开始对话。旧会话不会被删除。":!online?"连接后将同步电脑会话，不会自动发送草稿。":(trustedDevice?"从上方选择已有会话，或新建独立会话。":remote?.deviceMode?"请在电脑图库确认此手机的设备授权。":"在电脑图库的配对面板选中并授权一个空闲 DSH 会话。")):"发送文字或参考图，接着追问、调整构图、细节和风格。"),
         !remoteMode&&!cfg?.configured&&h("p",{className:"help"},"使用右上角 API 设置后即可开始。")),
       ...chatRows(rows,remoteRunning).map(({tools,message:m,index:i})=>tools?
         h(ChatTools,{key:"tools-"+remote?.session+"-"+tools.turn,tools}):
         h(ChatMessageRow,{key:m.id??i,message:m,busy,apply,setEdit,setNote,entryDelay:i===sentIndex?entryDelay:null})),
-      sentIndex<0&&(sending||remoteSending)&&(sendingDraft||image)&&h("article",{className:"chat-message user outgoing"},h(ChatBubble,{text:sendingDraft,hasImage:!!image})),
+      sentIndex<0&&sending&&(sendingDraft||image)&&h("article",{className:"chat-message user outgoing"},h(ChatBubble,{text:sendingDraft,hasImage:!!image})),
+      visiblePending&&visiblePending.phase!=="uncertain"&&h("article",{key:visiblePending.task,className:"chat-message user chat-pending"+(visiblePending.phase==="sending"?" outgoing":""),"data-phase":visiblePending.phase},
+        h(ChatBubble,{text:visiblePending.text,hasImage:!!visiblePending.token}),
+        h("small",{className:"chat-pending-status",role:"status"},visiblePending.phase==="accepted"?"电脑已确认":
+          visiblePending.percent===100?"上传完成 · 等待电脑确认":visiblePending.percent!=null?"正在发送 · "+visiblePending.percent+"%":"正在发送…")),
       replyText&&h("article",{className:"chat-message assistant live"},h("small",{className:"chat-role"},h("i",null,productIcon("bot-message-square")),"助手 · 回复中"),h(ChatBubble,{text:replyText})),
       (sending||remoteRunning)&&!replyText&&h("p",{className:"chat-wait",role:"status"},remote?.waiting?"等待电脑端确认或回答":"正在处理…")),
     remoteMode&&available&&activeTab&&openedGrant===remote.grant&&h("div",{className:"chat-results-pane",hidden:!showResults,role:"region","aria-label":"生图结果列表"},
       h(ChatDrawJobs,{key:remote.grant,grant:remote.grant,session:remote.deviceMode?remote.session:undefined,units,visible:showResults,delivered})),
-    (note||pollError)&&h("p",{className:"prompt-note",role:"status"},note||pollError),
+    !uncertain&&(note||pollError)&&h("p",{className:"prompt-note",role:"status"},note||pollError),
+    uncertain&&h("div",{className:"chat-confirmation-note"},
+      h("small",{role:"status"},note||pollError||(pendingScope(uncertain,remote)?"原消息未确认；重试沿用原提交。":"旧连接的消息未确认，请先在电脑核对。")),
+      h("button",{className:"tonal",disabled:working,onClick:clearUncertain,"aria-label":"已在电脑核对，清除待确认草稿"},"核对后清除")),
     edit&&(!remoteMode||available)&&h(ChatSheet,{title:"编辑提示词",close:()=>setEdit(null)},h("div",{className:"chat-edit"},h("textarea",{"aria-label":"编辑提示词",value:edit.text,rows:6,onChange:e=>setEdit({text:e.target.value})}),h("div",{className:"prompt-actions"},h("button",{className:"tonal",onClick:()=>setEdit(null)},"取消"),h("button",{className:"filled",disabled:busy||!edit.text.trim(),onClick:()=>{apply(edit.text);setEdit(null);showToast("已带入生图提示词")}},"用于生图")))),
     h("div",{className:"chat-composer",hidden:showResults},
-      image&&h("div",{className:"chat-image-preview"},image.preview&&h("img",{src:"data:image/jpeg;base64,"+image.preview,alt:"待发送参考图"}),h("span",null,"参考图已就绪"),h("button",{className:"tonal chat-round","aria-label":"移除参考图",disabled:working,onClick:()=>doAction(async signal=>{await request("/prompt/clear-image",{signal});setImage(null)})},symbol(glyphs.close))),
+      image&&h("div",{className:"chat-image-preview"},image.preview&&h("img",{src:"data:image/jpeg;base64,"+image.preview,alt:"待发送参考图"}),h("span",null,"参考图已就绪"),h("button",{className:"tonal chat-round","aria-label":"移除参考图",disabled:working||!!uncertain,onClick:()=>doAction(async signal=>{await request("/prompt/clear-image",{signal});setImage(null)})},symbol(glyphs.close))),
       h("textarea",{"aria-label":"对话消息",ref:attachDraft,...ime,rows:1,disabled:working||remoteRunning||(remoteMode&&!available),placeholder:remoteMode?"输入消息，发送到电脑原会话…":"输入消息，继续修改提示词…",onChange:e=>{inputDraft(e.target.value);sizeChatDraft(e.target)}}),
       h("div",{className:"chat-composer-actions"},
-        h("button",{className:"tonal chat-round","aria-label":"添加参考图",disabled:working||remoteRunning||(remoteMode&&!remote?.image),onClick:()=>doAction(async signal=>{const r=await request("/prompt/choose-image",{signal});if(r.token)setImage(r)})},productIcon("image-plus")),
+        h("button",{className:"tonal chat-round","aria-label":"添加参考图",disabled:working||remoteRunning||!!uncertain||(remoteMode&&!remote?.image),onClick:()=>doAction(async signal=>{const r=await request("/prompt/choose-image",{signal});if(r.token)setImage(r)})},productIcon("image-plus")),
         h("small",null,remoteMode?"原文加密发送到电脑":cfg?.configured?((current?.guide??guide)?"发送对话与所选总纲":"发送对话至已配置 API"):"配置 API 后可发送"),
         sending?h("button",{className:"tonal",onClick:()=>pending.current?.abort()},"停止"):
         remoteRunning&&remote?.task&&!remote?.deviceMode?h("button",{className:"tonal",disabled:working,onClick:()=>doAction(async signal=>{const r=await request("/chat",{signal,data:{op:"stop",...sessionRequest(remote),task:remote.task}});acceptRemote(r,true)})},"停止"):
@@ -2366,8 +2592,8 @@ function Panel() {
     const siblings = Array.from(layer.parentElement.children).filter(el => el !== layer);
     const previous = document.activeElement !== document.body ? document.activeElement : trigger.current;
     trigger.current = null;
-    const initial = dialog.querySelector("#offerTitle,.updates .close-sheet") || dialog.querySelector('[aria-checked="true"],input,.acts button:not(.danger)');
-    if (initial) initial.focus();
+    const initial = dialog.querySelector("#offerTitle,.updates .close-sheet") || dialog.querySelector('[aria-checked="true"],.acts button:not(.danger)') || dialog.querySelector("button:not([disabled])");
+    if (initial) initial.focus({preventScroll:true});
     siblings.forEach(s => { s.setAttribute("inert",""); s.setAttribute("aria-hidden","true"); });
     function trap(e) {
       if (e.key !== "Tab") return;
@@ -2377,7 +2603,7 @@ function Panel() {
       if (!dialog.contains(document.activeElement) || (e.shiftKey ? document.activeElement === first : document.activeElement === last)) {
         e.preventDefault();
         const target = e.shiftKey ? last : first;
-        if (target) target.focus();
+        if (target) target.focus({preventScroll:true});
       }
     }
     document.addEventListener("keydown", trap, true);
@@ -2390,7 +2616,7 @@ function Panel() {
     };
   }, [modal]);
   React.useLayoutEffect(() => {
-    if (revoke) document.querySelector(".lg-dialog .acts button:not(.danger)").focus();
+    if (revoke) document.querySelector(".lg-dialog .acts button:not(.danger)").focus({preventScroll:true});
     if (!modal) setClosing(false);
   }, [revoke,modal]);
   const [zoom, setZoom] = useState({ x: 0, y: 0, k: 1 });

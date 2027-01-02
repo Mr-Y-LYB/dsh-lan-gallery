@@ -20,15 +20,15 @@ pkg="cn.dsh.gallery.mobile"
 old=Path(os.environ["BASELINE_SIGNED_APK"])
 new=Path(os.environ["CANDIDATE_SIGNED_APK"])
 candidate=int(os.environ["CODE"])
-assert candidate>70100
-prior_sha="aa5d40b9a7fb885910017d33f6d4e604260c73c496c98af5b01d6b511a6819bf"
+assert candidate>70200
+prior_sha="4ee896e963a8443a6e57704e76beb5d16026b6a3cd804463a471f7e7aac5d85a"
 cert_sha="648bb80e18d3a07da6873abe88086b79202ffa8669cc06931bc000a4970f510d"
 def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()
 assert sha(old)==prior_sha
 assert re.fullmatch("[0-9a-f]{64}",os.environ["CANDIDATE_DIGEST"])
 assert sha(new)==os.environ["CANDIDATE_DIGEST"]
 bt=Path(os.environ["ANDROID_HOME"])/"build-tools/35.0.0"
-for path,code in [(old,70100),(new,candidate)]:
+for path,code in [(old,70200),(new,candidate)]:
     result=sp.check_output([str(bt/"apksigner"),"verify","--print-certs",str(path)],text=True)
     assert re.findall(r"^Signer #[0-9]+ certificate SHA-256 digest: ([0-9a-f]{64})$",result,re.M)==[cert_sha]
     badging=sp.check_output([str(bt/"aapt"),"dump","badging",str(path)],text=True)
@@ -101,7 +101,7 @@ def click(text):
     x,y=wait_label(text)
     adb("shell","input","tap",x,y)
 # Concrete RGB tokens from the shipped default-purple CSS palette in BOTH
-# official 70100 and candidate 70200. Evaluate only app content, not OS status
+# official 70200 and candidate 70300. Evaluate only app content, not OS status
 # or navigation bars, labels' antialiasing, dialog scrim, or system dark mode.
 PALETTES={
     "light":((251,248,255),(241,237,248),(255,251,255)),
@@ -162,12 +162,12 @@ def running():
     return bool(adb("shell","pidof",pkg).strip())
 
 assert "Success" in adb("install",old,timeout=150)
-first_install=version(70100)
+first_install=version(70200)
 launch()
 wait_label("配对电脑")
 click("设备")
 wait_label("外观")
-assert visible_theme("light","official 70100 initial system-light")
+assert visible_theme("light","official 70200 initial system-light")
 # Tap real old-version UI; verify its rendered setting in the same page
 # outside the sheet. If one tap arrived during animation, the exact old UI
 # may be retried once; no JS or app-private storage writes are permitted.
@@ -176,7 +176,7 @@ for _ in range(2):
     if target("关闭外观设置") is None:click("外观")
     click("深色")
     time.sleep(1.0)
-    if visible_theme("dark","official 70100 after explicit dark tap",seconds=20):
+    if visible_theme("dark","official 70200 after explicit dark tap",seconds=20):
         selected=True
         break
 assert selected,"real old-version theme preference must visibly change before upgrade"

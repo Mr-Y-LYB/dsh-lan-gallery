@@ -27,6 +27,24 @@ final class Gallery {
   private final Object localTiles=new Object();
   private final LinkedHashSet<String> tiles = new LinkedHashSet<>();
   private final ConcurrentMap<String, Object> locks = new ConcurrentHashMap<>();
+  private static final class BulkTransfer {
+    final String id;final Object lock;
+    BulkTransfer(String id,Object lock){this.id=id;this.lock=lock;}
+  }
+  private final ConcurrentMap<Call,BulkTransfer> bulkTransfers=new ConcurrentHashMap<>();
+
+  // On some HTTP implementations disconnect() cannot wake a blocked reader
+  // immediately. Detach only the cancelled bulk writer's same-ID lock so a
+  // foreground request can resume at the last authenticated chunk without
+  // waiting for that socket. Every write/marker is still serialized by
+  // Gallery.this and checked against the current lock and stopped call.
+  // Taking the same monitor waits for any already-started atomic write, so
+  // after this method returns no stale writer may overwrite the handoff.
+  synchronized void relinquishBulk(Call call){
+    if(!call.stopped)return;
+    BulkTransfer transfer=bulkTransfers.remove(call);
+    if(transfer!=null)locks.remove(transfer.id,transfer.lock);
+  }
   // Short-lived, per-pairing memory only. The job file can change without a new image.
   private static final class Metadata {
     final String text;
@@ -587,6 +605,38 @@ final class Gallery {
     return saved.contains(id)&&!damaged.contains(id)&&file(id+"/done").isFile();
   }
 
+  boolean batchVerified(Call call,JSONObject row)throws Exception{
+    String id=row.getString("id");
+    synchronized(this){
+      if(!batchSaved(row))return false;
+      if(verified.contains(id))return true;
+    }
+    // Only previously missing planned rows can reach this path. If an exact
+    // quarantined row reappeared, authenticate its recovered parts before
+    // crediting their bytes. Existing complete-library rows stay lazy.
+    // This local-only scan uses the ID lock to exclude simultaneous repair.
+    // It never holds a remote stream, and checks cancellation per local read.
+    Object lock=locks.computeIfAbsent(id,k->new Object());
+    synchronized(lock){
+      call.check();
+      synchronized(this){
+        if(locks.get(id)!=lock||!batchSaved(row))return false;
+        if(verified.contains(id))return true;
+      }
+      try(InputStream in=original(id).stream){
+        byte[] chunk=new byte[65536];
+        for(;;){call.check();if(in.read(chunk)<0)break;}
+      }catch(InterruptedIOException stale){throw stale;}
+      catch(Exception corrupt){
+        call.check();
+        synchronized(this){requireCurrent(id,row);}
+        return false;
+      }
+      call.check();
+      synchronized(this){return locks.get(id)==lock&&batchSaved(row)&&verified.contains(id);}
+    }
+  }
+
   static String imageType(String t) throws IOException {
     if (!t.matches("image/(jpeg|png|webp)")) throw new IOException("不支持的图片格式");
     return t;
@@ -596,24 +646,48 @@ final class Gallery {
     void report(int percent);
   }
 
+  // Exact authenticated plaintext frontier and only newly received bytes.
+  // A resumed local prefix is useful progress but never network throughput.
+  interface ByteProgress {
+    void report(long authenticated,long networkBytes)throws Exception;
+  }
+
   void prepare(Call call, String id, Progress progress) throws Exception {
     prepare(call,id,null,progress);
   }
   void prepare(Call call,String id,JSONObject pinned,Progress progress)throws Exception{
+    prepare(call,id,pinned,progress,null);
+  }
+
+  void prepare(Call call,String id,JSONObject pinned,Progress progress,ByteProgress bytes)throws Exception{
     Object lock = locks.computeIfAbsent(id, k -> new Object());
     synchronized (lock) {
       call.check();
+      BulkTransfer transfer=bytes==null?null:new BulkTransfer(id,lock);
+      try {
       long size;
       JSONObject version;
+      boolean complete;
       synchronized (this) {
+        call.check();
         if (closed || !sizes.containsKey(id)||locks.get(id)!=lock) throw new InterruptedIOException();
+        // Register only while actually owning the ID lock. A cancelled bulk
+        // caller waiting behind another reader must never detach that reader.
+        // Publication and the stopped/current-lock check share the same
+        // monitor as relinquishBulk; no network call can start unchecked.
+        if(transfer!=null)bulkTransfers.put(call,transfer);
+        call.check();
         if(pinned!=null)requireCurrent(id,pinned);
         size = sizes.get(id);
         version=expected(id);
-        if (saved.contains(id) && !damaged.contains(id) && file(id + "/done").isFile()) {
-          progress.report(100);
-          return;
-        }
+        complete=saved.contains(id) && !damaged.contains(id) && file(id + "/done").isFile();
+      }
+      // No external progress callback while holding Gallery.this, preserving
+      // the priority coordinator -> Gallery lock order during cancellation.
+      if(complete){
+        call.check();progress.report(100);
+        if(bytes!=null)bytes.report(size,0);
+        return;
       }
       if (size == 0) throw new IOException();
       final int total = (int) ((size + PART - 1) / PART);
@@ -644,6 +718,7 @@ final class Gallery {
             store(id + "/" + index, data);
           }
           index++;
+          if(bytes!=null)bytes.report(Math.min(size,(long)index*PART),part.data.length);
           if (index < total) progress.report(Math.max(1, (int) (100L * index * PART / size)));
         }
       }
@@ -657,7 +732,14 @@ final class Gallery {
           break;
         }
       }
-      int retries = 0, limit = writer.index > 0 ? 1 : size > 4 * 1024 * 1024 ? 4 : 32;
+      // Report the verified contiguous local prefix in one step (not a
+      // percentage estimate). If a cached chunk has become damaged, the
+      // reported frontier can be corrected before network recovery starts.
+      if(bytes!=null)bytes.report(Math.min(size,(long)writer.index*PART),0);
+      // The bulk worker must relinquish bandwidth promptly. Limit its request
+      // window to 1 MiB; foreground single-image loading keeps the wider window.
+      int maximum=bytes==null?32:4;
+      int retries = 0, limit = writer.index > 0 ? 1 : size > 4 * 1024 * 1024 ? 4 : maximum;
       while (writer.index < total) {
         call.check();
         int from = writer.index;
@@ -672,8 +754,8 @@ final class Gallery {
               retries < 3);
           retries = 0;
           long ms = (System.nanoTime() - start) / 1000000;
-          if (ms < 2500) limit = 32;
-          else if (ms < 5000) limit = Math.min(32, 2 * limit);
+          if (ms < 2500) limit = maximum;
+          else if (ms < 5000) limit = Math.min(maximum, 2 * limit);
           else if (ms > 10000) limit = Math.max(1, limit / 2);
         } catch (IOException e) {
           call.check();
@@ -694,6 +776,11 @@ final class Gallery {
         storageError = false;
       }
       progress.report(100);
+      } finally {
+        // Unregister before unlocking. A later owner that reuses this lock
+        // cannot be detached by cancellation of the previous bulk caller.
+        if(transfer!=null)bulkTransfers.remove(call,transfer);
+      }
     }
   }
 
