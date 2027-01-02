@@ -1,6 +1,6 @@
-# v0.7.3 候选 · 发送与离线补齐
+# v0.7.3 发布验证 · 发送与离线补齐
 
-此文件记录云端候选验证，不是 Release 或更新源。现有正式版仍为 v0.7.2，未修改用户设备。
+此文件记录候选云端和正式签名升级验证。发布未修改用户设备。
 
 ## 改动范围
 
@@ -27,6 +27,9 @@
 
 - 307 个模拟普通弹层及通知动画帧导航栏垂直位移为 0 px；旧版模拟键盘使导航上移 300 px，候选版收起并在可见区域恢复后显示。覆盖窄屏、深色、减少动效、模拟原生 IME/视觉视口、旋转和草稿保留，真实 OEM 键盘动画需真机确认。
 
-## 候选发布边界
+## 正式发布验收
 
-本候选不改正式更新清单、插件索引或 Release。正式发布须完整回归通过、原签名升级核验并经项目所有者确认。
+- 完整 Android：[构建与 UI](https://github.com/Mr-Y-LYB/dsh-lan-gallery/actions/runs/53291587255)；[Android 11/15 七组升级兼容测试](https://github.com/Mr-Y-LYB/dsh-lan-gallery/actions/runs/53291587160)；[原生 DSH 集成](https://github.com/Mr-Y-LYB/dsh-lan-gallery/actions/runs/53291587157)，全部通过。
+- 经项目所有者批准，原签名 [正式发布工作流](https://github.com/Mr-Y-LYB/dsh-lan-gallery/actions/runs/53294825053) 通过，Android 11/15 从真实正式 v0.7.2 原地覆盖 smoke 均通过；与同临时证书的完整缓存矩阵是独立验证。
+- [正式发布](https://github.com/Mr-Y-LYB/dsh-lan-gallery/releases/tag/android-70300)：固定源码提交 `9731317233f9656f156e03c181bf34dd028be937`，包名 cn.dsh.gallery.mobile，versionCode 70300，大小 354697 字节，SHA-256 `34e756bbded83f9ec6ecdf8f6887363aec2323ee242499f4dc21da005b4c841d`。原证书 `648bb80e18d3a07da6873abe88086b79202ffa8669cc06931bc000a4970f510d`。GitHub、Raw/CDN 镜像、校验文件及清单一致。
+- 真机网络、IME、GPU 生图与个人缓存仍待用户实际使用反馈；云端测试未使用个人图像、会话或配对数据。
