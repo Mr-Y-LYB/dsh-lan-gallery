@@ -5,12 +5,14 @@ credentials are required. The stronger seeded migration test uses a separate
 disposable shared signer and is an independent mandatory gate.
 """
 import hashlib
+import io
 import os
 from pathlib import Path
 import re
 import subprocess as sp
 import time
 import xml.etree.ElementTree as ET
+from PIL import Image
 
 serial=os.environ["ANDROID_SERIAL"]
 assert os.environ.get("DSH_DISPOSABLE_AVD")=="yes" and re.fullmatch(r"emulator-[0-9]+",serial)
@@ -38,7 +40,12 @@ def adb(*args,timeout=45):
 assert adb("shell","getprop","ro.kernel.qemu").strip()=="1"
 assert pkg not in adb("shell","pm","list","packages",pkg)
 adb("shell","cmd","connectivity","airplane-mode","enable")
+adb("shell","svc","wifi","disable")
+adb("shell","svc","data","disable")
 assert adb("shell","settings","get","global","airplane_mode_on").strip()=="1"
+# Disposable AVD only: start from visible system light so dark is a genuine
+# application preference, not inferred from the OS default.
+adb("shell","cmd","uimode","night","no")
 def version(code):
     d=adb("shell","dumpsys","package",pkg)
     assert re.search(r"\bversionCode="+str(code)+r"\b",d)
@@ -93,18 +100,64 @@ def wait_label(text,seconds=60):
 def click(text):
     x,y=wait_label(text)
     adb("shell","input","tap",x,y)
-def dark_selected():
-    click("外观")
-    end=time.monotonic()+40
+# Concrete RGB tokens from the shipped default-purple CSS palette in BOTH
+# official 70100 and candidate 70200. Evaluate only app content, not OS status
+# or navigation bars, labels' antialiasing, dialog scrim, or system dark mode.
+PALETTES={
+    "light":((251,248,255),(241,237,248),(255,251,255)),
+    "dark":((20,19,27),(35,33,44),(43,40,52)),
+}
+def screenshot():
+    raw=sp.check_output(["adb","-s",serial,"exec-out","screencap","-p"],timeout=30)
+    return Image.open(io.BytesIO(raw)).convert("RGB")
+def color_fraction(image,regions,palette):
+    # Downsample by integer steps, without interpolating rendered RGB pixels.
+    # 6-channel tolerance accommodates framebuffer color conversion/rounding;
+    # the full light/dark palettes are separated by >200 RGB values.
+    w,h=image.size
+    pixels=image.load()
+    matched=total=0
+    for l,t,r,b in regions:
+        for y in range(int(h*t),int(h*b),max(1,h//180)):
+            for x in range(int(w*l),int(w*r),max(1,w//180)):
+                sample=pixels[x,y]
+                total+=1
+                if any(max(abs(v-c) for v,c in zip(sample,ref))<=6 for ref in palette):
+                    matched+=1
+    return matched/max(1,total)
+def theme_colors(mode):
+    image=screenshot()
+    assert image.width>=320 and image.height>=480,"actual device screenshot expected"
+    # Device content gutters are page background, while its central settings
+    # area is mostly background and surface cards. Exclude system bars and
+    # bottom navigation. The old APK's actual CSS colors must match on both
+    # independent regions, not an arbitrary global brightness threshold.
+    gutters=((.025,.17,.05,.78),(.95,.17,.975,.78))
+    body=((.12,.18,.88,.78),)
+    palette=PALETTES[mode]
+    opposite=PALETTES["dark" if mode=="light" else "light"]
+    values=(color_fraction(image,gutters,palette[:1]),color_fraction(image,body,palette),
+            color_fraction(image,gutters,opposite),color_fraction(image,body,opposite))
+    # Majority of blank page gutters must have the precise bg token and
+    # majority of the settings region must have its expected bg/surface tokens.
+    return values,values[0]>=.70 and values[1]>=.50 and values[2]<=.05 and values[3]<=.05
+def visible_theme(mode,stage,seconds=40):
+    end=time.monotonic()+seconds
+    seen=None
     while time.monotonic()<end:
-        tree=xml()
-        if tree is not None and any(label(n,"深色") and
-              (n.get("checked")=="true" or n.get("selected")=="true")
-              for n in tree.iter("node")):
-            click("关闭外观设置")
-            return
+        # Catch a late native surface frame or modal dismissal, then read real
+        # output. UIAutomator radio checked flags are not an assertion here:
+        # Android15 reported all three false even for the genuine old APK.
+        if target("关闭外观设置") is None and target("外观") is not None:
+            try:
+                seen,matched=theme_colors(mode)
+                if matched:
+                    print(f"PASS {stage} visible {mode} on Device screen; CSS background gutter={seen[0]:.3f}, body surfaces={seen[1]:.3f}, opposite={seen[2]:.3f}/{seen[3]:.3f}",flush=True)
+                    return True
+            except (OSError,sp.SubprocessError):pass
         time.sleep(.5)
-    raise AssertionError("Stored dark theme radio is not selected; "+synthetic_ui_summary())
+    print("Theme visual evidence mismatch",stage,mode,seen,synthetic_ui_summary(),flush=True)
+    return False
 def running():
     return bool(adb("shell","pidof",pkg).strip())
 
@@ -113,11 +166,20 @@ first_install=version(70100)
 launch()
 wait_label("配对电脑")
 click("设备")
-click("外观")
-click("深色")
-# The M3 mode selection auto-closes. Reopen and verify its selected state.
-time.sleep(1.2)
-dark_selected()
+wait_label("外观")
+assert visible_theme("light","official 70100 initial system-light")
+# Tap real old-version UI; verify its rendered setting in the same page
+# outside the sheet. If one tap arrived during animation, the exact old UI
+# may be retried once; no JS or app-private storage writes are permitted.
+selected=False
+for _ in range(2):
+    if target("关闭外观设置") is None:click("外观")
+    click("深色")
+    time.sleep(1.0)
+    if visible_theme("dark","official 70100 after explicit dark tap",seconds=20):
+        selected=True
+        break
+assert selected,"real old-version theme preference must visibly change before upgrade"
 assert running()
 adb("shell","am","force-stop",pkg)
 assert "Success" in adb("install","-r",new,timeout=150)
@@ -125,6 +187,9 @@ assert version(candidate)==first_install,"not an in-place install"
 launch()
 wait_label("配对电脑")
 click("设备")
-dark_selected()
+wait_label("外观")
+# No write to appearance preferences on the new installed APK. Verifying the
+# same visible dark palette on Device proves the old user setting survived.
+assert visible_theme("dark","owner-signed candidate retained dark theme")
 assert running()
 print("PASS actual original-certificate in-place APK upgrade, unchanged first-install timestamp, retained offline public theme preference and launch on both versions",flush=True)

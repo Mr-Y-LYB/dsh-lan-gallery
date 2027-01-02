@@ -214,7 +214,11 @@ jobs:
           CANDIDATE_DIGEST: ${{ needs.sign.outputs.digest }}
           BASELINE_SIGNED_APK: signed-smoke/DSH-Gallery-70100.apk
           CANDIDATE_SIGNED_APK: signed-smoke/DSH-Gallery-${{ needs.build.outputs.code }}.apk
-        run: python3 -u android/test/production_upgrade_smoke.py
+        run: |
+          python3 -m venv "$RUNNER_TEMP/smoke-venv"
+          source "$RUNNER_TEMP/smoke-venv/bin/activate"
+          python -m pip install 'pillow==11.3.0'
+          python -u android/test/production_upgrade_smoke.py
       - if: always()
         run: '"$ANDROID_HOME/platform-tools/adb" -s emulator-5554 emu kill || true'
   publish:
