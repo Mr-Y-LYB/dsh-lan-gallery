@@ -72,13 +72,24 @@ def target(v):
         if len(bounds)==4 and bounds[2]>bounds[0] and bounds[3]>bounds[1]:
             return (bounds[0]+bounds[2])//2,(bounds[1]+bounds[3])//2
     return None
+def synthetic_ui_summary():
+    tree=xml()
+    if tree is None:return "no accessibility tree"
+    # A clean emulator has no user content. Log only the synthetic launcher's
+    # labels and selection flags to make any native picker failure actionable.
+    labels=[]
+    for n in tree.iter("node"):
+        if n.get("package")!=pkg:continue
+        value=n.get("text") or n.get("content-desc") or ""
+        if value:labels.append((value[:90],n.get("checked"),n.get("selected")))
+    return repr(labels[:35])
 def wait_label(text,seconds=60):
     end=time.monotonic()+seconds
     while time.monotonic()<end:
         found=target(text)
         if found:return found
         time.sleep(0.5)
-    raise AssertionError("Expected app accessibility label not available: "+text)
+    raise AssertionError("Expected app accessibility label not available: "+text+"; "+synthetic_ui_summary())
 def click(text):
     x,y=wait_label(text)
     adb("shell","input","tap",x,y)
@@ -93,7 +104,7 @@ def dark_selected():
             click("关闭外观设置")
             return
         time.sleep(.5)
-    raise AssertionError("Stored dark theme radio is not selected")
+    raise AssertionError("Stored dark theme radio is not selected; "+synthetic_ui_summary())
 def running():
     return bool(adb("shell","pidof",pkg).strip())
 

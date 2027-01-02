@@ -590,44 +590,113 @@ public final class Probe extends Instrumentation {
 
   // Only the ephemeral Actions device creates this folder. Suggest it with the official
   // picker extra so the test does not depend on the OEM's initial location or folder sorting.
-  private UriPermission chooseFolder() throws Exception {
+  private AccessibilityNodeInfo documentsRoot() {
+    AccessibilityNodeInfo root=getUiAutomation().getRootInActiveWindow();
+    return root!=null&&String.valueOf(root.getPackageName()).endsWith(".documentsui")?root:null;
+  }
+
+  private void pickerDiagnostic() {
+    AccessibilityNodeInfo root=getUiAutomation().getRootInActiveWindow();
+    if(root==null){note("picker hierarchy absent");return;}
+    note("picker package="+root.getPackageName());
+    if(!String.valueOf(root.getPackageName()).endsWith(".documentsui"))return;
+    Deque<AccessibilityNodeInfo> nodes=new ArrayDeque<>();nodes.add(root);
+    int count=0;
+    while(!nodes.isEmpty()&&count++<80){
+      AccessibilityNodeInfo n=nodes.remove();
+      if(n.getText()!=null||n.getContentDescription()!=null)
+        note("picker "+n.getViewIdResourceName()+" text="+n.getText()+" desc="+n.getContentDescription()+" enabled="+n.isEnabled()+" clickable="+n.isClickable());
+      for(int i=0;i<n.getChildCount();i++){AccessibilityNodeInfo child=n.getChild(i);if(child!=null)nodes.add(child);}
+    }
+  }
+
+  private boolean pickerLabel(String label) {
+    AccessibilityNodeInfo root=documentsRoot();
+    return root!=null&&!root.findAccessibilityNodeInfosByText(label).isEmpty();
+  }
+
+  private void tapFolderPreference() throws Exception {
+    eval("document.querySelector('button[aria-label=选择文件夹]').scrollIntoView({block:'center'})");
+    Thread.sleep(650);
+    org.json.JSONArray rect=new org.json.JSONArray(eval("(()=>{const b=document.querySelector('button[aria-label=选择文件夹]').getBoundingClientRect();return [b.left,b.top,b.right,b.bottom,innerWidth]})()"));
+    int[] origin=new int[2],width=new int[1];
+    runOnMainSync(()->{web.getLocationOnScreen(origin);width[0]=web.getWidth();});
+    int x=origin[0]+(int)Math.round((rect.getDouble(0)+rect.getDouble(2))/2*width[0]/rect.getDouble(4));
+    int y=origin[1]+(int)Math.round((rect.getDouble(1)+rect.getDouble(3))/2*width[0]/rect.getDouble(4));
+    long down=SystemClock.uptimeMillis();
+    touch(down,MotionEvent.ACTION_DOWN,x,y);
+    Thread.sleep(90);
+    touch(down,MotionEvent.ACTION_UP,x,y);
+  }
+
+  private UriPermission chooseFolder(boolean deviceEntry) throws Exception {
     ContentResolver resolver=getTargetContext().getContentResolver();
     ContentValues row=new ContentValues();
     row.put("_display_name","sample.png");
     row.put("mime_type","image/png");
-    row.put("relative_path","Pictures/DSHProbe");
+    row.put("relative_path","Pictures/DSHProbe/DSHProbeMarker");
     Uri sample=resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,row);
     try(OutputStream stream=resolver.openOutputStream(sample)){stream.write(original);}
+    CountDownLatch launched=new CountDownLatch(1);
     ActivityMonitor monitor=new ActivityMonitor(){
       @Override public ActivityResult onStartActivity(Intent intent){
-        if(Intent.ACTION_OPEN_DOCUMENT_TREE.equals(intent.getAction()))
+        if(Intent.ACTION_OPEN_DOCUMENT_TREE.equals(intent.getAction())){
           intent.putExtra(DocumentsContract.EXTRA_INITIAL_URI,DocumentsContract.buildDocumentUri(
               "com.android.externalstorage.documents","primary:Pictures/DSHProbe"));
+          launched.countDown();
+        }
         return null;
       }
     };
     addMonitor(monitor);
     try{
-      eval("window.picked=null;request('/storage/choose').then(v=>window.picked=v).catch(()=>window.picked={})");
-      Thread.sleep(1100);
-      AccessibilityNodeInfo root=getUiAutomation().getRootInActiveWindow();
-      if(root==null || root.findAccessibilityNodeInfosByText("DSHProbe").isEmpty())
-        check(clickSystem("Pictures") && clickSystem("DSHProbe"),"open synthetic folder");
+      if(deviceEntry){
+        eval("Array.from(document.querySelectorAll('nav button')).find(b=>b.innerText.trim()==='设备').click()");
+        expect("document.querySelector('#folderValue')?.innerText.includes('Download/DSH Gallery') && document.querySelector('button[aria-label=选择文件夹]')?.getAttribute('aria-disabled')==='false'","actual Device export preference");
+        tapFolderPreference();
+      }else{
+        eval("window.picked=null;window.pickError=null;request('/storage/choose').then(v=>window.picked=v).catch(e=>window.pickError=e.message)");
+      }
+      if(!launched.await(10,TimeUnit.SECONDS)){
+        pickerDiagnostic();
+        note("picker launch DOM "+eval("[window.pickError,document.querySelector('.destinations')?.innerText,document.querySelector('.toast')?.innerText]"));
+        check(false,"system folder intent not launched");
+      }
+      note("PASS ACTION_OPEN_DOCUMENT_TREE launched");
+      for(int i=0;i<80&&documentsRoot()==null;i++)Thread.sleep(250);
+      check(documentsRoot()!=null,"DocumentsUI became active");
+      // Wait for the provider to populate the suggested folder or its parent.
+      for(int i=0;i<40&&!pickerLabel("DSHProbe")&&!pickerLabel("Pictures");i++)Thread.sleep(250);
+      if(!pickerLabel("DSHProbe")){
+        check(clickSystem("Pictures"),"open Pictures in system picker");
+        check(clickSystem("DSHProbe"),"open synthetic folder");
+      }
+      // If the provider opened the requested folder, the uniquely named nested
+      // directory is visible. Files may be omitted in OPEN_DOCUMENT_TREE mode.
+      for(int i=0;i<20&&!pickerLabel("DSHProbeMarker");i++)Thread.sleep(250);
+      if(!pickerLabel("DSHProbeMarker"))check(clickSystem("DSHProbe"),"enter synthetic folder row");
+      for(int i=0;i<40&&!pickerLabel("DSHProbeMarker");i++)Thread.sleep(250);
+      check(pickerLabel("DSHProbeMarker"),"inside exact requested system folder");
       check(clickSystem("Use this folder"),"system folder action");
       check(clickSystem("Allow"),"system folder confirmation");
-      expect("window.picked && picked.custom && !picked.warning && picked.label==='DSHProbe'","system SAF grant");
-    }finally{
+      if(deviceEntry)expect("document.querySelector('#folderValue')?.innerText==='DSHProbe' && document.querySelector('.reset-folder')","system SAF grant via actual Device preference");
+      else expect("window.picked && picked.custom && !picked.warning && picked.label==='DSHProbe'","system SAF grant");
+    }catch(Exception | AssertionError failure){pickerDiagnostic();throw failure;}
+    finally{
       removeMonitor(monitor);
       resolver.delete(sample,null,null);
     }
-    UriPermission perm=resolver.getPersistedUriPermissions().get(0);
-    check(perm.isReadPermission()&&perm.isWritePermission(),"persisted RW grant");
+    UriPermission perm=null;
+    for(UriPermission value:resolver.getPersistedUriPermissions()){
+      if(DocumentsContract.getTreeDocumentId(value.getUri()).equals("primary:Pictures/DSHProbe"))perm=value;
+    }
+    check(perm!=null&&perm.isReadPermission()&&perm.isWritePermission(),"exact persisted RW grant");
     return perm;
   }
 
   private void customFolder() throws Exception {
     ContentResolver resolver=getTargetContext().getContentResolver();
-    UriPermission perm=chooseFolder();
+    UriPermission perm=chooseFolder(false);
     Uri tree=perm.getUri();
     eval("document.querySelector('.result button').click()");
     expect("document.querySelector('.note')?.innerText.includes('已保存至 DSHProbe')","result saved to SAF");
@@ -809,7 +878,9 @@ public final class Probe extends Instrumentation {
     // the production WebView/native bridge while the real network is disabled.
     eval("document.querySelector('button[aria-label=返回图库]').click()");
     expect("!document.querySelector('.lg-view')","exit protected viewer");
-    Uri tree=chooseFolder().getUri();
+    Uri tree=chooseFolder(true).getUri();
+    eval("Array.from(document.querySelectorAll('nav button')).find(b=>b.innerText.trim()==='图库').click()");
+    expect("document.querySelectorAll('.lg-cell').length===166","return to old offline gallery after choosing destination");
     eval("document.querySelectorAll('.lg-cell')[1].click()");
     expect("document.querySelector('.lg-stage img')?.alt.includes('原图')","offline original opens in custom destination mode");
     eval("document.querySelector('button[aria-label=保存原图]').click()");
@@ -817,8 +888,12 @@ public final class Probe extends Instrumentation {
     verifyColdSaf(tree,"Gallery-"+coldId(1));
     eval("document.querySelector('button[aria-label=返回图库]').click()");
     expect("!document.querySelector('.lg-view')","leave custom export viewer");
-    eval("request('/storage/default').then(v=>window.coldRestoredExport=!v.custom)");
-    expect("window.coldRestoredExport","restore default export directory after upgrade");
+    eval("Array.from(document.querySelectorAll('nav button')).find(b=>b.innerText.trim()==='设备').click()");
+    expect("document.querySelector('.reset-folder') && !document.querySelector('.reset-folder').disabled","custom destination visible in Device");
+    eval("document.querySelector('.reset-folder').click()");
+    expect("document.querySelector('#folderValue')?.innerText.includes('Download/DSH Gallery') && !document.querySelector('.reset-folder')","restore default export directory after upgrade");
+    eval("Array.from(document.querySelectorAll('nav button')).find(b=>b.innerText.trim()==='图库').click()");
+    expect("document.querySelectorAll('.lg-cell').length===166","return to old offline gallery after reverting destination");
     eval("document.querySelectorAll('.lg-cell')[1].click()");
     expect("document.querySelector('.lg-stage img')?.alt.includes('原图')","offline original after reverting export destination");
     eval("document.querySelector('button[aria-label=保存原图]').click()");

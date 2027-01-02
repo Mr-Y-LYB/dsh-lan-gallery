@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main, 'android/v*']
-    paths: ['lib/chat.js', 'lib/session-label.js', 'lib/device-trust.js', 'lib/device-access.js', 'test/device-access.mjs', 'android/test/device_sessions.py', 'lib/native-remote.js', 'test/device-trust.mjs', 'test/native-remote.mjs', 'test/v070-*', 'lib/index.js', 'lib/remote.js', 'lib/comfy.js', 'lib/draw-*.js', 'lib/generation.js', 'test/dsh-runtime.mjs', 'test/draw-runtime.mjs', 'test/remote-parity.mjs', 'test/draw-review.mjs', 'test/gallery-prompts.mjs', 'test/gallery-loopback.mjs', 'test/native-delivered.mjs', 'test/long-turn.mjs', 'test/local-route.mjs', 'test/fork-session.mjs', '.github/workflows/dsh-chat.yml']
+    paths: ['lib/chat.js', 'lib/session-label.js', 'lib/device-trust.js', 'lib/device-access.js', 'test/device-access.mjs', 'android/test/device_sessions.py', 'android/test/android/Probe.java', 'lib/native-remote.js', 'test/device-trust.mjs', 'test/native-remote.mjs', 'test/v070-*', 'lib/index.js', 'lib/remote.js', 'lib/comfy.js', 'lib/draw-*.js', 'lib/generation.js', 'test/dsh-runtime.mjs', 'test/draw-runtime.mjs', 'test/remote-parity.mjs', 'test/draw-review.mjs', 'test/gallery-prompts.mjs', 'test/gallery-loopback.mjs', 'test/native-delivered.mjs', 'test/long-turn.mjs', 'test/local-route.mjs', 'test/fork-session.mjs', '.github/workflows/dsh-chat.yml']
 permissions:
   contents: read
 jobs:
