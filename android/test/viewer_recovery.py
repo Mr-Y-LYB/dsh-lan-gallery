@@ -7,7 +7,10 @@ sessionStorage.paired=1;localStorage.prefetch="off";
 const base=Phone.send.bind(Phone);
 window.saves=window.meta=0;window.broken=true;
 Phone.send=(id,path,value)=>{
- if(path==='/recent'&&window.invalid)return reply(id,'',{saved:['1'.padStart(32,'0')]});
+ if(path==='/recent'&&window.invalid){
+  const items=Array.from({length:12},(_,n)=>({mtime:1700000000-3600*n,bytes:1024,id:n.toString(16).padStart(32,"0")}));
+  return reply(id,'',{items,ready:items.map(i=>i.id),saved:[items[1].id],verified:[],damaged:[items[0].id],storageError:false})
+ }
  if(path.startsWith('/part/')&&broken){window.failPart=()=>{window.invalid=true;reply(id,'原图损坏')};return}
  if(path.startsWith('/j/')){meta++;if(broken)return reply(id,'网络暂不可用')}
  if(path.startsWith('/save/')){saves++;window.savedOk=()=>reply(id,'',{message:'合成原图已保存'});return}
@@ -34,6 +37,7 @@ with sync_playwright() as pw:
     assert not errors,errors
     expect(p.locator(".lg-idx")).to_have_text("1 / 2")
     expect(button("重新载入图片")).to_be_visible()
+    expect(button("重新载入图片")).to_contain_text("原图校验失败")
     p.evaluate("window.invalid=window.broken=false;window.dispatchEvent(new Event('online'))")
     expect(p.locator(".lg-stage img")).to_have_attribute("alt",re.compile("原图"))
     expect(p.get_by_text("橙色山丘",exact=True)).to_be_visible()

@@ -85,7 +85,16 @@ def emulator(d,first,second,other,probe):
         return run("adb","-s",serial,*args,reject=reject).decode()
     assert adb("shell","getprop","ro.kernel.qemu").strip()=="1"
     assert identity not in adb("shell","pm","list","packages",identity)
+    # A clean disposable AVD can remember Wi-Fi on some Android releases;
+    # make the actual system network unavailable, not merely a mocked fetch.
+    adb("shell","cmd","connectivity","airplane-mode","enable")
+    adb("shell","svc","wifi","disable")
+    adb("shell","svc","data","disable")
+    assert adb("shell","settings","get","global","airplane_mode_on").strip()=="1"
+    previous_code=int(os.environ.get("BASELINE_CODE","0"))
+    assert previous_code in (70000,70100), "populated upgrade gate requires the pinned 0.7.0/0.7.1 baselines"
     assert "Success" in adb("install",first)
+    assert "versionCode="+str(previous_code)+" " in adb("shell","dumpsys","package",identity)
     assert "Success" in adb("install",probe)
     def exercise(stage):
         result=adb("shell","am","instrument","-w","-e","stage",stage,"cn.dsh.gallery.probe/.Probe")
@@ -95,16 +104,19 @@ def emulator(d,first,second,other,probe):
             print("\n".join(line for line in log.splitlines() if "chromium" in line or "AndroidRuntime" in line or "Uncaught" in line)[-12000:],flush=True)
         assert "PASS upgrade "+stage in result
     exercise("before")
+    adb("shell","am","force-stop",identity)
     assert "INSTALL_FAILED_UPDATE_INCOMPATIBLE" in adb("install","-r",other,reject=True)
+    assert "versionCode="+str(previous_code)+" " in adb("shell","dumpsys","package",identity)
     assert "Success" in adb("install","-r",second)
     assert "versionCode="+str(code)+" " in adb("shell","dumpsys","package",identity)
     adb("shell","am","force-stop",identity)
+    assert adb("shell","settings","get","global","airplane_mode_on").strip()=="1"
     exercise("cold")
     adb("shell","am","force-stop",identity)
     exercise("after")
     adb("shell","am","force-stop",identity)
     exercise("chat-cold")
-    print("PASS actual in-place upgrade, rejected mismatched signer, retained Keystore and WebView state")
+    print("PASS actual pinned "+str(previous_code)+"→"+str(code)+" same-test-signer upgrade, 166/207 sealed originals, all original/cipher/marker digests, SAF byte equality, old native proof, partial/full authenticated reconnect, explicit disconnect and retained independent WebView/API state")
 
 def schedule_regression(first,second):
     """Android 15 specifically enforces ACCESS_NETWORK_STATE on network jobs."""

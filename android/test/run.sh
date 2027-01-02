@@ -7,7 +7,8 @@ if [[ ! -f "$JSON_JAR" ]]; then
   curl --retry 4 --retry-delay 5 --retry-max-time 120 -fsSL https://repo.maven.apache.org/maven2/com/vaadin/external/google/android-json/0.0.20131108.vaadin1/android-json-0.0.20131108.vaadin1.jar -o "$JSON_JAR"
 fi
 echo "dfb7bae2f404cfe0b72b4d23944698cb716b7665171812a0a4d0f5926c0fac79  $JSON_JAR" | sha256sum -c -
-java -m jdk.compiler/com.sun.tools.javac.Main -encoding UTF-8 -cp "$JSON_JAR" -d build/test src/{Wire,Gallery,Updates,ExportTargets,PromptWire,ChatWire,ChatIme}.java test/{Regression,UpdateTest,ExportTest,PromptWireTest,ChatWireTest,ChatImeTest}.java
+java -m jdk.compiler/com.sun.tools.javac.Main -encoding UTF-8 -cp "$JSON_JAR" -d build/test src/{Wire,Gallery,Updates,ExportTargets,PromptWire,ChatWire,ChatIme,PairingCleanup}.java test/{Regression,UpdateTest,ExportTest,PromptWireTest,ChatWireTest,ChatImeTest,PairingCleanupTest}.java
+java -ea -cp "build/test:$JSON_JAR" cn.dsh.gallery.PairingCleanupTest
 java -ea -cp "build/test:$JSON_JAR" cn.dsh.gallery.ExportTest
 java -ea -cp "build/test:$JSON_JAR" cn.dsh.gallery.UpdateTest
 java -ea -cp "build/test:$JSON_JAR" cn.dsh.gallery.PromptWireTest

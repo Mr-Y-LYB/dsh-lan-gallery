@@ -7,6 +7,9 @@ import android.content.*;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.net.Uri;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.os.*;
 import android.security.keystore.*;
 import android.view.*;
@@ -58,6 +61,7 @@ public final class MainActivity extends Activity {
   }
   void installChanged(){js("window.dispatchEvent(new Event('installstatus'))");}
   private final ExecutorService cached = Executors.newFixedThreadPool(2);
+  private final ExecutorService offlineControls=Executors.newSingleThreadExecutor();
   private final ExecutorService details = Executors.newFixedThreadPool(2);
   private final ExecutorService cancels = Executors.newSingleThreadExecutor();
   private final ExecutorService pool = Executors.newFixedThreadPool(6);
@@ -81,6 +85,42 @@ public final class MainActivity extends Activity {
 
   private final Object pairing = new Object();
   private File pairFile, cache;
+  private PairingCleanup pairingCleanup;
+  private OfflineBatch offlineBatch;
+  private ConnectivityManager bulkConnectivity;
+  private ConnectivityManager.NetworkCallback bulkCallback;
+  private volatile boolean bulkNetworkObserved;
+  private void initOfflineBatch(){
+    bulkConnectivity=(ConnectivityManager)getSystemService(Context.CONNECTIVITY_SERVICE);
+    offlineBatch=new OfflineBatch(new OfflineBatch.Host(){
+      public boolean current(Gallery selected){return !destroyed&&gallery==selected;}
+      public boolean foreground(){return !destroyed&&!paused&&trusted;}
+      public OfflineBatch.Network network(){
+        try{
+          if(bulkConnectivity==null||!bulkNetworkObserved)return null;
+          Network active=bulkConnectivity.getActiveNetwork();
+          NetworkCapabilities capabilities=active==null?null:bulkConnectivity.getNetworkCapabilities(active);
+          if(capabilities==null||!capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED))return null;
+          return new OfflineBatch.Network(active,!capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED));
+        }catch(RuntimeException unavailable){return null;}
+      }
+      public long free(Gallery selected){
+        File dir=selected.root;
+        while(dir!=null&&!dir.exists())dir=dir.getParentFile();
+        try{return dir==null?0:new StatFs(dir.getAbsolutePath()).getAvailableBytes();}
+        catch(RuntimeException unavailable){return 0;}
+      }
+    });
+    if(bulkConnectivity!=null){
+      bulkCallback=new ConnectivityManager.NetworkCallback(){
+        @Override public void onAvailable(Network ignored){offlineBatch.environmentChanged();}
+        @Override public void onLost(Network ignored){offlineBatch.environmentChanged();}
+        @Override public void onCapabilitiesChanged(Network ignored,NetworkCapabilities capabilities){offlineBatch.environmentChanged();}
+      };
+      try{bulkConnectivity.registerDefaultNetworkCallback(bulkCallback);bulkNetworkObserved=true;}
+      catch(RuntimeException unavailable){bulkCallback=null;}
+    }
+  }
   private volatile String restoreError = "";
 
   private Wire wire(byte[] key) {
@@ -104,34 +144,59 @@ public final class MainActivity extends Activity {
     connection.setChatDeviceProof(hex(mac.doFinal(connection.key)));
   }
 
+  private Key pairingKey(KeyStore ks,boolean save)throws Exception{
+    if (!ks.containsAlias(ALIAS) && save) {
+      KeyGenerator gen = KeyGenerator.getInstance("AES", "AndroidKeyStore");
+      gen.init(new KeyGenParameterSpec.Builder(ALIAS,KeyProperties.PURPOSE_ENCRYPT|KeyProperties.PURPOSE_DECRYPT)
+          .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+          .setKeySize(256).build());
+      gen.generateKey();
+    }
+    return ks.getKey(ALIAS,null);
+  }
   private byte[] wrap(byte[] data, boolean save) throws Exception {
     KeyStore ks = KeyStore.getInstance("AndroidKeyStore");
     ks.load(null);
-    // A confirmed replacement pairing may recover from a lost or invalidated wrapping key.
-    if (save && !restoreError.isEmpty() && ks.containsAlias(ALIAS)) ks.deleteEntry(ALIAS);
-    if (!ks.containsAlias(ALIAS) && save) {
-      KeyGenerator gen = KeyGenerator.getInstance("AES", "AndroidKeyStore");
-      gen.init(
-          new KeyGenParameterSpec.Builder(
-                  ALIAS, KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
-              .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-              .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-              .setKeySize(256)
-              .build());
-      gen.generateKey();
-    }
-    Key key = ks.getKey(ALIAS, null);
-    Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+    Key key=pairingKey(ks,save);
+    Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
     if (save) {
-      cipher.init(Cipher.ENCRYPT_MODE, key);
+      try{cipher.init(Cipher.ENCRYPT_MODE,key);}
+      catch(KeyPermanentlyInvalidatedException invalid){
+        // This branch is reached only during a user-confirmed and remotely
+        // validated re-pair. Do not delete a usable alias due to a cache error.
+        ks.deleteEntry(ALIAS);
+        key=pairingKey(ks,true);
+        cipher=Cipher.getInstance("AES/GCM/NoPadding");
+        cipher.init(Cipher.ENCRYPT_MODE,key);
+      }
       ByteArrayOutputStream b = new ByteArrayOutputStream();
-      b.write(cipher.getIV());
-      b.write(cipher.doFinal(data));
+      b.write(cipher.getIV());b.write(cipher.doFinal(data));
       return b.toByteArray();
     }
     if (data.length != 44) throw new IOException();
-    cipher.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(128, data, 0, 12));
-    return cipher.doFinal(data, 12, data.length - 12);
+    cipher.init(Cipher.DECRYPT_MODE,key,new GCMParameterSpec(128,data,0,12));
+    return cipher.doFinal(data,12,data.length-12);
+  }
+
+  private void stopOldPairRequests(Request owner){
+    if(offlineBatch!=null)offlineBatch.reset();
+    for(Call other:calls.values())if(other!=owner)other.stop();
+    for(Call other:images)other.stop();
+  }
+  private void finishConfirmedDisconnect()throws Exception{
+    PairingCleanup.Intent intent=pairingCleanup.read();
+    if(intent==null||!intent.disconnect)throw new IOException("Missing confirmed disconnect");
+    Gallery old=gallery;
+    // Stop serving the old namespace even if cleanup is interrupted.
+    gallery=null;
+    if(old!=null){old.wire.setChatDeviceProof(null);old.close(false);}
+    Files.deleteIfExists(pairFile.toPath());
+    pairingCleanup.eraseDisconnected();
+    KeyStore ks=KeyStore.getInstance("AndroidKeyStore");
+    ks.load(null);
+    if(ks.containsAlias(ALIAS))ks.deleteEntry(ALIAS);
+    if(ks.containsAlias(CHAT_IDENTITY_ALIAS))ks.deleteEntry(CHAT_IDENTITY_ALIAS);
+    pairingCleanup.clear();
   }
 
   @Override
@@ -142,6 +207,8 @@ public final class MainActivity extends Activity {
     UpdateJob.schedule(this,false);
     pairFile = new File(getNoBackupFilesDir(), "pair");
     cache = new File(getNoBackupFilesDir(), "images");
+    pairingCleanup=new PairingCleanup(cache,new File(getNoBackupFilesDir(),"pair.cleanup"));
+    initOfflineBatch();
     getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
     try {
       view = new GalleryWebView(this);
@@ -186,16 +253,23 @@ public final class MainActivity extends Activity {
         () -> {
           exports = ExportDocuments.get(MainActivity.this);
           try {
-            if (pairFile.exists()) {
-              gallery =
-                  new Gallery(wire(wrap(Files.readAllBytes(pairFile.toPath()), false)), cache);
-              try{enableChatIdentity(gallery.wire,false);}catch(Exception unavailable){/* Gallery remains usable; chat fails closed. */}
-              // Finish a cleanup interrupted during a pairing switch.
-              File[] old = cache.listFiles();
-              if (old != null) for (File f : old) if (!f.equals(gallery.root)) Gallery.remove(f);
-            } else Gallery.remove(cache);
+            PairingCleanup.Intent pending=pairingCleanup.read();
+            if(pending!=null&&pending.disconnect){
+              // A durable, explicit disconnect must finish before any old
+              // pairing can be restored, even if the process died midway.
+              finishConfirmedDisconnect();
+            }else if(PairingCleanup.present(pairFile)){
+              Gallery restored=new Gallery(wire(wrap(Files.readAllBytes(pairFile.toPath()),false)),cache);
+              // No blanket cleanup at boot. Only a committed explicit pair switch
+              // with an authenticated matching current key may delete other roots.
+              pairingCleanup.finishPair(restored.root.getName());
+              try{enableChatIdentity(restored.wire,false);}catch(Exception unavailable){/* Gallery remains usable; chat fails closed. */}
+              gallery=restored;
+            }else if(pairingCleanup.hasRetainedCache()){
+              restoreError="未读取到本机配对信息，原加密缓存已保留。请勿清除应用数据或重新配对，需先确认恢复方式。";
+            }
           } catch (Exception e) {
-            restoreError = "本机密钥或缓存无法读取，请重新配对";
+            restoreError = "本机配对密钥、缓存或清理状态暂无法读取，已暂停访问并保留未清理的加密缓存。";
           }
           runOnUiThread(
               () -> {
@@ -228,6 +302,7 @@ public final class MainActivity extends Activity {
     @Override
     public void onPageStarted(WebView v, String url, android.graphics.Bitmap icon) {
       trusted = false;
+      if(offlineBatch!=null)offlineBatch.reset();
       page++;
       for (Request r : calls.values()) abort(r);
       for (Call r : images) abort(r);
@@ -241,6 +316,7 @@ public final class MainActivity extends Activity {
     @Override
     public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail detail) {
       trusted = false;
+      if(offlineBatch!=null)offlineBatch.reset();
       page++;
       for (Request r : calls.values()) abort(r);
       for (Call r : images) abort(r);
@@ -517,7 +593,7 @@ public final class MainActivity extends Activity {
       try {
         boolean local=path.equals("/recent") || path.startsWith("/save/") ||
             (path.startsWith("/part/") && call.session!=null && call.session.local(path.substring(6)));
-        ExecutorService queue=local?cached:path.startsWith("/j/") || path.startsWith("/preview/") ? details : pool;
+        ExecutorService queue=path.equals("/offline-batch")?offlineControls:local?cached:path.startsWith("/j/") || path.startsWith("/preview/") ? details : pool;
         queue.execute(
             () -> {
               try {
@@ -615,6 +691,11 @@ public final class MainActivity extends Activity {
     Gallery g = call.session;
     if (!call.active() || g != gallery) throw new InterruptedIOException();
     JSONObject ok = new JSONObject().put("ok", true);
+    if(path.equals("/offline-batch")){
+      // No path, image identifiers or storage permission passed to WebView.
+      if(offlineBatch==null)throw new RemoteError("离线缓存暂不可用");
+      return offlineBatch.action(g,input,()->call.active()&&call.session==gallery);
+    }
     if(path.startsWith("/prompt/")) return promptApi.dispatch(path,input,call,chunk->{if(call.active())js("window.chatDelta && window.chatDelta("+id+","+JSONObject.quote(chunk)+")");});
     if (path.equals("/update/config") || path.equals("/update/schedule")) return UpdateJob.settings(this);
     if (path.equals("/update/disable")) {
@@ -683,25 +764,36 @@ public final class MainActivity extends Activity {
         call.check();
         if (!call.active()) throw new IOException();
         if (next != null) {
+          // Do not let a new pair overwrite an earlier, unfinished revocation.
+          PairingCleanup.Intent pending=pairingCleanup.read();
+          if(pending!=null&&pending.disconnect){stopOldPairRequests(call);finishConfirmedDisconnect();}
+          else if(pending!=null&&g!=null)pairingCleanup.finishPair(g.root.getName());
+          // Ordinary pairing is not consent to recover inaccessible old data.
+          // In particular, a missing pre-journal pair file may be the result of
+          // an older interrupted disconnect. Preserve any orphan without opening it.
+          String nextRoot=hex(next.derive("offline"));
+          try{pairingCleanup.ensureOrdinaryPair(g!=null,PairingCleanup.present(pairFile),
+              g!=null&&Arrays.equals(next.key,g.wire.key),nextRoot);}
+          catch(IOException retained){throw new RemoteError(retained.getMessage());}
           Gallery replacement = new Gallery(next, cache);
-          Gallery.atomic(pairFile, wrap(next.key, true));
+          byte[] wrapped=wrap(next.key,true);
+          call.check();
+          if(!call.active())throw new IOException();
+          pairingCleanup.beginPair(replacement.root.getName());
+          PairingCleanup.atomic(pairFile,wrapped);
+          // After committing, the old account is no longer exposed, even if
+          // process death or an I/O failure interrupts directory cleanup.
+          gallery=null;
+          stopOldPairRequests(call);
+          if(g!=null){g.wire.setChatDeviceProof(null);g.close(false);}
+          pairingCleanup.finishPair(replacement.root.getName());
           try{enableChatIdentity(next,true);}catch(Exception unavailable){/* Gallery remains usable; chat fails closed. */}
-          if (g != null) {g.wire.setChatDeviceProof(null);g.close(!Arrays.equals(next.key, g.wire.key));}
-          File[] old = cache.listFiles();
-          if (old != null) for (File f : old) if (!f.equals(replacement.root)) Gallery.remove(f);
-          gallery = replacement;
+          gallery=replacement;
         } else {
-          Files.deleteIfExists(pairFile.toPath());
-          if (g != null) {g.wire.setChatDeviceProof(null);g.close(true);}
-          gallery = null;
-          Gallery.remove(cache);
-          KeyStore ks = KeyStore.getInstance("AndroidKeyStore");
-          ks.load(null);
-          ks.deleteEntry(ALIAS);
-          if(ks.containsAlias(CHAT_IDENTITY_ALIAS))ks.deleteEntry(CHAT_IDENTITY_ALIAS);
+          pairingCleanup.beginDisconnect();
+          stopOldPairRequests(call);
+          finishConfirmedDisconnect();
         }
-        for (Call other : calls.values()) if (other != call) other.stop();
-        for (Call other : images) other.stop();
         restoreError = "";
         return ok;
       }
@@ -839,7 +931,7 @@ public final class MainActivity extends Activity {
   // Don't let Android snapshot the last pressed frame for an external Activity.
   // Wait for the released DOM to reach WebView and then the window's frame queue.
   private Runnable pendingLaunch;
-  private boolean paused;
+  private volatile boolean paused;
   private void afterRelease(int id,Request call,Runnable launch) {
     runOnUiThread(()->{
       WebView source=view;
@@ -1022,6 +1114,7 @@ public final class MainActivity extends Activity {
   protected void onPause() {
     if(current.get()==this)current.clear();
     paused=true;
+    if(offlineBatch!=null)offlineBatch.environmentChanged();
     if(pendingLaunch!=null)pendingLaunch.run();
     js("window.releaseFeedback && window.releaseFeedback()");
     super.onPause();
@@ -1044,12 +1137,16 @@ public final class MainActivity extends Activity {
   protected void onDestroy() {
     if(promptApi!=null)promptApi.clearPhoto();
     destroyed = true;
+    bulkNetworkObserved=false;
+    if(bulkConnectivity!=null&&bulkCallback!=null)try{bulkConnectivity.unregisterNetworkCallback(bulkCallback);}catch(RuntimeException ignored){}
+    if(offlineBatch!=null)offlineBatch.close();
     for (Call c : calls.values()) c.stopped = true;
     for (Call c : images) c.stopped = true;
     if (gallery != null) gallery.close(false);
     // Queued work must run its cancellation checks and release its snapshot.
     pool.shutdown();
     cached.shutdown();
+    offlineControls.shutdown();
     details.shutdown();
     cancels.shutdown();
     if (view != null) {

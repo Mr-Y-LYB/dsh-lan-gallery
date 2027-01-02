@@ -14,6 +14,7 @@ import android.webkit.*;
 import java.io.*;
 import java.lang.reflect.*;
 import java.security.SecureRandom;
+import java.security.MessageDigest;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicReference;
@@ -97,7 +98,7 @@ public final class Probe extends Instrumentation {
     runOnMainSync(() -> web = find(activity.getWindow().getDecorView()));
     check(web != null, "no WebView");
     if("cold".equals(stage)){
-      expect("document.querySelectorAll('.lg-cell').length===127","cold offline grid from old index");
+      expect("document.querySelectorAll('.lg-cell').length===207","cold offline grid from old index");
       return;
     }
     expect(
@@ -229,12 +230,77 @@ public final class Probe extends Instrumentation {
   // JS, dispatch, encryption, offline part cache, Android image decoder and storage.
   private final String photoId="1234567890abcdef1234567890abcdef";
   private byte[] original;
+  private byte[][] coldBodies,coldTiles;
+  private byte[] expectedProofHash;
+  private volatile String reconnectMode="";
+  private volatile int reconnectLists,reconnectChats;
   private Object wire;
   private volatile String generatedTask;
   private volatile int requests,parts,polls,submittedCount;
+  private static String sha(byte[] bytes)throws Exception{
+    StringBuilder out=new StringBuilder();
+    for(byte b:MessageDigest.getInstance("SHA-256").digest(bytes))out.append(String.format(Locale.ROOT,"%02x",b&255));
+    return out.toString();
+  }
+
+  private static Object member(Object owner,String name)throws Exception{
+    Field f=owner.getClass().getDeclaredField(name);f.setAccessible(true);return f.get(owner);
+  }
+
+  private static byte[] proofDigest(Object remote)throws Exception{
+    String proof=(String)member(remote,"chatDeviceProof");
+    check(proof!=null&&proof.matches("[a-f0-9]{64}"),"native device proof available");
+    return MessageDigest.getInstance("SHA-256").digest(proof.getBytes("US-ASCII"));
+  }
+
+  private void initColdImages(){
+    if(coldBodies!=null)return;
+    coldBodies=new byte[207][];coldTiles=new byte[207][];
+    // Distinguishable fixture originals make a swapped same-size cache ID detectable.
+    for(int i=0;i<coldBodies.length;i++){
+      Bitmap b=Bitmap.createBitmap(60,50,Bitmap.Config.ARGB_8888);
+      b.eraseColor(0xff000000|((i+17)*0x00010307&0xffffff));
+      b.setPixel(i%60,(i*3)%50,0xff00ff00|i);
+      ByteArrayOutputStream out=new ByteArrayOutputStream();
+      b.compress(Bitmap.CompressFormat.PNG,100,out);coldBodies[i]=out.toByteArray();
+      out.reset();b.compress(Bitmap.CompressFormat.JPEG,85,out);coldTiles[i]=out.toByteArray();
+      b.recycle();
+    }
+  }
+
+  private int coldRow(String id){
+    int row=Integer.parseInt(id,16)-1;
+    check(row>=0&&row<207&&coldId(row).equals(id),"fixture image ID");
+    return row;
+  }
+
+  private String coldFeed(String path)throws Exception{
+    initColdImages();
+    org.json.JSONArray rows=new org.json.JSONArray();
+    org.json.JSONObject tiles=new org.json.JSONObject();
+    Set<String> requested=new HashSet<>();
+    if(path.startsWith("/tiles/"))requested.addAll(Arrays.asList(path.substring(7).split(",")));
+    for(int i=0;i<207;i++){
+      String id=coldId(i);
+      if(reconnectMode.equals("partial")&&i==89)continue;
+      rows.put(new org.json.JSONObject().put("id",id).put("rev",coldRev(i))
+          .put("mtime",1700000000-i).put("bytes",coldBodies[i].length));
+      // First four deliberately lack thumbnails; two of those are damaged.
+      if(i>=4&&(!path.startsWith("/tiles/")||requested.contains(id)))
+        tiles.put(id,android.util.Base64.encodeToString(coldTiles[i],android.util.Base64.NO_WRAP));
+    }
+    org.json.JSONObject value=new org.json.JSONObject().put("tiles",tiles);
+    if(!path.startsWith("/tiles/"))value.put("items",rows);
+    return value.toString();
+  }
+
   private final class Synthetic extends java.net.HttpURLConnection {
     ByteArrayOutputStream payload=new ByteArrayOutputStream();
-    Synthetic() throws Exception {super(new java.net.URL("https://gallery.invalid/v1"));}
+    Synthetic(String target) throws Exception {
+      super(new java.net.URL(target));
+      check(target.startsWith("https://ntfy.sh/dsg-") || target.equals("https://probe.trycloudflare.com/v1"),
+          "fixture may only model the expected authenticated endpoints");
+    }
     public void connect(){}
     public void disconnect(){}
     public boolean usingProxy(){return false;}
@@ -243,24 +309,40 @@ public final class Probe extends Instrumentation {
     public OutputStream getOutputStream(){return payload;}
     public InputStream getInputStream() throws IOException {
       try {
+        // Exercise the real authenticated discovery path on both official
+        // baselines and the candidate. No private address-field injection.
+        if(getURL().getHost().equals("ntfy.sh")){
+          byte[] msg=new org.json.JSONObject().put("url","https://probe.trycloudflare.com")
+              .put("time",System.currentTimeMillis()).toString().getBytes("UTF-8");
+          byte[] sealed=(byte[])call(wire,"crypt","address",msg,true);
+          String encoded=android.util.Base64.encodeToString(sealed,android.util.Base64.URL_SAFE|android.util.Base64.NO_WRAP|android.util.Base64.NO_PADDING);
+          return new ByteArrayInputStream((new org.json.JSONObject().put("message",encoded).toString()+"\n").getBytes("UTF-8"));
+        }
         org.json.JSONObject req=new org.json.JSONObject(new String(
             (byte[])call(wire,"crypt","request",payload.toByteArray(),false),"UTF-8"));
         String path=req.getString("path"),type="application/json";
         int code=200;
         String text="{}";
+        byte[] imageReply=original;
         String img=android.util.Base64.encodeToString(original,android.util.Base64.NO_WRAP);
         if(path.equals("/feed")||path.equals("/list")){
           text="{\"items\":[{\"id\":\""+photoId+"\",\"bytes\":"+original.length+
               ",\"mtime\":1700000000}],\"tiles\":{\""+photoId+"\":\""+img+"\"}}";
-          if("before".equals(stage)){
-            org.json.JSONArray rows=new org.json.JSONArray();
-            org.json.JSONObject tiles=new org.json.JSONObject();
-            for(int i=0;i<127;i++){
-              rows.put(new org.json.JSONObject().put("id",coldId(i)).put("mtime",1700000000-i).put("bytes",original.length));
-              if(i>=4)tiles.put(coldId(i),img);
-            }
-            text=new org.json.JSONObject().put("items",rows).put("tiles",tiles).toString();
+          if("before".equals(stage)||"cold".equals(stage)){
+            if("cold".equals(stage)){check(!reconnectMode.isEmpty(),"authenticated reconnect explicitly enabled");reconnectLists++;}
+            text=coldFeed(path);
           }
+        }else if(path.startsWith("/tiles/")&&("before".equals(stage)||"cold".equals(stage))){
+          text=coldFeed(path);
+        }else if(path.equals("/chat")&&"cold".equals(stage)){
+          org.json.JSONObject input=req.getJSONObject("input");
+          check("ping".equals(input.getString("op")),"fixture remote probe is read-only");
+          byte[] received=MessageDigest.getInstance("SHA-256").digest(input.getString("deviceProof").getBytes("US-ASCII"));
+          check(Arrays.equals(expectedProofHash,received),"native encrypted chat used original device identity");
+          reconnectChats++;
+          // The synthetic peer confirms the established identity but grants no
+          // actual session or model execution.
+          text="{\"deviceMode\":true,\"trusted\":true,\"available\":false}";
         }else if(path.equals("/draw")){
           org.json.JSONObject input=req.getJSONObject("input");
           String op=input.getString("op");
@@ -283,10 +365,17 @@ public final class Probe extends Instrumentation {
           }else throw new AssertionError("unexpected draw");
         }else if(path.startsWith("/part/")){
           type="image/png"; parts++;
+          if("before".equals(stage)||"cold".equals(stage)){
+            String[] fields=path.split("/");
+            check(fields[3].equals("0"),"tiny fixture uses one authenticated part");
+            int row=coldRow(fields[2]);
+            check(coldRev(row).equals(req.getJSONObject("input").getString("rev")),"fixture part revision");
+            imageReply=coldBodies[row];
+          }
         }else if(path.startsWith("/j/"))text="{\"prompt\":\"synthetic\"}";
         ByteArrayOutputStream reply=new ByteArrayOutputStream();
         reply.write(("{\"status\":"+code+",\"type\":\""+type+"\"}\n").getBytes("UTF-8"));
-        reply.write(type.equals("image/png") ? original : text.getBytes("UTF-8"));
+        reply.write(type.equals("image/png") ? imageReply : text.getBytes("UTF-8"));
         return new ByteArrayInputStream((byte[])call(wire,"crypt","reply/"+req.getString("id"),reply.toByteArray(),true));
       }catch(Exception e){throw new IOException(e);}
     }
@@ -501,7 +590,7 @@ public final class Probe extends Instrumentation {
 
   // Only the ephemeral Actions device creates this folder. Suggest it with the official
   // picker extra so the test does not depend on the OEM's initial location or folder sorting.
-  private void customFolder() throws Exception {
+  private UriPermission chooseFolder() throws Exception {
     ContentResolver resolver=getTargetContext().getContentResolver();
     ContentValues row=new ContentValues();
     row.put("_display_name","sample.png");
@@ -533,6 +622,12 @@ public final class Probe extends Instrumentation {
     }
     UriPermission perm=resolver.getPersistedUriPermissions().get(0);
     check(perm.isReadPermission()&&perm.isWritePermission(),"persisted RW grant");
+    return perm;
+  }
+
+  private void customFolder() throws Exception {
+    ContentResolver resolver=getTargetContext().getContentResolver();
+    UriPermission perm=chooseFolder();
     Uri tree=perm.getUri();
     eval("document.querySelector('.result button').click()");
     expect("document.querySelector('.note')?.innerText.includes('已保存至 DSHProbe')","result saved to SAF");
@@ -568,66 +663,242 @@ public final class Probe extends Instrumentation {
     original=out.toByteArray();
     Class<?> transport=Class.forName("cn.dsh.gallery.Wire$Transport");
     Object fake=Proxy.newProxyInstance(transport.getClassLoader(),new Class<?>[]{transport},
-        (obj,method,args)->new Synthetic());
+        (obj,method,args)->new Synthetic((String)args[0]));
     Constructor<?> ctor=Class.forName("cn.dsh.gallery.Wire").getDeclaredConstructor(byte[].class,transport);
     ctor.setAccessible(true);
 
     wire=ctor.newInstance(ephemeral,fake);
-    setField(wire,"address","https://gallery.invalid");
-    setField(wire,"checked",System.currentTimeMillis());
     Constructor<?> gallery=Class.forName("cn.dsh.gallery.Gallery").getDeclaredConstructor(wire.getClass(),File.class);
     gallery.setAccessible(true);
     return gallery.newInstance(wire,base);
   }
 
-  // Seed the previous release with authenticated parts returned by the synthetic PC.
-  // The first two images have no thumbnail; the next two have missing/corrupt data.
+  // Seed the previous *installed* production release with an authenticated
+  // pairing and a realistic revision-bearing gallery. 166 sound originals,
+  // a missing part and a same-length corrupt part; no real user data.
   private static String coldId(int i){return String.format(Locale.ROOT,"%032x",i+1);}
+  private static String coldRev(int i){return String.format(Locale.ROOT,"%032x",i+4096);}
   private void seedCold(byte[] key) throws Exception {
     File base=getTargetContext().getNoBackupFilesDir();
+    initColdImages();
     Object g=fixture(key,new File(base,"images"));
-    java.nio.file.Files.write(new File(base,"expected.png").toPath(),original);
+    call(activity,"enableChatIdentity",wire,false);
+    java.nio.file.Files.write(new File(base,"synthetic-proof-sha256").toPath(),proofDigest(wire));
     Constructor<?> ctor=Class.forName("cn.dsh.gallery.Wire$Call").getDeclaredConstructor();
     ctor.setAccessible(true);
     Object req=ctor.newInstance();
     call(g,"fetch",req,"/feed");
     Class<?> progress=Class.forName("cn.dsh.gallery.Gallery$Progress");
     Object sink=Proxy.newProxyInstance(progress.getClassLoader(),new Class<?>[]{progress},(a,b,c)->null);
-    for(int i=0;i<4;i++)call(g,"prepare",req,coldId(i),sink);
-    check(parts==4,"synthetic computer downloads");
+    for(int i=0;i<168;i++)call(g,"prepare",req,coldId(i),sink);
+    check(parts==168,"synthetic computer original downloads");
+    org.json.JSONObject snap=(org.json.JSONObject)call(g,"snapshot");
+    check(snap.getJSONArray("items").length()==207 && snap.getJSONArray("saved").length()==168,
+       "old installed APK actually persisted the populated gallery");
+    org.json.JSONObject hashes=new org.json.JSONObject();
+    for(int i=0;i<168;i++){
+      if(i==2||i==3)continue;
+      String id=coldId(i);
+      Object verifyOld=call(g,"original",id);
+      check(Arrays.equals(coldBodies[i],readStream((InputStream)member(verifyOld,"stream"))),"old installed APK authenticates original before upgrade");
+      hashes.put(id,new org.json.JSONObject().put("plain",sha(coldBodies[i]))
+        .put("part",sha(java.nio.file.Files.readAllBytes(((File)call(g,"file",id+"/0")).toPath())))
+        .put("marker",sha(java.nio.file.Files.readAllBytes(((File)call(g,"file",id+"/done")).toPath()))));
+    }
+    java.nio.file.Files.write(new File(base,"synthetic-cache-hashes").toPath(),hashes.toString().getBytes("UTF-8"));
     check(((File)call(g,"file",coldId(2)+"/0")).delete(),"inject missing part");
     File corrupt=(File)call(g,"file",coldId(3)+"/0");
     byte[] data=java.nio.file.Files.readAllBytes(corrupt.toPath());
     data[32]^=1;
     java.nio.file.Files.write(corrupt.toPath(),data);
     check(!((File)call(g,"file",coldId(0)+".jpg")).exists(),"unexpected tile");
-    note("PASS old app downloaded encrypted originals; 123 ordinary tiles, missing and corrupt parts");
+    call(g,"close",false);
+    note("PASS old installed app saved 168 encrypted originals among 207 revision-bearing rows, 166 distinct healthy hashes and native device identity persisted");
+  }
+
+  private static byte[] readStream(InputStream in)throws Exception{
+    try(InputStream owner=in){
+      ByteArrayOutputStream bytes=new ByteArrayOutputStream();
+      byte[] block=new byte[4096];int n;
+      while((n=owner.read(block))!=-1)bytes.write(block,0,n);
+      return bytes.toByteArray();
+    }
+  }
+
+  private void assertColdHashes(Object g,org.json.JSONObject hashes)throws Exception{
+    for(Iterator<String> it=hashes.keys();it.hasNext();){
+      String id=it.next();
+      org.json.JSONObject expected=hashes.getJSONObject(id);
+      Object image=call(g,"original",id);
+      check(expected.getString("plain").equals(sha(readStream((InputStream)member(image,"stream")))),
+        "specific retained original SHA-256");
+      check(expected.getString("part").equals(sha(java.nio.file.Files.readAllBytes(((File)call(g,"file",id+"/0")).toPath()))),
+        "original ciphertext unchanged");
+      check(expected.getString("marker").equals(sha(java.nio.file.Files.readAllBytes(((File)call(g,"file",id+"/done")).toPath()))),
+        "authenticated completion marker unchanged");
+    }
+  }
+
+  private void verifyColdSaf(Uri tree,String prefix) throws Exception{
+    ContentResolver resolver=getTargetContext().getContentResolver();
+    Uri children=DocumentsContract.buildChildDocumentsUriUsingTree(tree,DocumentsContract.getTreeDocumentId(tree));
+    int found=0;
+    try(Cursor cursor=resolver.query(children,new String[]{"document_id","_display_name"},null,null,null)){
+      while(cursor!=null&&cursor.moveToNext()){
+        if(!cursor.getString(1).startsWith(prefix+"-"))continue;
+        Uri file=DocumentsContract.buildDocumentUriUsingTree(tree,cursor.getString(0));
+        try{
+          check(Arrays.equals(readStream(resolver.openInputStream(file)),original),"offline original custom SAF bytes");
+          found++;
+        }finally{DocumentsContract.deleteDocument(resolver,file);}
+      }
+    }
+    check(found==1,"one custom SAF export");
   }
 
   private void cold() throws Exception {
     File base=getTargetContext().getNoBackupFilesDir();
-    original=java.nio.file.Files.readAllBytes(new File(base,"expected.png").toPath());
-    expect("Array.from(document.querySelectorAll('.lg-cell')).slice(0,2).every(b=>b.querySelector('img')?.naturalWidth>0 && b.innerText.includes('✓'))","offline originals rendered with no matching tile");
-    expect("document.querySelector('.filters button:last-child').innerText.includes('2')","missing part and corrupted ciphertext excluded");
+    check(android.provider.Settings.Global.getInt(getTargetContext().getContentResolver(),
+        android.provider.Settings.Global.AIRPLANE_MODE_ON,0)==1,"cold upgrade must start airplane mode");
+    initColdImages();original=coldBodies[1];
+    org.json.JSONObject hashes=new org.json.JSONObject(new String(
+        java.nio.file.Files.readAllBytes(new File(base,"synthetic-cache-hashes").toPath()),"UTF-8"));
+    check(hashes.length()==166,"prior installed image hash count");
+    expectedProofHash=java.nio.file.Files.readAllBytes(new File(base,"synthetic-proof-sha256").toPath());
+    Object g=member(activity,"gallery");
+    check(g!=null,"pair restored natively at cold launch");
+    wire=member(g,"wire");
+    check(Arrays.equals(expectedProofHash,proofDigest(wire)),"old AndroidKeyStore remote identity survived same-signer upgrade");
+    expect("Array.from(document.querySelectorAll('.lg-cell')).slice(0,2).every(b=>b.querySelector('img')?.naturalWidth>0)",
+        "offline originals rendered with no matching tile");
+    // One absent-length part and one damaged same-length part must never be
+    // counted as a healthy image. Explicit reads also make this deterministic
+    // independent of a simulated device viewport's lazy thumbnail schedule.
+    for(int bad:new int[]{2,3}){
+      boolean failed=false;
+      try{Object image=call(g,"original",coldId(bad));readStream((InputStream)member(image,"stream"));}
+      catch(Exception expected){failed=true;}
+      check(failed,"damaged original rejected");
+    }
+    assertColdHashes(g,hashes);
+    org.json.JSONObject before=(org.json.JSONObject)call(g,"snapshot");
+    check(before.getJSONArray("saved").length()==166&&before.getJSONArray("items").length()==207,
+        "all and only 166 old healthy originals survive cold upgrade");
+    // Refresh local snapshot, not the network; this mirrors foreground UI.
+    eval("window.dispatchEvent(new Event('focus'))");
+    expect("document.querySelector('.filters button:last-child').innerText.includes('166')",
+        "missing and corrupt original excluded, all healthy originals available");
     eval("document.querySelector('.filters button:last-child').click()");
-    expect("document.querySelectorAll('.lg-cell').length===2","offline-only filter");
+    expect("document.querySelectorAll('.lg-cell').length===166","offline-only filter");
     eval("document.querySelector('.lg-cell').click()");
     expect("document.querySelector('.lg-stage img')?.alt.includes('原图')","first cached original");
     eval("document.querySelector('button[aria-label=下一张]').click()");
-    expect("document.querySelector('.lg-idx')?.innerText.includes('2 / 2') && document.querySelector('.lg-stage img')?.alt.includes('原图')","offline next");
+    expect("document.querySelector('.lg-idx')?.innerText.includes('2 / 166') && document.querySelector('.lg-stage img')?.alt.includes('原图')","offline next");
     eval("document.querySelector('button[aria-label=放大]').click()");
     expect("document.querySelector('button[aria-label=适应屏幕]')","offline zoom");
     eval("document.querySelector('button[aria-label=保存原图]').click()");
-    expect("document.querySelector('.lg-view').innerText.includes('已保存至')","offline export");
+    expect("document.querySelector('.lg-view').innerText.includes('已保存至')","offline default export");
     verifyFiles("Gallery-"+coldId(1),1);
-    Field f=activity.getClass().getDeclaredField("gallery");f.setAccessible(true);
-    Object g=f.get(activity);
     File tile=(File)call(g,"file",coldId(0)+".jpg");
     byte[] raw=java.nio.file.Files.readAllBytes(tile.toPath());
     check(raw.length<=65564 && android.graphics.BitmapFactory.decodeByteArray(raw,0,raw.length)==null,"encrypted at rest");
     byte[] clear=(byte[])call(g,"load",coldId(0)+".jpg");
     check(clear.length<=65536 && android.graphics.BitmapFactory.decodeByteArray(clear,0,clear.length)!=null,"local tile bytes");
-    note("PASS cold cache after upgrade, encrypted local tile, offline zoom, navigation, original bytes");
+
+    // Real Android SAF destination change and actual offline export through
+    // the production WebView/native bridge while the real network is disabled.
+    eval("document.querySelector('button[aria-label=返回图库]').click()");
+    expect("!document.querySelector('.lg-view')","exit protected viewer");
+    Uri tree=chooseFolder().getUri();
+    eval("document.querySelectorAll('.lg-cell')[1].click()");
+    expect("document.querySelector('.lg-stage img')?.alt.includes('原图')","offline original opens in custom destination mode");
+    eval("document.querySelector('button[aria-label=保存原图]').click()");
+    expect("document.querySelector('.lg-view').innerText.includes('已保存至 DSHProbe')","offline export reaches selected SAF tree");
+    verifyColdSaf(tree,"Gallery-"+coldId(1));
+    eval("document.querySelector('button[aria-label=返回图库]').click()");
+    expect("!document.querySelector('.lg-view')","leave custom export viewer");
+    eval("request('/storage/default').then(v=>window.coldRestoredExport=!v.custom)");
+    expect("window.coldRestoredExport","restore default export directory after upgrade");
+    eval("document.querySelectorAll('.lg-cell')[1].click()");
+    expect("document.querySelector('.lg-stage img')?.alt.includes('原图')","offline original after reverting export destination");
+    eval("document.querySelector('button[aria-label=保存原图]').click()");
+    expect("document.querySelector('.lg-view').innerText.includes('已保存至')","default export after reverting");
+    verifyFiles("Gallery-"+coldId(1),1);
+    eval("document.querySelector('button[aria-label=返回图库]').click()");
+    assertColdHashes(g,hashes);
+    check(((org.json.JSONObject)call(g,"snapshot")).getJSONArray("saved").length()==166,"SAF operations retained all old sealed originals");
+    check(Arrays.equals(expectedProofHash,proofDigest(wire)),"SAF return and failed network do not rotate device identity");
+    check(Arrays.equals(java.nio.file.Files.readAllBytes(new File(base,"pair").toPath()),
+        java.nio.file.Files.readAllBytes(new File(base,"synthetic-upgrade").toPath())),"identity and pair untouched until controlled reconnect");
+    note("PASS genuine offline cold upgrade, exact all 166 original/part/marker digests, stable native proof and actual default/custom/default SAF exports");
+
+    // Inject only a disposable encrypted HTTP transport after all offline
+    // assertions. Keep the exact existing production Gallery and Wire objects,
+    // AndroidKeyStore keys, and native/WebView dispatch path.
+    Class<?> transport=Class.forName("cn.dsh.gallery.Wire$Transport");
+    Object fake=Proxy.newProxyInstance(transport.getClassLoader(),new Class<?>[]{transport},
+        (obj,method,args)->new Synthetic((String)args[0]));
+    reconnectMode="partial";
+    synchronized(wire){setField(wire,"transport",fake);}
+    // Offline discovery may legitimately be in a bounded cold retry delay.
+    // Retry this read-only feed, never an action or device authorization.
+    eval("(async()=>{for(let i=0;i<8;i++){try{window.partialCache=await request('/feed');return}catch(e){window.partialCacheError=e.message;await new Promise(r=>setTimeout(r,1250))}}})()");
+    expect("window.partialCache?.saved?.length===165 && partialCache.held===1","authenticated partial reconnect safely retains omitted original");
+    boolean withheld=false;
+    try{Object x=call(g,"original",coldId(89));readStream((InputStream)member(x,"stream"));}
+    catch(Exception expected){withheld=true;}
+    check(withheld,"omitted old original is not exposed as current");
+    reconnectMode="full";
+    eval("request('/feed').then(v=>window.restoredCache=v)");
+    expect("window.restoredCache?.saved?.length===166 && restoredCache.held===0","exact original reappearing in authenticated full feed restores cached bytes");
+    assertColdHashes(g,hashes);
+    check(parts==0&&reconnectLists>=2,"no original download on controlled reconnect");
+    // A forged web field must be ignored and replaced by the original native
+    // AndroidKeyStore proof, verified on the synthetic encrypted receiver.
+    eval("request('/chat',{data:{op:'ping',deviceProof:'ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff'}}).then(v=>window.proofReply=v)");
+    expect("window.proofReply?.trusted===true && proofReply.available===false && !('deviceProof' in proofReply)","stable native device proof on authenticated wire");
+    check(reconnectChats==1,"exactly one read-only authenticated proof probe");
+    check(Arrays.equals(expectedProofHash,proofDigest(wire)),"network reconciliation does not rotate native identity");
+    note("PASS synthetic authenticated reconnect on restored real Wire, partial/full exact revision restoration, zero original redownload and old native device proof");
+
+    // The production bulk action must obey real Android connectivity even
+    // though the disposable peer can answer authenticated Wire messages.
+    // Do NOT manufacture a validated network or change the AVD's airplane
+    // mode. Positive execution is separately covered by encrypted JVM tests.
+    check(android.provider.Settings.Global.getInt(getTargetContext().getContentResolver(),
+        android.provider.Settings.Global.AIRPLANE_MODE_ON,0)==1,"bulk gate remains airplane mode");
+    expect("!document.querySelector('.lg-view')","gallery viewer closed before bulk controls");
+    eval("document.querySelectorAll('nav button')[3].click()");
+    expect("document.querySelector('[aria-label=补齐离线原图]')","device has bulk offline entry");
+    eval("document.querySelector('[aria-label=补齐离线原图]').click()");
+    expect("Array.from(document.querySelectorAll('.offline-batch-actions button')).some(b=>b.textContent==='开始补齐'&&!b.disabled)",
+        "opening bulk sheet only reads local status");
+    eval("request('/offline-batch',{data:{op:'status'}}).then(v=>window.bulkBefore=v)");
+    expect("window.bulkBefore?.state==='idle' && bulkBefore.total===0 && bulkBefore.done===0",
+        "opening sheet does not start native bulk task");
+    // An independent periodic gallery metadata poll is permitted; the bulk
+    // controller itself remains idle and no original is requested.
+    check(parts==0,"opening bulk UI did not start downloads");
+    eval("Array.from(document.querySelectorAll('.offline-batch-actions button')).find(b=>b.textContent==='开始补齐').click()");
+    expect("Array.from(document.querySelectorAll('.offline-batch-actions button')).some(b=>b.textContent==='继续补齐'&&!b.disabled)",
+        "actual offline bulk click pauses without claiming a running download");
+    eval("request('/offline-batch',{data:{op:'status'}}).then(v=>window.bulkPaused=v)");
+    expect("window.bulkPaused?.state==='paused' && bulkPaused.reason==='network' && bulkPaused.allowMobile===false",
+        "native real network gate pauses bulk with mobile data disabled");
+    eval("Array.from(document.querySelectorAll('.offline-batch-actions button')).find(b=>b.textContent==='继续补齐').click()");
+    expect("Array.from(document.querySelectorAll('.offline-batch-actions button')).some(b=>b.textContent==='取消补齐'&&!b.disabled)",
+        "explicit resume still waits while offline");
+    eval("Array.from(document.querySelectorAll('.offline-batch-actions button')).find(b=>b.textContent==='取消补齐').click()");
+    expect("Array.from(document.querySelectorAll('.offline-batch-actions button')).some(b=>b.textContent==='开始补齐'&&!b.disabled)",
+        "explicit cancel acknowledged");
+    eval("request('/offline-batch',{data:{op:'status'}}).then(v=>window.bulkCancelled=v)");
+    expect("window.bulkCancelled?.state==='cancelled'","native paused bulk cancellation is terminal");
+    check(parts==0,"offline bulk start/resume/cancel never fetched original parts");
+    assertColdHashes(g,hashes);
+    check(((org.json.JSONObject)call(g,"snapshot")).getJSONArray("saved").length()==166,
+        "actual offline bulk action preserves all 166 healthy originals");
+    check(Arrays.equals(expectedProofHash,proofDigest(wire)),"bulk action does not rotate trusted device");
+    note("PASS actual Android/WebView Device bulk entry, real offline guard, pause/resume/cancel and zero downloads/data loss");
   }
 
   private void saveFromUi() throws Exception {
@@ -769,7 +1040,7 @@ public final class Probe extends Instrumentation {
       check(
           Build.FINGERPRINT.contains("generic") || Build.MODEL.contains("sdk"),
           "disposable emulator required");
-      check(
+      if(!"cold".equals(stage))check(
           !new File(getTargetContext().getNoBackupFilesDir(), "pair").exists(),
           "must start unpaired");
       if("preview-settings".equals(stage)){
@@ -780,9 +1051,23 @@ public final class Probe extends Instrumentation {
       }
       if("cold".equals(stage)){
         File base=getTargetContext().getNoBackupFilesDir(),pair=new File(base,"pair");
-        java.nio.file.Files.copy(new File(base,"synthetic-upgrade").toPath(),pair.toPath());
-        try{open();cold();}finally{check(pair.delete(),"clear synthetic pairing");}
-        result.putString("stream","\\nPASS upgrade cold\\n");
+        check(pair.isFile() && Arrays.equals(java.nio.file.Files.readAllBytes(pair.toPath()),
+            java.nio.file.Files.readAllBytes(new File(base,"synthetic-upgrade").toPath())),
+            "the old installed app pairing file survived the same-signer update");
+        open();
+        check(Arrays.equals("upgrade-fixture!".getBytes("US-ASCII"),
+            (byte[])call(activity,"wrap",java.nio.file.Files.readAllBytes(pair.toPath()),false)),
+            "Android Keystore and authenticated old pairing survive in-place upgrade");
+        cold();
+        // The disposable fixture also exercises explicit disconnect cleanup;
+        // do not manufacture a missing pair file after upgrading.
+        eval("request('/disconnect').then(()=>window.coldDisconnected=true)");
+        expect("window.coldDisconnected","explicit disconnect completed");
+        check(!pair.exists(),"explicit disconnect removed pairing");
+        File images=new File(base,"images");
+        File[] remaining=images.listFiles();
+        check(remaining==null||remaining.length==0,"explicit disconnect cleared current test pairing cache");
+        result.putString("stream","\nPASS upgrade cold\n");
         finish(Activity.RESULT_OK,result);
         return;
       }
@@ -833,11 +1118,23 @@ public final class Probe extends Instrumentation {
           eval("request('/prompt/save',{data:{url:'https://fixture.invalid/v1',model:'fixture-vision',key:'fixture-api-key-123456',guide:'fixture-guide-text'}}).then(r=>window.preUpgradePrompt=r)");
           expect("window.preUpgradePrompt?.configured===true && !('key' in window.preUpgradePrompt)","saved API configuration on previous APK");
           seedCold(synthetic);
+          // Persist the real wrapped pair *before* installing the successor.
+          // It must remain present with identical bytes through Android upgrade.
+          File pair=new File(getTargetContext().getNoBackupFilesDir(),"pair");
+          check(!pair.exists(),"fresh synthetic pair file");
+          java.nio.file.Files.copy(f.toPath(),pair.toPath());
           Thread.sleep(1800);
         } else {
           check(stage.equals("after"), "unknown stage");
           byte[] blob = java.nio.file.Files.readAllBytes(f.toPath());
-          check(Arrays.equals(synthetic, (byte[])call(activity, "wrap", blob, false)), "keystore retained");
+          java.security.KeyStore ks=java.security.KeyStore.getInstance("AndroidKeyStore");
+          ks.load(null);
+          check(!ks.containsAlias("gallery.pair.v1")&&!ks.containsAlias("gallery.chat.device.v1"),
+              "explicit disconnect revokes previous pairing and device keys");
+          boolean oldKeyErased=false;
+          try{call(activity,"wrap",blob,false);}
+          catch(java.lang.reflect.InvocationTargetException expected){oldKeyErased=true;}
+          check(oldKeyErased,"old pairing ciphertext no longer decrypts");
           expect("localStorage.getItem('upgrade-test')==='stored'", "WebView state retained");
           // Read the existing previous-version encrypted config after upgrading and restarting.
           eval("request('/prompt/config').then(r=>window.promptSaved=r)");

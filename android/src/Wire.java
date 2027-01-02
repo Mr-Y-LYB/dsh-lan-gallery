@@ -113,6 +113,10 @@ final class Wire {
     volatile boolean stopped;
     volatile HttpURLConnection running;
 
+    // Foreground-only bulk jobs keep discovery/failover on their guarded call.
+    // Ordinary interactive/gallery polling may still renew asynchronously.
+    boolean allowBackgroundRefresh(){return true;}
+
     void check() throws InterruptedIOException {
       if (stopped || Thread.currentThread().isInterrupted()) throw new InterruptedIOException();
     }
@@ -163,46 +167,110 @@ final class Wire {
     }
   }
 
-  private volatile String address = "", backup = "";
-  private volatile long checked = 0;
+  private static final long ADDRESS_REFRESH=60000, ADDRESS_VALIDITY=43200000L;
+  // At most one opportunistic refresh for the whole app, no queued work. A
+  // dropped refresh is merely deferred; an explicit cold/failure lookup remains synchronous.
+  private static final java.util.concurrent.ThreadPoolExecutor ADDRESS_WORKER =
+      new java.util.concurrent.ThreadPoolExecutor(0,1,10,java.util.concurrent.TimeUnit.SECONDS,
+        new java.util.concurrent.SynchronousQueue<>(), task->{
+          Thread t=new Thread(task,"dsh-address-refresh");t.setDaemon(true);return t;
+        },new java.util.concurrent.ThreadPoolExecutor.AbortPolicy());
+  private final java.util.concurrent.atomic.AtomicBoolean refreshing=new java.util.concurrent.atomic.AtomicBoolean();
+  private static final class Route {
+    final String address,backup; final long expiry;
+    Route(String address,String backup,long expiry){this.address=address;this.backup=backup;this.expiry=expiry;}
+  }
+  private volatile Route route=new Route("","",0);
+  private volatile long checked=0,routeRevision=0;
+  private long coldRetryAfter=0;
 
-  synchronized String locate(Call call, String failed) throws Exception {
-    if (!address.isEmpty()
-        && !address.equals(failed)
-        && System.currentTimeMillis() - checked < 60000) return address;
-    if (!backup.isEmpty() && address.equals(failed)) {
-      address = backup;
-      backup = "";
-      return address;
-    }
+  private static final class Announcement {
+    final String first,second;
+    final long expiry;
+    Announcement(String first,String second,long expiry){this.first=first;this.second=second;this.expiry=expiry;}
+  }
+
+  private boolean addressValid(Route r){return !r.address.isEmpty()&&r.expiry-System.nanoTime()>0;}
+
+  private Announcement discover(Call call,int timeout) throws Exception {
     String channel = "https://ntfy.sh/dsg-" + hex(derive("topic")).substring(0, 40);
+    // Bound complete reads as well as socket-idle timeout. The response is
+    // small; do not let a slow drip occupy the opportunistic worker indefinitely.
+    final long deadline=System.nanoTime()+java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(timeout);
+    JSONObject a = http(call,channel + "/json?poll=1&since=latest",null,timeout,(type,in)->{
+      ByteArrayOutputStream out=new ByteArrayOutputStream();
+      byte[] bytes=new byte[8192];int n;
+      while((n=in.read(bytes))!=-1){
+        call.check();
+        if(System.nanoTime()>=deadline||out.size()+n>65536)throw new IOException("地址同步超时或超限");
+        out.write(bytes,0,n);
+      }
+      if(System.nanoTime()>=deadline)throw new IOException("地址同步超时");
+      String msgText=new String(out.toByteArray(), UTF_8).trim();
+      if(msgText.isEmpty())throw new IOException("未找到电脑");
+      String msg=new JSONObject(msgText.substring(msgText.lastIndexOf('\n')+1)).getString("message");
+      return new JSONObject(new String(crypt("address",Base64.getUrlDecoder().decode(msg),false), UTF_8));
+    });
+    String first=a.getString("url"),second=a.optString("backup","");
+    long t=a.getLong("time"),now=System.currentTimeMillis();
+    if(!first.matches(HOST)||t<=now-ADDRESS_VALIDITY||t>now+ADDRESS_VALIDITY)
+      throw new IOException("地址无效或已过期");
+    if(!second.matches(HOST)||second.equals(first))second="";
+    return new Announcement(first,second,System.nanoTime()+java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(Math.min(ADDRESS_VALIDITY,t+ADDRESS_VALIDITY-now)));
+  }
+
+  // Keep the functioning route if it is still in the renewed authenticated
+  // announcement. A failed route is only replaced by the other permitted host.
+  private void adopt(Announcement next,String failed) {
+    String current=route.address,address;
+    if(!current.isEmpty()&&!current.equals(failed)&&(current.equals(next.first)||current.equals(next.second)))
+      address=current;
+    else address=next.first.equals(failed)&&!next.second.isEmpty()?next.second:next.first;
+    String alternate=address.equals(next.first)?next.second:next.first;
+    route=new Route(address,alternate.equals(failed)?"":alternate,next.expiry);
+    routeRevision++;
+  }
+
+  private void refreshIfDue(){
+    long now=System.currentTimeMillis();
+    if(now-checked<ADDRESS_REFRESH||!refreshing.compareAndSet(false,true))return;
+    // Charge the attempt even when discovery is unavailable or the worker is
+    // busy, so a fast list poll never floods the address service.
+    checked=now;
+    long revision=routeRevision;
     try {
-      JSONObject a =
-          http(
-              call,
-              channel + "/json?poll=1&since=latest",
-              null,
-              address.isEmpty() ? 12000 : 4500,
-              (type, in) -> {
-                String s = new String(read(in, 65536), UTF_8).trim();
-                if (s.isEmpty()) throw new IOException("未找到电脑");
-                String msg =
-                    new JSONObject(s.substring(s.lastIndexOf('\n') + 1)).getString("message");
-                return new JSONObject(
-                    new String(crypt("address", Base64.getUrlDecoder().decode(msg), false), UTF_8));
-              });
-      String first = a.getString("url"), second = a.optString("backup", "");
-      long t = a.getLong("time"), now = System.currentTimeMillis();
-      if (!first.matches(HOST) || t < now - 43200000L || t > now + 43200000L)
-        throw new IOException("地址无效或已过期");
-      if (!second.matches(HOST) || second.equals(first)) second = "";
-      address = first.equals(failed) && !second.isEmpty() ? second : first;
-      backup = second.equals(address) || second.equals(failed) ? "" : second;
-      checked = now;
-    } catch (Exception e) {
-      if (address.isEmpty()) throw e;
+      ADDRESS_WORKER.execute(()->{
+        try{
+          Announcement next=discover(new Call(),4500);
+          synchronized(Wire.this){if(revision==routeRevision)adopt(next,null);}
+        }catch(Exception unavailable){/* existing unexpired route remains usable */}
+        finally{refreshing.set(false);}
+      });
+    }catch(java.util.concurrent.RejectedExecutionException busy){refreshing.set(false);}
+  }
+
+  synchronized String locate(Call call,String failed) throws Exception {
+    call.check();
+    Route old=route;
+    if(addressValid(old)&&!old.address.equals(failed))return old.address;
+    // A known backup is immediately selected on a failed route. Do not wait
+    // for an unrelated address service refresh.
+    if(addressValid(old)&&!old.backup.isEmpty()&&old.address.equals(failed)){
+      route=new Route(old.backup,"",old.expiry);routeRevision++;return old.backup;
     }
-    return address;
+    if(!addressValid(old)&&coldRetryAfter!=0&&coldRetryAfter-System.nanoTime()>0)
+      throw new IOException("正在重新寻找电脑，请稍后再试");
+    routeRevision++;checked=System.currentTimeMillis();
+    try{adopt(discover(call,addressValid(old)?4500:12000),failed);coldRetryAfter=0;}
+    catch(Exception e){
+      if(!addressValid(route)){
+        if(!call.stopped)coldRetryAfter=System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(4);
+        throw e;
+      }
+    }
+    call.check();
+    if(!addressValid(route))throw new IOException("电脑地址已过期，请重新连接");
+    return route.address;
   }
 
   static int split(byte[] packet) throws IOException {
@@ -320,9 +388,10 @@ final class Wire {
 
   Reply send(Call call, String path, JSONObject input, int count, Sink sink, boolean retry)
       throws Exception {
-    String current = address;
-    if (current.isEmpty() || (path.equals("/list") && System.currentTimeMillis() - checked > 60000))
-      current = locate(call, null);
+    Route selected=route;
+    String current=selected.address;
+    if(!addressValid(selected))current=locate(call,null);
+    else if(call.allowBackgroundRefresh()&&(path.equals("/list")||path.equals("/feed")||path.equals("/meta")||path.equals("/draw")&&input!=null&&"ping".equals(input.optString("op"))))refreshIfDue();
     String id = hex(random(16));
     boolean delete = path.startsWith("/d/");
     JSONObject req =
@@ -418,7 +487,7 @@ final class Wire {
           throw new RemoteError("未收到电脑确认，请核对会话。操作不会自动重发");
       }
       if (retry && !delete && !path.startsWith("/v/")) {
-        if (current.equals(address)) locate(call, current);
+        if (current.equals(route.address)) locate(call, current);
         if (sink == null) return send(call, path, input, 0, null, false);
       }
       throw e;

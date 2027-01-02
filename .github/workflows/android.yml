@@ -2,9 +2,9 @@ name: Dshgallery Android
 on:
   push:
     branches: [main, ci/dshgallery-android, 'android/v*']
-    paths: ['android/**', '.github/workflows/android.yml', 'lib/remote.js']
+    paths: ['android/**', '.github/workflows/android.yml', 'lib/remote.js', 'lib/index.js', 'test/v071-*.mjs', 'test/V071*.java', 'test/v072-*.mjs', 'test/V072*.java']
   pull_request:
-    paths: ['android/**', '.github/workflows/android.yml', 'lib/remote.js']
+    paths: ['android/**', '.github/workflows/android.yml', 'lib/remote.js', 'lib/index.js', 'test/v071-*.mjs', 'test/V071*.java', 'test/v072-*.mjs', 'test/V072*.java']
   workflow_dispatch:
     inputs:
       version:
@@ -49,6 +49,11 @@ jobs:
           if [[ ! -x "$ANDROID_HOME/build-tools/35.0.0/aapt2" || ! -f "$ANDROID_HOME/platforms/android-35/android.jar" ]]; then
             "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'build-tools;35.0.0'
           fi
+      - name: Fetch exact public cache-writer and reader reference releases
+        run: |
+          git fetch --no-tags --depth 1 origin refs/tags/android-70000 refs/tags/android-70100
+          git cat-file -e d7798c01f1f5aee41ed159a534d724bef9d80ca0^{commit}
+          git cat-file -e dc318956ce5e5e858547d9311d11a56f9444afac^{commit}
       - name: Run synthetic protocol, update and WebView UI tests
         working-directory: android
         run: |
@@ -61,6 +66,16 @@ jobs:
           python test/v071_header_touch.py
           python test/viewer_motion.py
           python test/v071_viewer_guard.py
+          python test/cache_warm_upgrade.py
+          python test/offline_cache_counts.py
+          python test/offline_batch_ui.py
+          python test/studio_progress.py
+          JSON_JAR="$PWD/build/android-json.jar" node ../test/v071-cache-reconnect.mjs --candidate
+          JSON_JAR="$PWD/build/android-json.jar" node ../test/v071-quarantine.mjs
+          node ../test/v071-scan-guard.mjs
+          JSON_JAR="$PWD/build/android-json.jar" node ../test/v072-bulk-native.mjs
+          JSON_JAR="$PWD/build/android-json.jar" node ../test/v072-offline-batch.mjs
+          JSON_JAR="$PWD/build/android-json.jar" node ../test/v071-route-refresh.mjs
       - name: Build and check unsigned production APK
         id: pack
         working-directory: android
@@ -135,9 +150,76 @@ jobs:
             DSH-Gallery-*.apk.sha256
           if-no-files-found: error
           retention-days: 7
+  production-upgrade-smoke:
+    needs: [build, sign]
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.actor == github.repository_owner
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        sdk: [30, 35]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          sparse-checkout: android/test
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: Dshgallery-${{ needs.build.outputs.code }}-${{ github.run_attempt }}
+          path: signed-smoke
+      - name: Fetch pinned genuine 70100 Release APK
+        run: |
+          curl --retry 4 --retry-delay 3 --fail --silent --show-error --location \
+            https://github.com/Mr-Y-LYB/dsh-lan-gallery/releases/download/android-70100/DSH-Gallery-70100.apk \
+            --output signed-smoke/DSH-Gallery-70100.apk
+          echo 'aa5d40b9a7fb885910017d33f6d4e604260c73c496c98af5b01d6b511a6819bf  signed-smoke/DSH-Gallery-70100.apk' | sha256sum -c -
+      - name: Start isolated offline Android emulator
+        env:
+          EMULATOR_SDK: ${{ matrix.sdk }}
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          echo "$JAVA_HOME/bin" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          if [[ ! -w /dev/kvm ]]; then
+            sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          fi
+          export PATH="$JAVA_HOME/bin:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          image="system-images;android-$EMULATOR_SDK;google_apis;x86_64"
+          sdkmanager 'platform-tools' 'emulator' 'build-tools;35.0.0' "$image"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/smoke-android-user"
+          export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          avd="$ANDROID_AVD_HOME/production-smoke.avd"
+          echo no | avdmanager create avd -n production-smoke -k "$image" -d pixel_2 --path "$avd"
+          test -s "$avd/config.ini"
+          printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-%s\n' "$avd" "$EMULATOR_SDK" > "$ANDROID_AVD_HOME/production-smoke.ini"
+          adb start-server
+          nohup emulator -avd production-smoke -port 5554 -accel on -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader -dns-server 127.0.0.1 > "$RUNNER_TEMP/production-smoke-avd.log" 2>&1 </dev/null &
+          pid=$!
+          for attempt in {1..90}; do
+            kill -0 "$pid" || { tail -40 "$RUNNER_TEMP/production-smoke-avd.log"; exit 1; }
+            if adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | grep -q 1; then break; fi
+            sleep 3
+          done
+          adb -s emulator-5554 shell getprop sys.boot_completed | grep -q 1 || { tail -40 "$RUNNER_TEMP/production-smoke-avd.log"; exit 1; }
+          adb -s emulator-5554 shell cmd connectivity airplane-mode enable
+          adb -s emulator-5554 shell input keyevent 82
+      - name: Verify genuine production certificates and real in-place install
+        env:
+          ANDROID_SERIAL: emulator-5554
+          DSH_DISPOSABLE_AVD: 'yes'
+          CODE: ${{ needs.build.outputs.code }}
+          CANDIDATE_DIGEST: ${{ needs.sign.outputs.digest }}
+          BASELINE_SIGNED_APK: signed-smoke/DSH-Gallery-70100.apk
+          CANDIDATE_SIGNED_APK: signed-smoke/DSH-Gallery-${{ needs.build.outputs.code }}.apk
+        run: python3 -u android/test/production_upgrade_smoke.py
+      - if: always()
+        run: '"$ANDROID_HOME/platform-tools/adb" -s emulator-5554 emu kill || true'
   publish:
     if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
-    needs: [build, sign]
+    needs: [build, sign, production-upgrade-smoke]
     runs-on: ubuntu-24.04
     permissions:
       contents: write

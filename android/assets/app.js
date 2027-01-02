@@ -358,6 +358,7 @@ function UpdateSheet({version, initial, close, closing, compact, lookup, holdOff
       h("ul",{id:"offerNotes"},...updateItems(result.notes).map((x,i)=>h("li",{key:i},x))),
       h(InstallNow,{key:result.code,beginInstall,offer:result,compact:true,close})));
   const logs=[
+    ["v0.7.2","离线保全与响应优化","保留待核验旧图，新增主动批量离线缓存，优化缩略图、生图状态和线路刷新。"],
     ["v0.7.1","会话与预览优化","会话列表对齐电脑端，顶部操作和图库查看过渡更流畅。"],
     ["v0.7.0","可信设备远控","电脑端一次明确授权后可在手机端选择原生会话、新建和切换模型；保留电脑端原生审批。"],
     ["v0.6.6","更新、远控与离线图库","手动检查补查原始清单，原生远控断线后恢复同一会话，已替换的旧图不再沿用。"],
@@ -375,6 +376,7 @@ function UpdateSheet({version, initial, close, closing, compact, lookup, holdOff
     ["v0.5.1","独立图库与生图","支持加密配对、离线原图、预览与参数并行加载、导出目录和更新检测。"]
   ];
   const currentNotes={
+    "v0.7.2":["异常图库列表或图片版本变化时保留旧加密缓存，准确匹配并通过校验后才恢复。","新增用户主动发起的前台批量离线缓存；支持暂停、恢复和取消，检查网络、图像身份与空间。","区分已保存、已验证、损坏及暂不可核验的缓存；优化离线缩略图。","生图状态更快同步，已经认证的有效线路续期不阻塞操作。","保留原签名、原生 DSH 权限和工作流；未恢复的旧图片不计为已恢复。"],
     "v0.7.1":["会话目录不再混入电脑端隐藏的空白会话。","优化历史、模型和新会话弹层，点击后即时响应。","图库查看器从缩略图自然过渡，支持减少动效。"],
     "v0.7.0":["通过电脑确认的设备身份连接 DSH，可在手机选择会话或新建独立对话。","显示原生会话标题及状态，模型与历史按会话区分。","电脑端保留原生工具权限及审批；可撤销设备授权。"],
     "v0.6.6":["手动检查更新会核对原始清单，恢复网络后可继续查看图片参数。","电脑 DSH 断线后重连同一会话，未收到确认时不会自动重发。","改进长草稿输入、离线图替换检查和自动安装选项的无障碍操作。"],
@@ -521,8 +523,168 @@ function ExportSettings({version,openUpdates}) {
     )
   );
 }
-function Devices({ device, settings, status, count, saved, prefetch, toggle, theme, openTheme, openUpdates, refresh }) {
+const offlineBatchStates=new Set(["idle","running","paused","complete","cancelled","failed"]);
+const offlineBatchReasons={
+  scanning:"正在核对电脑图库…",
+  user:"已暂停，可随时继续。",
+  network:"连接暂不可用，请联网后继续。",
+  metered:"当前网络按流量计费。连接 Wi-Fi，或明确允许移动数据后继续。",
+  storage:"手机存储空间不足，请释放空间后继续。",
+  changed:"电脑图库内容已变化，本批已结束。重新核对后可手动开始新批。",
+  background:"应用进入后台，已暂停。在此手动继续。",
+  error:"本批未能完成，请检查连接与存储后再试。",
+  cancelled:"已取消补齐，已保存的原图和分片保留。"
+};
+function parseOfflineBatch(value){
+  if(!value||!offlineBatchStates.has(value.state)||!Number.isSafeInteger(value.total)||value.total<0||
+      !Number.isSafeInteger(value.done)||value.done<0||value.done>value.total)throw Error("无法读取任务状态");
+  const missingBytes=Number.isSafeInteger(value.missingBytes)&&value.missingBytes>=0?value.missingBytes:0;
+  return {state:value.state,total:value.total,done:value.done,remaining:value.total-value.done,missingBytes,
+    metered:value.metered===true,allowMobile:value.allowMobile===true,
+    reason:typeof value.reason==="string"&&Object.prototype.hasOwnProperty.call(offlineBatchReasons,value.reason)?value.reason:""};
+}
+function offlineBatchSize(bytes){
+  return bytes>=1073741824?(bytes/1073741824).toFixed(1)+" GiB":bytes>=1048576?Math.ceil(bytes/1048576)+" MiB":Math.ceil(bytes/1024)+" KiB";
+}
+function OfflineBatch({count,saved,onCacheProgress,onSheet}){
+  const [opened,setOpened]=useState(false),[state,setState]=useState(null),[mobile,setMobile]=useState(false);
+  const [busy,setBusy]=useState(false),[blocked,setBlocked]=useState(false),[notice,setNotice]=useState("");
+  const owner=useRef(null),cacheCallback=useRef(onCacheProgress),sheetCallback=useRef(onSheet),savedNow=useRef(saved);
+  cacheCallback.current=onCacheProgress;sheetCallback.current=onSheet;savedNow.current=saved;
+  function openSheet(){
+    if(owner.current)return;
+    clearPress();setState(null);setMobile(false);setBusy(false);setBlocked(false);setNotice("");
+    sheetCallback.current?.(true);setOpened(true);
+  }
+  function closeSheet(){
+    const scope=owner.current;
+    if(scope){scope.alive=false;scope.stopRead();scope.command?.abort();owner.current=null}
+    clearPress();sheetCallback.current?.(false);setOpened(false);
+  }
+  React.useLayoutEffect(()=>{
+    if(!opened)return;
+    const scope={alive:true,read:null,command:null,timer:null,frame:0,failures:0,blocked:false,state:null,lastDone:savedNow.current};
+    owner.current=scope;
+    const valid=()=>scope.alive&&owner.current===scope;
+    scope.valid=valid;
+    scope.stopRead=()=>{
+      clearTimeout(scope.timer);scope.timer=null;cancelAnimationFrame(scope.frame);
+      const read=scope.read;scope.read=null;read?.abort();
+    };
+    const schedule=ms=>{
+      clearTimeout(scope.timer);
+      if(valid()&&!document.hidden&&!scope.command)scope.timer=setTimeout(scope.readNow,ms);
+    };
+    scope.apply=value=>{
+      const next=parseOfflineBatch(value),previous=scope.state;
+      scope.state=next;scope.blocked=false;scope.failures=0;
+      setState(next);setBlocked(false);setNotice("");
+      // The native status contains only counts. Refresh our existing local
+      // index when the saved count actually changes, never once per poll.
+      if(next.total>0&&next.done!==scope.lastDone){
+        scope.lastDone=next.done;cacheCallback.current?.();
+      }
+      if(!previous||previous.state!==next.state&&(["complete","cancelled","failed","idle","paused"].includes(next.state))){
+        setMobile(["running","paused"].includes(next.state)&&next.allowMobile);
+      }
+      if(next.state==="running")schedule(1300);
+    };
+    scope.readNow=async()=>{
+      clearTimeout(scope.timer);scope.timer=null;cancelAnimationFrame(scope.frame);
+      if(!valid()||document.hidden||scope.read||scope.command)return;
+      const controller=scope.read=new AbortController();
+      try{
+        const value=await request("/offline-batch",{signal:controller.signal,data:{op:"status"}});
+        if(valid()&&!controller.signal.aborted&&scope.read===controller)scope.apply(value);
+      }catch(e){
+        if(!valid()||controller.signal.aborted||scope.read!==controller)return;
+        if(scope.state?.state==="running"&&!scope.blocked&&++scope.failures<=3){
+          setNotice("连接暂不可用，正在查询原任务状态…");schedule([1500,3000,6000][scope.failures-1]);
+        }else{
+          scope.blocked=true;setBlocked(true);setNotice("暂时无法读取任务状态，请重试。");
+        }
+      }finally{if(scope.read===controller)scope.read=null}
+    };
+    const foreground=()=>{if(document.hidden)scope.stopRead();else scope.readNow()};
+    const back=()=>{closeSheet();return true};
+    window.backFromOfflineBatch=back;
+    window.addEventListener("foreground",foreground);
+    window.addEventListener("online",foreground);
+    document.addEventListener("visibilitychange",foreground);
+    // Paint the bottom sheet first, then ask native for a status. Never start
+    // a job simply by opening or reopening the sheet.
+    scope.frame=requestAnimationFrame(()=>{if(valid())schedule(0)});
+    return()=>{
+      scope.alive=false;scope.stopRead();scope.command?.abort();
+      if(owner.current===scope)owner.current=null;
+      if(window.backFromOfflineBatch===back)delete window.backFromOfflineBatch;
+      window.removeEventListener("foreground",foreground);window.removeEventListener("online",foreground);
+      document.removeEventListener("visibilitychange",foreground);sheetCallback.current?.(false);
+    };
+  },[opened]);
+  function operate(op){
+    const scope=owner.current;
+    if(!scope?.valid()||scope.blocked||scope.command||!scope.state||document.hidden)return;
+    const kind=scope.state.state;
+    if(op==="start"?!["idle","complete","cancelled","failed"].includes(kind):
+        op==="pause"?kind!=="running":op==="resume"?kind!=="paused":op==="cancel"?!["running","paused"].includes(kind):true)return;
+    scope.stopRead();clearPress();
+    const controller=scope.command=new AbortController();setBusy(true);setNotice("");
+    const data={op};if(op==="start"||op==="resume")data.mobile=mobile===true;
+    request("/offline-batch",{signal:controller.signal,data}).then(value=>{
+      if(!scope.valid()||controller.signal.aborted||scope.command!==controller)return;
+      // Apply only the confirmed response. An uncertain mutation is never
+      // replayed; the user first re-reads the native status.
+      scope.command=null;scope.apply(value);setBusy(false);
+      if(["start","resume"].includes(op)&&["running","paused"].includes(scope.state.state))setMobile(scope.state.allowMobile);
+    }).catch(()=>{
+      if(!scope.valid()||controller.signal.aborted)return;
+      scope.command=null;scope.blocked=true;setBusy(false);setBlocked(true);
+      setNotice("没有收到操作确认。请重新读取状态，不会自动重复操作。");
+    });
+  }
+  const kind=state?.state,known=!!state&&state.total>0;
+  const showConsent=!!state&&!blocked&&kind!=="running";
+  const headline=kind==="running"?(state.reason==="scanning"?"正在核对图库":"正在补齐离线原图"):
+    kind==="paused"?"补齐已暂停":kind==="complete"?"补齐完成":kind==="cancelled"?"已取消补齐":kind==="failed"?"补齐未完成":"准备补齐";
+  return h(React.Fragment,null,
+    h("button",{type:"button",className:"row offline-batch-entry","aria-label":"补齐离线原图","aria-haspopup":"dialog",onClick:openSheet},
+      productIcon("folder-open"),h("span",{className:"row-title"},"补齐离线原图",h("small",null,"手动下载缺失原图")),symbol(glyphs.arrow)),
+    opened&&h(ChatSheet,{title:"补齐离线原图",close:closeSheet},
+      h("div",{className:"offline-batch-body"},
+        !state&&!blocked&&h("div",{className:"offline-batch-loading",role:"status"},h("span",{className:"lg-spinner","aria-hidden":true}),"正在读取离线任务状态…"),
+        state&&h("section",{className:"offline-batch-summary","aria-label":"离线补齐状态"},
+          h("div",{className:"offline-batch-headline"},h("strong",{role:"status"},headline),
+            known&&h("strong",{className:"offline-batch-number"},state.done+" / "+state.total)),
+          known?h(React.Fragment,null,
+            h("div",{className:"offline-batch-meter",role:"progressbar","aria-label":"离线原图保存进度","aria-valuemin":0,"aria-valuemax":state.total,"aria-valuenow":state.done,"aria-valuetext":state.done+" / "+state.total+" 张已保存"},
+              h("i",{style:{transform:"scaleX("+state.done/state.total+")"}})),
+            h("small",null,state.remaining+" 张待补齐",state.missingBytes>0?" · 预计需空间 "+offlineBatchSize(state.missingBytes):"")):
+            h("small",null,"当前已离线 "+saved+" / "+count+" 张 · 约 "+Math.max(0,count-saved)+" 张待补齐",
+              state.missingBytes>0?" · 预计需空间 "+offlineBatchSize(state.missingBytes):"",
+              kind==="running"?" · 正在核对":" · 开始后核对电脑图库"),
+          state.reason&&state.reason!=="scanning"&&h("p",{className:"offline-batch-reason"},offlineBatchReasons[state.reason]),
+          state.metered&&!mobile&&kind!=="running"&&state.reason!=="metered"&&h("small",null,"当前网络按流量计费，未授权移动数据时不会下载。"),
+          kind==="running"&&h("small",null,state.allowMobile?"本批已允许移动数据":"本批不使用计费网络")),
+        showConsent&&h("button",{type:"button",className:"offline-batch-switch",role:"switch","aria-label":"允许使用移动数据","aria-checked":mobile,disabled:busy,onClick:()=>setMobile(!mobile)},
+          h("span",null,"允许使用移动数据",h("small",null,"默认关闭，建议使用 Wi-Fi。")),h("span",{className:"track","aria-hidden":true},h("i",null,symbol(glyphs.check)))),
+        h("p",{className:"offline-batch-help"},"只补齐当前配对图库的缺失原图。暂停或取消不会删除已下载的原图或分片。"),
+        notice&&h("p",{className:"offline-batch-reason",role:"status"},notice),
+        busy&&h("p",{className:"offline-batch-loading",role:"status"},h("span",{className:"lg-spinner","aria-hidden":true}),"正在确认操作…"),
+        h("div",{className:"offline-batch-actions"},
+          blocked?h("button",{type:"button",className:"tonal",onClick:()=>owner.current?.readNow()},"重新读取状态"):
+          state&&(kind==="running"?h(React.Fragment,null,
+            h("button",{type:"button",className:"tonal",disabled:busy,onClick:()=>operate("cancel")},"取消补齐"),
+            h("button",{type:"button",className:"filled",disabled:busy,onClick:()=>operate("pause")},"暂停")):
+          kind==="paused"?h(React.Fragment,null,
+            h("button",{type:"button",className:"tonal",disabled:busy,onClick:()=>operate("cancel")},"取消补齐"),
+            h("button",{type:"button",className:"filled",disabled:busy,onClick:()=>operate("resume")},"继续补齐")):
+          h("button",{type:"button",className:"filled",disabled:busy,onClick:()=>operate("start")},"开始补齐"))))));
+}
+function Devices({ device, settings, status, count, saved, heldCache, prefetch, toggle, theme, openTheme, openUpdates, refresh, onCacheProgress, onOfflineSheet }) {
   const paired = device && device.paired;
+  const cacheHints=paired&&heldCache?[heldCache.held>0?"另保留 "+heldCache.held+" 项旧图缓存，当前不可访问":null,
+    heldCache.unindexed>0?"另有 "+heldCache.unindexed+" 项未索引缓存，暂无法核验":null].filter(Boolean):[];
   return h("div", {className:"page devices"},
     h("h1", null, "设备"),
     h("article", {className:"connection"+(paired?"":" disconnected")},
@@ -550,8 +712,10 @@ function Devices({ device, settings, status, count, saved, prefetch, toggle, the
       h("div", {className:"row"},
         productIcon("cloud-download"),
         h("div", {className:"row-title"}, "离线原图",
-          h("small",null,"解除配对会清除缓存，已导出的图片会保留。")),
-        h("strong",{className:"offline-total","aria-label":"已离线 "+saved+" 张，共 "+count+" 张"},saved+" / "+count))
+          h("small",null,"解除配对会清除缓存，已导出的图片会保留。"),
+          cacheHints.length>0&&h("small",{className:"offline-cache-note"},cacheHints.join("；")+"。")),
+        h("strong",{className:"offline-total","aria-label":"已离线 "+saved+" 张，共 "+count+" 张"},saved+" / "+count)),
+      paired&&h(OfflineBatch,{count,saved,onCacheProgress,onSheet:onOfflineSheet})
     ),
     h(ExportSettings,{version:device && device.version ? "v"+device.version : "Android",openUpdates}),
     h("p", {className:"help"}, "Dshgallery", h("br"),
@@ -1544,6 +1708,7 @@ function ResolutionCard({spec,value,change,reset,busy,invalid}){
         h("button",{className:"filled",disabled:busy||invalid,onClick:()=>setExpanded(false)},"完成"))));
 }
 
+const EMPTY_STUDIO_PARAMS=Object.freeze({});
 function Studio({ visible, paired, photos, setDrawing, draft }) {
   const [workflow, select] = useState("turbo"),
     [prompt, write] = useState(""),
@@ -1553,8 +1718,17 @@ function Studio({ visible, paired, photos, setDrawing, draft }) {
   const [busy, working] = useState(false),
     [note, say] = useState(""),
     [result, show] = useState(null);
-  const [saving, setSaving] = useState(false);
+  const [saving, setSaving] = useState(false),saveLock=useRef(false);
   const [steps,setSteps]=useState(null);
+  const visibleNow=useRef(visible),wakeStatus=useRef(null);
+  visibleNow.current=visible;
+  useEffect(()=>{
+    const wake=()=>{if(visibleNow.current&&!document.hidden)wakeStatus.current?.()};
+    for(const event of ["foreground","online"])window.addEventListener(event,wake);
+    document.addEventListener("visibilitychange",wake);
+    return()=>{for(const event of ["foreground","online"])window.removeEventListener(event,wake);document.removeEventListener("visibilitychange",wake)};
+  },[]);
+  useEffect(()=>{if(visible&&!document.hidden)wakeStatus.current?.()},[visible]);
   const tracker=useRef(),output=useRef();
   useEffect(()=>{
     if (!visible) return;
@@ -1616,7 +1790,7 @@ function Studio({ visible, paired, photos, setDrawing, draft }) {
   }
   const [parameters,edit]=useState({});
   const controls=catalog.controls?.[workflow];
-  const params=parameters[workflow]||{};
+  const params=parameters[workflow]||EMPTY_STUDIO_PARAMS;
   function setParam(key,value){
     const next={...params};
     if(value==="")delete next[key];else next[key]=value;
@@ -1635,10 +1809,14 @@ function Studio({ visible, paired, photos, setDrawing, draft }) {
   const changedSize=spec&&!sizeInvalid&&(fields.width!==String(spec.width)||fields.height!==String(spec.height));
   const setSize=value=>editSizes(old=>({...old,[workflow]:value}));
   const resetSize=()=>editSizes(old=>{const next={...old};delete next[workflow];return next});
-  const submission={op:"submit",workflow,prompt,...Object.fromEntries(Object.entries(params).map(([k,v])=>[k,k==="steps"||k==="cfg"?Number(v):v])),...(negative!==""?{negative_prompt:negative}:{}),...(seed!==""?{seed:Number(seed)}:{}),
-    ...(changedSize?{width:Number(fields.width),height:Number(fields.height)}:{})};
-  const encoded=JSON.stringify(submission);
-  const totalBytes=new TextEncoder().encode(encoded).length+42;
+  // Progress and queue updates don't change the exact UTF-8 task payload.
+  // Re-encode only after the user edits a submission field (including advanced controls).
+  const [submission,encoded,totalBytes]=React.useMemo(()=>{
+    const value={op:"submit",workflow,prompt,...Object.fromEntries(Object.entries(params).map(([k,v])=>[k,k==="steps"||k==="cfg"?Number(v):v])),...(negative!==""?{negative_prompt:negative}:{}),...(seed!==""?{seed:Number(seed)}:{}),
+      ...(changedSize?{width:Number(fields.width),height:Number(fields.height)}:{})};
+    const json=JSON.stringify(value);
+    return [value,json,new TextEncoder().encode(json).length+42];
+  },[workflow,prompt,params,negative,seed,changedSize,fields?.width,fields?.height]);
   const tooLarge=totalBytes>1048576;
   const needsExtension=!catalog.extended && (negative!==""||totalBytes>12288);
   const retrying=retryTask.current && retryTask.current.encoded===encoded;
@@ -1651,7 +1829,8 @@ function Studio({ visible, paired, photos, setDrawing, draft }) {
     const control = new AbortController(),
       signal = control.signal;
     current.current = control;
-    const timer = catalog.jobs||recover?null:setTimeout(() => control.abort(), 900000);
+    const durable=!!catalog.jobs||recover;
+    const timer = durable?null:setTimeout(() => control.abort(), 900000);
     setSteps(null);
     working(true);
     setDrawing(true);
@@ -1662,43 +1841,59 @@ function Studio({ visible, paired, photos, setDrawing, draft }) {
     let submitted=recover||!!(retrying && retryTask.current.submitted);
     if(!recover)retryTask.current={task,encoded,submitted};
     try {
-      if(catalog.jobs)remember(task);
+      if(durable)remember(task);
       if(!submitted)await send(submission);
       submitted=true;
       if(!recover)retryTask.current.submitted=true;
       say(recover?"正在恢复原任务…":"电脑已接收任务");
-      let failures=0;
+      let failures=0,uncertainRuns=0,missingRuns=0,wait=0,claim=recover;
+      // Query the actual queue immediately after a confirmed submission (or
+      // the user's explicit recovery), then poll one request at a time.
       const delay=ms=>new Promise(resolve=>{
-        const done=()=>{clearTimeout(timer);signal.removeEventListener("abort",done);resolve()};
-        const timer=setTimeout(done,ms);
-        signal.addEventListener("abort",done,{once:true});
+        if(signal.aborted)return resolve();
+        const done=()=>{clearTimeout(delayTimer);signal.removeEventListener("abort",done);if(wakeStatus.current===done)wakeStatus.current=null;resolve()};
+        const delayTimer=setTimeout(done,ms);
+        wakeStatus.current=done;signal.addEventListener("abort",done,{once:true});
       });
+      const ordinary=catalog.live?950:3500;
       while (!signal.aborted) {
-        await delay(failures?Math.min(8000,1000*2**failures):catalog.live?950:3500);
+        if(wait)await delay(visibleNow.current&&!document.hidden?wait:Math.max(wait,6000));
         if(signal.aborted)break;
         let r;
+        const op=claim?"claim":"status";claim=false;
         try {
-          r=await send(recover?{op:"claim"}:catalog.jobs?{op:"status",detail:true}:{op:"status"});
+          r=await send(op==="claim"?{op}:durable?{op,detail:true}:{op});
           failures=0;
         } catch(e){
           setSteps(null);
           // The legacy status endpoint reports a confirmed execution failure as
           // HTTP 400 rather than a typed terminal state. It is not lost ACK.
-          if(!catalog.jobs&&!signal.aborted&&e.message==="工作流执行失败"){
+          if(!durable&&!signal.aborted&&e.message==="工作流执行失败"){
             remember("");retryTask.current=null;say(e.message);return;
           }
           if(signal.aborted || !/连接|网络|中断|暂不可用|超时|fetch failed/.test(e.message) || ++failures>3)throw e;
           say("连接中断，正在恢复任务状态…");
+          wait=Math.min(8000,1000*2**failures);
           continue;
         }
         if(r.state==="cancelled"||r.state==="failed"){
           remember("");retryTask.current=null;say(r.error||"任务已结束");return;
         }
-        if(r.code==="offline"||r.code==="history_missing"||r.code==="submission_unknown"||r.code==="result_unavailable"){
-          setSteps(null);failures=2;
-          say(r.code==="offline"?"电脑暂时离线，正在重新查询…":r.code==="result_unavailable"?"暂时无法读取结果，请检查电脑图库。":"正在核实原任务，不会重复提交…");
+        if(["offline","history_missing","submission_unknown","result_unavailable","awaiting_output","submitting"].includes(r.code)||
+            durable&&!["queued","running","done"].includes(r.state)){
+          setSteps(null);uncertainRuns++;
+          missingRuns=r.code==="result_unavailable"?missingRuns+1:0;
+          // No definitive failure/ACK is inferred: pause only observation and
+          // retain the original opaque task for explicit same-ID recovery.
+          if(durable&&(missingRuns>=3||uncertainRuns>=8)){
+            say(missingRuns>=3?"原图暂不可用，原任务已保留，可恢复查询或前往电脑图库。":"暂未确认任务状态，原任务已保留，可恢复查询。");
+            return;
+          }
+          say(r.code==="offline"?"电脑暂时离线，正在重新查询…":r.code==="result_unavailable"?"暂时无法读取结果，请检查电脑图库。":r.code==="submitting"?"电脑正在提交原任务…":"正在核实原任务，不会重复提交…");
+          wait=Math.min(12000,(r.code==="submitting"?950:2000)*2**Math.min(uncertainRuns-1,3));
           continue;
         }
+        uncertainRuns=missingRuns=0;
         if (r.state === "done") {
           remember("");localStorage.drawResult=task;
           edit(old=>Object.fromEntries(Object.entries(old).map(([id,{reference_task,...rest}])=>[id,rest])));
@@ -1710,8 +1905,10 @@ function Studio({ visible, paired, photos, setDrawing, draft }) {
         }
         const measured=r.state==="running" && r.phase==="steps" && Number.isSafeInteger(r.value) &&
           Number.isSafeInteger(r.max) && r.value>=0 && r.value<=r.max && r.max>0;
-        setSteps(measured?r:null);
-        say(r.state==="queued" ? "排队中 · 第 "+r.position+" 位" :
+        setSteps(old=>measured?(old&&old.node===r.node&&old.value===r.value&&old.max===r.max&&old.eta===r.eta?old:r):null);
+        // Queued/unknown status needs fewer round trips than active node progress.
+        wait=r.state==="queued"?Math.max(ordinary,1800):measured?ordinary:Math.max(ordinary,1300);
+        say(r.state==="queued" ? (Number.isSafeInteger(r.position)&&r.position>0?"排队中 · 第 "+r.position+" 位":"排队中") :
           r.state!=="running" ? "正在确认结果…" :
           measured ? "当前节点进度" : r.phase==="saving" ? "正在保存结果…" :
           r.phase==="preparing" ? "正在准备工作流…" : "正在生成…");
@@ -1725,13 +1922,15 @@ function Studio({ visible, paired, photos, setDrawing, draft }) {
       say(control.cancelled?"任务已取消":signal.aborted ? (submitted?"已停止等待，已提交的电脑任务仍会继续。":"已停止传输。若电脑已接收，重试会沿用同一任务。") : e.message);
     } finally {
       clearTimeout(timer);
+      wakeStatus.current=null;
       current.current = null;
       working(false);
       setDrawing(false);
     }
   }
   async function save() {
-    if (saving) return;
+    if (saveLock.current||!result?.task) return;
+    saveLock.current=true;
     setSaving(true);
     say("正在获取并保存原图…");
     try {
@@ -1739,6 +1938,7 @@ function Studio({ visible, paired, photos, setDrawing, draft }) {
     } catch (e) {
       say(e.message);
     } finally {
+      saveLock.current=false;
       setSaving(false);
     }
   }
@@ -1876,7 +2076,7 @@ function Studio({ visible, paired, photos, setDrawing, draft }) {
               h(
                 "article",
                 { className: "result" },
-                h("img", { src: "data:image/jpeg;base64," + result.preview, alt: "生成结果预览" }),
+                typeof result.preview==="string"&&result.preview&&h("img", { src: "data:image/jpeg;base64," + result.preview, alt: "生成结果预览" }),
                 h("p", null, result.width + " × " + result.height + " · 种子 " + result.seed),
                 act(saving ? "保存中…" : "保存原图", save, "filled", saving),
                 act("打开图库", () => photos(true)),
@@ -2096,6 +2296,7 @@ function Panel() {
   const lastCell = useRef(null);
   const viewing = !!active;
   const [promptPending, setPromptPending]=useState(false);
+  const [offlineSheetOpen,setOfflineSheetOpen]=useState(false);
   const lookupOwner=useRef(null);
   // A foreground event from the permissions screen must not replace the
   // accepted offer and unmount its transfer. Release on any terminal path.
@@ -2132,10 +2333,10 @@ function Panel() {
   useEffect(()=>{
     if (!promptPending || !available || !device) return;
     if (updates) {setPromptPending(false);return;}
-    if (modal || viewing || drawing || tab===1 || tab===3 || document.hidden) return;
+    if (modal || offlineSheetOpen || viewing || drawing || tab===1 || tab===3 || document.hidden) return;
     setPromptPending(false);
     showUpdates("offer");
-  },[device,available,promptPending,modal,viewing,tab,drawing,updates]);
+  },[device,available,promptPending,modal,offlineSheetOpen,viewing,tab,drawing,updates]);
   React.useLayoutEffect(() => {
     if (viewing) document.querySelector(".lg-vbar button").focus({preventScroll:true});
     else if (lastCell.current) {
@@ -2199,21 +2400,64 @@ function Panel() {
   const failedTiles = useRef(new Set());
   const [saved, setSaved] = useState(new Set());
   const [checked,setChecked]=useState(new Set());
+  const [damaged,setDamaged]=useState(new Set());
+  const [heldCache,setHeldCache]=useState({held:0,unindexed:0});
   const [unavailable,setUnavailable]=useState(false);
+  // "Saved" is an authenticated marker plus all expected part lengths.
+  // Only a native full-original verification may award the solid check.
+  const cacheRows=useRef(null);
+  const cacheRefresh=useRef({timer:null,controller:null,dirty:false,alive:true});
   function offlineIndex(data){
+    if(!Array.isArray(data.saved))return;
     // Avoid tearing down the viewport loader on identical periodic snapshots.
     const merge=ids=>previous=>previous.size===ids.length&&ids.every(id=>previous.has(id))?previous:new Set(ids);
+    const savedIds=new Set(data.saved);
+    const verified=Array.isArray(data.verified)?data.verified.filter(id=>savedIds.has(id)):[];
     setSaved(merge(data.saved));
-    setChecked(merge(data.verified||data.saved));
+    setChecked(merge(verified));
+    setDamaged(merge(Array.isArray(data.damaged)?data.damaged:[]));
+    // Native snapshot counts only. Older snapshots omit them; never scan
+    // storage here or treat preserved, inaccessible cache as saved originals.
+    const count=value=>Number.isSafeInteger(value)&&value>=0?value:0;
+    const held=count(data.held),unindexed=count(data.unindexed);
+    setHeldCache(old=>old.held===held&&old.unindexed===unindexed?old:{held,unindexed});
   }
-  function lostTile(id){
-    request("/recent").then(info=>{
-      if(info.saved && !info.saved.includes(id)) {
-        setSaved(old=>{const next=new Set(old);next.delete(id);return next});
-        setChecked(old=>{const next=new Set(old);next.delete(id);return next});
+  function queueCacheStatus(){
+    const state=cacheRefresh.current;
+    if(!state.alive)return;
+    state.dirty=true;
+    if(state.timer||state.controller)return;
+    // Coalesce neighboring original completions. This is the local index,
+    // not a network list, and never runs once for each loaded grid thumbnail.
+    state.timer=setTimeout(async()=>{
+      state.timer=null;
+      if(!state.alive)return;
+      state.dirty=false;
+      const controller=new AbortController();
+      state.controller=controller;
+      try{
+        const data=await request("/recent",{signal:controller.signal});
+        const rows=cacheRows.current;
+        // The full-image verification may finish while a network list replaces
+        // a same-ID image. Never attach old markers to a new revision.
+        if(!controller.signal.aborted&&state.alive&&rows&&Array.isArray(data.items)&&
+          rows.length===data.items.length&&rows.every((v,i)=>{
+            const next=data.items[i];return next&&v.id===next.id&&v.bytes===next.bytes&&v.mtime===next.mtime&&v.rev===next.rev;
+          })){
+          offlineIndex(data);
+          setStorageError(data.storageError);
+        }
+      }catch{}finally{
+        if(state.controller===controller)state.controller=null;
+        if(state.dirty&&state.alive)queueCacheStatus();
       }
-    }).catch(()=>{});
+    },70);
   }
+  useEffect(()=>{
+    const state=cacheRefresh.current;state.alive=true;
+    return()=>{state.alive=false;clearTimeout(state.timer);state.timer=null;state.dirty=false;state.controller?.abort();state.controller=null};
+  },[]);
+  function lostTile(){queueCacheStatus()}
   // Keep an invalidated original in the viewer while it can still be retried.
   // Closing or moving away immediately restores the offline-only filter.
   const items = React.useMemo(() => (only ? all.filter(x=>saved.has(x.id)||x.id===active) : all), [all,only,saved,active]);
@@ -2412,6 +2656,7 @@ function Panel() {
       first = true;
     let last = null;
     function accept(data) {
+      cacheRows.current=data.items;
       if (data.saved) {
         offlineIndex(data);
         setStorageError(data.storageError);
@@ -2489,7 +2734,11 @@ function Panel() {
         } else {
           first = true;
           last = null;
+          cacheRows.current=null;
           setSaved(new Set());
+          setChecked(new Set());
+          setDamaged(new Set());
+          setHeldCache(old=>old.held||old.unindexed?{held:0,unindexed:0}:old);
           batchReady.current = new Set();
           setReady(batchReady.current);
         }
@@ -2636,15 +2885,13 @@ function Panel() {
       }
       discard(id, task);
       // 后台失败不打断当前图。滑到该图时重新请求。
-      if (openId.current === id) {setImageState("error");if(saved.has(id))lostTile(id);}
+      if (openId.current === id) {setImageState("error");if(device&&device.batch)queueCacheStatus();}
       else fillNeighbors();
     }
     original.onerror = fail;
     original.onload = () => {
-      if(device && device.batch){
-        setSaved(old=>old.has(id)?old:new Set([...old,id]));
-        setChecked(old=>old.has(id)?old:new Set([...old,id]));
-      }
+      if(signal.aborted||tasks.get(id)!==task)return;
+      if(device && device.batch)queueCacheStatus();
       task.ready = {
         id,
         src: original.src,
@@ -2841,12 +3088,7 @@ function Panel() {
     setProgress((task && task.percent) || 0);
     setJobError(false);
     if (!id && device && device.batch) {
-      request("/recent")
-        .then((data) => {
-          offlineIndex(data);
-          setStorageError(data.storageError);
-        })
-        .catch(() => setStorageError(true));
+      queueCacheStatus();
       refresh.current();
     }
   }
@@ -3007,6 +3249,7 @@ function Panel() {
       else if (immersive) setImmersive(false);
       else if (metaOpen) setLevel(n=>n-1);
       else if (active) openAt(null);
+      else if (tab === 2 && window.backFromOfflineBatch?.()) return true;
       else if (tab === 3 && window.backFromChatResults?.()) return true;
       else if (tab !== 0) go(0);
       else if (only) filter(false);
@@ -3114,7 +3357,9 @@ function Panel() {
                       { className: grid },
                       rows.map((item) => {
                         const time = new Date(item.mtime * 1000).toTimeString().slice(0, 5);
-                        const canLoad = !(device && device.batch) || ready.has(item.id) || saved.has(item.id);
+                        const isSaved=saved.has(item.id),isVerified=isSaved&&checked.has(item.id),isDamaged=damaged.has(item.id);
+                        const cacheLabel=isDamaged?"原图校验失败，需重新载入":isVerified?"原图已校验，可离线查看":isSaved?"原图已保存·待校验":"";
+                        const canLoad = !(device && device.batch) || ready.has(item.id) || isSaved;
                         return h(
                           "button",
                           {
@@ -3122,7 +3367,7 @@ function Panel() {
                             key: [item.id,item.mtime,item.bytes,item.rev].join("-"),
                             "data-photo": item.id,
                             onClick: (e) => enterPhoto(e.currentTarget,item.id),
-                            "aria-label": label + " " + time + " 查看大图" + (checked.has(item.id) ? "，已离线" : ""),
+                            "aria-label": label + " " + time + " 查看大图" + (cacheLabel ? "，"+cacheLabel : ""),
                           },
                           !canLoad && (unavailable?h("span",{className:"tile-hint"},"未缓存 · 等待重连"):h("span",{className:"tile-hint tile-loading",role:"status","aria-label":"正在获取预览"},h("span",{className:"lg-spinner","aria-hidden":true}))),
                           canLoad &&
@@ -3134,8 +3379,6 @@ function Panel() {
                               fetchpriority: "low",
                               onLoad: e=>{
                                 e.currentTarget.alt="";
-                                if(saved.has(item.id)&&!checked.has(item.id))
-                                  setChecked(old=>new Set([...old,item.id]));
                               },
                               onError: (e) => {
                                 offline.current = true;
@@ -3148,15 +3391,17 @@ function Panel() {
                             "span",
                             { className: "t" },
                             time,
-                            checked.has(item.id) &&
+                            (isSaved||isDamaged) &&
                               h(
                                 "span",
                                 {
-                                  style: { float: "right" },
-                                  title: "原图可离线查看",
-                                  "aria-label": "原图可离线查看",
+                                  className:"lg-cache-badge",
+                                  "data-verified":isVerified&&!isDamaged?"true":"false",
+                                  "data-damaged":isDamaged?"true":"false",
+                                  title:cacheLabel,
+                                  "aria-hidden":true,
                                 },
-                                "✓",
+                                isDamaged?"需重载":isVerified?"✓":"已存",
                               ),
                           ),
                         );
@@ -3215,6 +3460,9 @@ function Panel() {
           status,
           count: all.length,
           saved: saved.size,
+          heldCache,
+          onCacheProgress:queueCacheStatus,
+          onOfflineSheet:setOfflineSheetOpen,
           prefetch,
           toggle: () => {
             localStorage.prefetch = prefetch ? "off" : "on";
@@ -3243,7 +3491,7 @@ function Panel() {
             h("div",{className:"view-index"},
               h("span",{className:"lg-idx","aria-live":"polite"},activeIndex+1+" / "+items.length),
               h("span",{className:"lg-resolution"},preview && preview.full
-                ? preview.width+" × "+preview.height : imageState==="error"?"等待重连":progress?progress+"%":"载入原图")),
+                ? preview.width+" × "+preview.height : imageState==="error"?(damaged.has(active)?"原图校验失败":"等待重连"):progress?progress+"%":"载入原图")),
             button(
               zoom.k === 1 ? "放大" : "适应屏幕",
               symbol(
@@ -3310,6 +3558,7 @@ function Panel() {
                           "重新载入图片",
                           syncing
                             ? "正在检查连接…"
+                            : damaged.has(active)?"原图校验失败 · 点按重新载入"
                             : device && device.batch
                               ? (progress > 0 && progress < 100 ? progress + "% · " : "") +
                                 "等待重连 · 点按重试"

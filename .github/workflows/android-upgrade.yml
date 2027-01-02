@@ -37,6 +37,14 @@ jobs:
             baseline: 70000
             baseline_ref: d7798c01f1f5aee41ed159a534d724bef9d80ca0
             schedule_only: 'no'
+          - sdk: 30
+            baseline: 70100
+            baseline_ref: dc318956ce5e5e858547d9311d11a56f9444afac
+            schedule_only: 'no'
+          - sdk: 35
+            baseline: 70100
+            baseline_ref: dc318956ce5e5e858547d9311d11a56f9444afac
+            schedule_only: 'no'
           - sdk: 35
             baseline: 50400
             baseline_ref: c6098201d0605123421eede787ecce53f3d7b8ce

@@ -2175,3 +2175,34 @@ nav [aria-current] .prompt-nav-star{transform-origin:20px 4px;animation:glint .3
 .chat-management-skeleton>div:nth-child(3) span{max-width:66%}
 @media(prefers-reduced-motion:reduce){.chat-management-placeholder .lg-spinner{animation:none}}
 :root[data-motion=reduce] .chat-management-placeholder .lg-spinner{animation:none}
+
+/* A cached thumbnail is not proof that every original byte was checked.
+   Keep the saved marker visible on cold launch without an incorrect check. */
+.lg-root .lg-cell .t .lg-cache-badge{float:right;min-width:21px;width:auto;padding:0 5px;
+  white-space:nowrap;font-size:10px;font-weight:600;line-height:21px}
+.lg-root .lg-cell .t .lg-cache-badge[data-verified=true]{font-size:12px;padding:0}
+.lg-root .lg-cell .t .lg-cache-badge[data-verified=false]{background:#161127ad;
+  box-shadow:inset 0 0 0 1px #ffffff55}
+.lg-root .lg-cell .t .lg-cache-badge[data-damaged=true]{box-shadow:inset 0 0 0 1px #ffcf807f;color:#ffddae}
+
+/* Explicit offline-original batch: no extra transfer on opening, compact
+   Material 3 progress and controls in the existing native bottom sheet. */
+.offline-batch-body{display:grid;gap:12px;min-width:0;padding:3px 0 6px}
+.offline-batch-summary{display:grid;gap:9px;min-width:0;padding:14px;border-radius:18px;background:var(--surface)}
+.offline-batch-headline{display:flex;align-items:center;justify-content:space-between;gap:10px;line-height:1.35}
+.offline-batch-headline strong{font-size:.92rem}
+.offline-batch-number{color:var(--accent);font-variant-numeric:tabular-nums;white-space:nowrap}
+.offline-batch-summary small,.offline-batch-switch small{display:block;font-size:.78rem;color:var(--muted);line-height:1.5}
+.offline-batch-meter{width:100%;height:8px;border-radius:8px;overflow:hidden;background:var(--line)}
+.offline-batch-meter i{height:100%;width:100%;display:block;transform-origin:left;background:var(--accent);border-radius:inherit}
+:root[data-motion=full] .offline-batch-meter i{transition:transform .24s var(--ease)}
+.lg-root .offline-batch-switch{display:flex;width:100%;min-height:60px;text-align:left;justify-content:space-between;gap:12px;border:0;border-radius:16px;background:var(--surface);color:var(--fg);padding:10px 14px}
+.offline-batch-switch>span:first-child{min-width:0;flex:1}
+.offline-batch-switch .track{flex:none}
+.offline-batch-help,.offline-batch-reason{margin:0;font-size:.79rem;line-height:1.5;color:var(--muted)}
+.offline-batch-loading{display:flex;align-items:center;gap:10px;margin:0;color:var(--muted);font-size:.85rem;min-height:42px}
+.offline-batch-loading .lg-spinner{width:17px;height:17px;flex:none}
+.offline-batch-actions{display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap}
+.lg-root .offline-batch-actions button{padding-inline:16px;min-height:48px}
+@media(prefers-reduced-motion:reduce){.offline-batch-loading .lg-spinner,.offline-batch-meter i{animation:none!important;transition:none!important}}
+:root[data-motion=reduce] .offline-batch-loading .lg-spinner,:root[data-motion=reduce] .offline-batch-meter i{animation:none!important;transition:none!important}
